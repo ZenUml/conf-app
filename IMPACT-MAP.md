@@ -821,15 +821,15 @@
 - 创建者、最后编辑者的账号与日期来自读取宏内容的同一个请求，不另发请求，也不加参数：读图请求不得带 `include-versions`，否则 Confluence 拒绝版本数据时图会打不开。嵌入显示源内容的作者。
 - 打开作者列表时才用版本历史的 `/versions` 读最近 50 版的作者，每次查看最多成功读一次。读取中和失败（含 429）时列表仍显示创建者和最后编辑者，失败时写明名单可能不完整；不自动重试，再次打开才再读。打开前这一行不写人数。
 - 行高 36 px 从首次渲染起预留，行内文字不参与 fit-content 边框的宽度，姓名到达时页面不移动。浏览器缓存命中的渲染从缓存条目取账号和日期，重新校验后换成最新值。
-- 图画完且进入屏幕后才以查看者身份批量查一次姓名（`users-bulk`）。不发出完成信号的内容（如 AsyncAPI）在可见 3 秒后查。姓名只放 sessionStorage，同一标签页内的宏共用；不写入后端、日志或埋点，也不放进 DOM 属性（会话回放不遮盖属性）。
+- 图画完且进入屏幕后才以查看者身份批量查一次姓名（`users-bulk`）。这一行等的是“已画出内容”信号（`viewerContentPainted`）。时序图、Mermaid、PlantUML、Markdown、Graph 和 OpenAPI 上报画好时一并发出；AsyncAPI 在规范首次有高度时发出，内容无法解析而显示错误时也发出。AsyncAPI 不发 `viewerContentReady`，也不把加载状态设为 ready：前者会发送 `fullscreen_view_ready` 并启动 Fullscreen 临时授权，后者会登记浏览。其他类型画不出来时（如语法错误），在可见 3 秒后查。姓名只放 sessionStorage，同一标签页内的宏共用；不写入后端、日志或埋点，也不放进 DOM 属性（会话回放不遮盖属性）。
 - 查询失败（429、无权限、匿名）不重试，同一标签页一分钟内不再查，只显示日期。5 秒没有答复也先显示日期。Confluence 没有返回某人的资料时，该处只写日期，列表写 Unknown author。
 - 行宽不足 480 px 只写最近一位，不足 260 px 只留圆标（姓名仍供读屏）。只用首字母圆标，没有照片。
 - 内联左对齐；全屏右对齐，因为 MCP 推广卡固定在左下角。
 - 浏览数是可选后端增强。归属信息与计数都不是正文加载或渲染的前置条件，加载失败时整行不显示，PNG 导出不包含这一行。
 
-**验证状态**：Storybook `Viewer/MacroWithAttribution` 覆盖设计稿的八个状态，以及列表读取中和名单不完整。真实宿主的结果见引入该改动的 PR。没有带本 Feature 标签的 E2E。
+**验证状态**：Storybook `Viewer/MacroWithAttribution` 覆盖设计稿的八个状态、列表读取中和名单不完整，以及 AsyncAPI 的正常与无法解析两种内容。真实宿主的结果见引入该改动的 PR。没有带本 Feature 标签的 E2E。
 
-**代码证据**：[src/components/Viewer/DiagramAttributionFooter.vue](src/components/Viewer/DiagramAttributionFooter.vue)；[src/services/authorNames.ts](src/services/authorNames.ts)；[src/model/DiagramAttribution.ts](src/model/DiagramAttribution.ts)；[src/components/Viewer/GenericViewer.vue:413](src/components/Viewer/GenericViewer.vue#L413)；[src/utils/viewerBootstrap.ts](src/utils/viewerBootstrap.ts)；[src/forgeIndex.ts](src/forgeIndex.ts)。
+**代码证据**：[src/components/Viewer/DiagramAttributionFooter.vue](src/components/Viewer/DiagramAttributionFooter.vue)；[src/services/authorNames.ts](src/services/authorNames.ts)；[src/utils/fullscreenReady.ts](src/utils/fullscreenReady.ts)；[src/components/Viewer/AsyncApiViewer/AsyncApiMacroViewer.vue](src/components/Viewer/AsyncApiViewer/AsyncApiMacroViewer.vue)；[src/forge-asyncapi-viewer.ts](src/forge-asyncapi-viewer.ts)；[src/model/DiagramAttribution.ts](src/model/DiagramAttribution.ts)；[src/components/Viewer/GenericViewer.vue:413](src/components/Viewer/GenericViewer.vue#L413)；[src/utils/viewerBootstrap.ts](src/utils/viewerBootstrap.ts)；[src/forgeIndex.ts](src/forgeIndex.ts)。
 
 <a id="f46"></a>
 **F46 · Create 插入引导 — `creation-guidance`（已退役）**：2026-12-10 随 Create 引导（`create-guide-enabled` 开关，从未对客户开启）移除而删除，交互面 `create-guide`（CG）一并删除；编号保留不复用，其他编号不变。

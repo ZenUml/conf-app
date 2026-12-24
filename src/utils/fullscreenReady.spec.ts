@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { onVisibleDiagramReady, reportDiagramReady } from './fullscreenReady';
+import { onVisibleContentPainted, onVisibleDiagramReady, reportContentPainted, reportDiagramReady } from './fullscreenReady';
 
 describe('successful fullscreen display receipt', () => {
   afterEach(() => { document.body.innerHTML = ''; vi.restoreAllMocks(); vi.unstubAllGlobals(); });
@@ -17,6 +17,16 @@ describe('successful fullscreen display receipt', () => {
     expect(callback).not.toHaveBeenCalled();
     reportDiagramReady(diagram, 'mermaid'); reportDiagramReady(diagram, 'mermaid');
     expect(callback).toHaveBeenCalledTimes(1); expect(callback).toHaveBeenCalledWith('mermaid'); stop();
+  });
+  it('a ready diagram is also painted; painted content alone is not a ready diagram', () => {
+    const { root, diagram } = fixture(); const ready = vi.fn(), painted = vi.fn();
+    const stops = [onVisibleDiagramReady(() => root, ready), onVisibleContentPainted(() => root, painted)];
+    reportContentPainted(diagram, 'asyncapi');
+    expect(painted).toHaveBeenCalledTimes(1); expect(ready).not.toHaveBeenCalled();
+    stops.push(onVisibleContentPainted(() => root, painted));
+    reportDiagramReady(diagram, 'mermaid');
+    expect(painted).toHaveBeenCalledTimes(2); expect(ready).toHaveBeenCalledTimes(1);
+    stops.forEach(stop => stop());
   });
   it('ignores a stale or unrelated renderer and an unmounted host', () => {
     const { root, diagram } = fixture(); const callback = vi.fn();

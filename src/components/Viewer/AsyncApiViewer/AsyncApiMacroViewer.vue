@@ -20,6 +20,7 @@ import AsyncApiReactView from '@/components/Viewer/AsyncApiViewer/AsyncApiViewer
 import { Diagram, DiagramType } from '@/model/Diagram/Diagram'
 import { trackRenderTime } from '@/utils/analytics/trackRenderTime'
 import { viewContentState } from '@/utils/analytics/contentState'
+import { reportContentPainted } from '@/utils/fullscreenReady'
 
 export default defineComponent({
   name: 'AsyncApiMacroViewer',
@@ -42,12 +43,15 @@ export default defineComponent({
       // never makes the root reactive. Unmounted in beforeUnmount.
       reactRenderer: null as Root | null,
       renderReported: false,
+      paintObserver: null as ResizeObserver | null,
     }
   },
   mounted() {
     this.render()
+    this.watchFirstPaint()
   },
   beforeUnmount() {
+    this.paintObserver?.disconnect()
     this.reactRenderer?.unmount()
     this.reactRenderer = null
   },
@@ -77,6 +81,18 @@ export default defineComponent({
         React.createElement(AsyncApiReactView, { spec, loadError: this.loadError }),
       )
       this.reportRenderOnce()
+    },
+    // The library has no "drawn" callback and draws nothing until it has parsed
+    // the spec, so the first height is the first paint.
+    watchFirstPaint() {
+      const root = this.$refs.reactRoot as HTMLElement | undefined
+      if (!root || typeof ResizeObserver === 'undefined') return
+      this.paintObserver = markRaw(new ResizeObserver(() => {
+        if (!root.getBoundingClientRect().height) return
+        this.paintObserver?.disconnect()
+        reportContentPainted(root, 'asyncapi')
+      }))
+      this.paintObserver.observe(root)
     },
     reportRenderOnce() {
       if (this.renderReported) return

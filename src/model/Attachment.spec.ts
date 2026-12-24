@@ -95,6 +95,8 @@ vi.mock('@/model/sync/authorSync', () => ({ foundIdForCurrentMacro: async () => 
 import { resetLegacyRestoredOnThisPage } from '@/utils/legacyBackupEligibility';
 import { reportLegacyContentPropertyRestored, reportLegacyCustomContentByUuidRestored } from '@/utils/legacyContentPropertyTelemetry';
 import createAttachmentIfContentChanged, { capturePng } from './Attachment';
+import { maybeBackfillSnapshot } from './SnapshotAttachment';
+import { DiagramType, NULL_DIAGRAM } from './Diagram/Diagram';
 import { ForgeRequestError } from '@/utils/forgeRequestError';
 import { _resetForTesting as resetRateLimitCooldown } from '@/utils/attachment/rateLimitCooldown';
 import { _resetForTesting as resetDenialFlight } from '@/utils/attachment/permissionDenialFlight';
@@ -199,8 +201,6 @@ describe('Attachment', () => {
     });
 
     it('shares one publisher lookup and skips both backfills on a 429', async () => {
-      const { maybeBackfillSnapshot } = await import('./SnapshotAttachment');
-      const { DiagramType } = await import('./Diagram/Diagram');
       const home = { id: '200', kind: 'page' } as const;
       rememberBackupHome('12345', home);
       (forgeGlobal as any).forgeContext = {
@@ -211,7 +211,7 @@ describe('Attachment', () => {
       await Promise.all([
         maybeBackfillSnapshot({
           hostPageId: 'page-123', ccId: '12345', home, ccVersion: 1, isDisplayMode: true,
-          diagram: { diagramType: DiagramType.Sequence, code: 'A.step()' } as any,
+          diagram: { ...NULL_DIAGRAM, diagramType: DiagramType.Sequence, code: 'A.step()' },
         }),
         createAttachmentIfContentChanged('A.step()', 'sequence'),
       ]);

@@ -13,7 +13,7 @@ One variant per command. No variant named: ask which one. Do not release a varia
 
 Script: `.claude/skills/release-app/scripts/release.sh`
 
-Diagramly, Lite, Full, and AsyncAPI use this same command. Full stays behind Lite by 8 hours, and publishes only if Lite's errors did not grow in that window (`scripts/soak_errors.py`: Lite error events by radar signature, against the same hours 1-2 weeks earlier, read from Mixpanel Raw Export and grouped by `scripts/soak_aggregate.js`; a BLOCK names the signature; needs `node`. Tests: `python3 -m unittest discover -s .claude/skills/release-app/scripts -p 'test_soak*.py' && node --test .claude/skills/release-app/scripts/soak_aggregate_test.js`). The script enforces both. Do not pass an override.
+Diagramly, Lite, Full, and AsyncAPI use this same command. Full stays behind Lite by 8 hours, and publishes only if Lite's errors did not grow in that window (`scripts/soak_errors.py`: Lite error events by radar signature, against the same hours 1-2 weeks earlier, read from Mixpanel Raw Export and grouped by `scripts/soak_aggregate.js`; a BLOCK names the signature; needs `node`. Tests: `bash .claude/skills/release-app/scripts/release.test.sh`, `bash .claude/skills/release-app/scripts/select-draft.test.sh`, `python3 -m unittest discover -s .claude/skills/release-app/scripts -p 'test_soak*.py' && node --test .claude/skills/release-app/scripts/soak_aggregate_test.js`). The script enforces both. Do not pass an override.
 
 ## 0. Coordination: lock, hold, log
 
@@ -48,6 +48,15 @@ Exit 0 prints `READY` with the draft tag, commit, previous tag, gate line, sourc
 Any other exit: stop. Show the script output. Do not dispatch a build and do not publish.
 
 A direct request to release this variant authorizes the publish in step 2. `preflight` stops here.
+
+To release a specific draft instead of the one the script picks, add `--tag` with its full tag, on prepare and on publish:
+
+```bash
+.claude/skills/release-app/scripts/release.sh diagramly --tag v2026.12.240640-diagramly
+.claude/skills/release-app/scripts/release.sh diagramly --tag v2026.12.240640-diagramly --publish --notes-file <file>
+```
+
+The tag must be a draft of this variant, pinned to a full commit, and newer than the variant's latest published release; otherwise the script prints `BLOCK` and the reason. All other gates are unchanged. The newer drafts passed over are listed as `SKIP`. Lite and Full normally need no `--tag`: they already follow the commit their prerequisite published. Use `--tag` only when the user named the version.
 
 ## 2. Notes, then publish
 

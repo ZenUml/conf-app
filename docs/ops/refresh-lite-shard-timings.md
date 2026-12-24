@@ -13,14 +13,18 @@ result. Artifacts can expire; use runs whose plan and every shard report remain
 available.
 
 For each chosen run, download its `test-plan-lite-stg` artifact and all
-`blob-report-lite-stg-shard-*` artifacts. Each blob artifact contains a zip
-with `report.jsonl`. Extract that file from each zip. For example, for run
+`blob-report-lite-stg-shard-*` artifacts. Each blob artifact holds a sealed
+file ([how to open it](e2e-artifacts.md)); the opened zip contains
+`report.jsonl`. Extract that file from each zip. For example, for run
 `123`:
 
 ```sh
 mkdir -p /tmp/lite-timings/123/blobs
 gh run download 123 --repo ZenUml/conf-app --name test-plan-lite-stg --dir /tmp/lite-timings/123
 gh run download 123 --repo ZenUml/conf-app --pattern 'blob-report-lite-stg-shard-*' --dir /tmp/lite-timings/123/blobs
+for sealed in /tmp/lite-timings/123/blobs/*/*.enc; do
+  node scripts/ci/e2e-artifact.mjs open --out "$(dirname "$sealed")" "$sealed"
+done
 for zip in /tmp/lite-timings/123/blobs/*/*.zip; do
   unzip -p "$zip" report.jsonl > "${zip%.zip}.jsonl"
 done

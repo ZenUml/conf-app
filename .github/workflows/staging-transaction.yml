@@ -66,6 +66,7 @@ jobs:
       username: ${{ vars.ZENUML_STAGE_USERNAME }}
       password: ${{ vars.ZENUML_STAGE_PASSWORD }}
       otp: ${{ vars.ATLASSIAN_OTP }}
+      artifact-key: ${{ secrets.E2E_ARTIFACT_KEY }}
 
   version:
     name: verify version
@@ -100,10 +101,24 @@ jobs:
           if [ "$BACKEND_SHA_ONLY" = true ]; then ARGS+=(--sha-only); fi
           node "$VERIFY_SCRIPT" --sha "$TARGET_SHA" --variant "$VARIANT" --url "$BACKEND" "${ARGS[@]}"
       - run: cd tests/e2e-tests && pnpm install --ignore-workspace --frozen-lockfile && pnpm exec playwright install --with-deps chromium
+      # The tool comes from the commit that this workflow file comes from, not
+      # from the tested commit, which can be older.
+      - name: Check out the artifact tool
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          path: .e2e-tools
+          persist-credentials: false
+          sparse-checkout: scripts/ci/e2e-artifact.mjs
+          sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@v7
         with:
           name: auth-regression-${{ inputs.variant }}
-          path: tests/e2e-tests
+          path: sealed-auth
+      - name: Open shared auth state
+        run: node .e2e-tools/scripts/ci/e2e-artifact.mjs open-state --out tests/e2e-tests sealed-auth
+        env:
+          E2E_ARTIFACT_KEY: ${{ secrets.E2E_ARTIFACT_KEY }}
       - name: Observe loaded Forge frontend version
         env:
           APP: ${{ needs.profile.outputs.app }}
@@ -116,11 +131,19 @@ jobs:
           ATLASSIAN_OTP: ${{ vars.ATLASSIAN_OTP }}
           CI: true
         run: cd tests/e2e-tests && pnpm exec playwright test --config version-check/playwright.config.ts
-      - uses: actions/upload-artifact@v6
+      - name: Seal the version check results
+        id: sealed-results
         if: always()
+        run: |
+          node .e2e-tools/scripts/ci/e2e-artifact.mjs seal --optional --out sealed-results/version-check.enc tests/e2e-tests/test-results
+          node .e2e-tools/scripts/ci/e2e-artifact.mjs check --optional sealed-results/
+        env:
+          E2E_ARTIFACT_KEY: ${{ secrets.E2E_ARTIFACT_KEY }}
+      - uses: actions/upload-artifact@v6
+        if: always() && steps.sealed-results.outcome == 'success'
         with:
           name: regression-version-${{ inputs.variant }}
-          path: tests/e2e-tests/test-results/
+          path: sealed-results/
           retention-days: 30
 
   tests:
@@ -146,6 +169,7 @@ jobs:
       username: ${{ vars.ZENUML_STAGE_USERNAME }}
       password: ${{ vars.ZENUML_STAGE_PASSWORD }}
       otp: ${{ vars.ATLASSIAN_OTP }}
+      artifact-key: ${{ secrets.E2E_ARTIFACT_KEY }}
 
   render:
     name: E2E full render regression
@@ -165,3 +189,4 @@ jobs:
       username: ${{ vars.ZENUML_STAGE_USERNAME }}
       password: ${{ vars.ZENUML_STAGE_PASSWORD }}
       otp: ${{ vars.ATLASSIAN_OTP }}
+      artifact-key: ${{ secrets.E2E_ARTIFACT_KEY }}

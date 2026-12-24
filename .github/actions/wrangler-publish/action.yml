@@ -285,7 +285,10 @@ runs:
         PAGE_CAPTURE_ALLOWED_DOMAINS: ${{ inputs.page-capture-allowed-domains }}
     - name: Publish
       if: inputs.skip-publish != 'true'
-      run: pnpm exec wrangler pages deploy dist --branch "$PAGES_BRANCH" --project-name=${{ inputs.project }}
+      # `shell: bash` runs with pipefail, so a failed deploy still fails the step.
+      run: |
+        pnpm exec wrangler pages deploy dist --branch "$PAGES_BRANCH" --project-name=${{ inputs.project }} \
+          2>&1 | sed -E 's#https://[a-z0-9-]+\.conf-(lite|full)\.pages\.dev#[hidden]#g'
       shell: bash
       env:
         PAGES_BRANCH: ${{ inputs.pages-branch }}

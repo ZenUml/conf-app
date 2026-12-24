@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import yaml from 'js-yaml';
 import {
   pagesSecretCommand,
   resolvePagesBranch,
@@ -57,6 +59,38 @@ describe('Pages deploy branch: wrangler-publish action', () => {
     expect(publish).toContain('--branch "$PAGES_BRANCH"');
     expect(publish).toContain('PAGES_BRANCH: ${{ inputs.pages-branch }}');
     expect(publish).not.toContain('--branch production');
+  });
+
+  describe('publish output', () => {
+    const publish = (yaml.load(action) as any).runs.steps.find((s: any) => s.name === 'Publish');
+    // GitHub runs `shell: bash` with these flags; a shell function stands in for wrangler.
+    const runPublish = (fakeWrangler: string) => spawnSync(
+      'bash',
+      ['--noprofile', '--norc', '-eo', 'pipefail', '-c',
+        `pnpm() { ${fakeWrangler}; }\n${publish.run.replaceAll('${{ inputs.project }}', 'conf-lite')}`],
+      { encoding: 'utf8', env: { ...process.env, PAGES_BRANCH: 'production' } },
+    );
+
+    it('shortens deployment addresses on stdout and stderr and keeps other lines', () => {
+      expect(publish.shell).toBe('bash');
+      const result = runPublish([
+        'echo "Uploaded 3 files"',
+        'echo "Deployment complete! Take a peek over at https://0a1b2c3d.conf-lite.pages.dev"',
+        'echo "Alias https://my-branch.conf-full.pages.dev/x" >&2',
+      ].join('; '));
+      expect(result.status).toBe(0);
+      expect(result.stdout).toBe([
+        'Uploaded 3 files',
+        'Deployment complete! Take a peek over at [hidden]',
+        'Alias [hidden]/x',
+        '',
+      ].join('\n'));
+      expect(result.stderr).toBe('');
+    });
+
+    it('keeps the exit code of a failed deploy', () => {
+      expect(runPublish('echo "deploy failed"; return 7').status).toBe(7);
+    });
   });
 
   it('adds --env preview to secret commands only for a non-production branch', () => {

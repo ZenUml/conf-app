@@ -14,7 +14,7 @@ for (const name of ['pr-checks', 'main-build-preparation']) {
     const install = steps.findIndex(step => step.name === 'Install Playwright browsers');
     const libraries = steps.findIndex(step => step.name === 'Install WebKit system libraries');
     const gate = steps.findIndex(step => step.run === 'pnpm test:mermaid-engines');
-    assert.match(steps[install].run, /playwright install --with-deps chromium webkit$/);
+    assert.match(steps[install].run, /playwright install --with-deps chromium webkit firefox$/);
     assert.match(steps[libraries].run, /playwright install-deps webkit$/);
     assert.ok(install < gate && libraries < gate);
     // A conditional or non-blocking step is a gate that can quietly stop gating.
@@ -23,8 +23,8 @@ for (const name of ['pr-checks', 'main-build-preparation']) {
   });
 }
 
-test('the engine suite covers WebKit and Chromium', () => {
+test('the engine suite covers WebKit, Chromium and Firefox', () => {
   assert.match(JSON.parse(read('package.json')).scripts['test:mermaid-engines'], /-c playwright\.mermaid-engines\.config\.ts$/);
   const config = read('tests/e2e-tests/playwright.mermaid-engines.config.ts');
-  for (const engine of ['webkit', 'chromium']) assert.match(config, new RegExp(`name: '${engine}'`));
+  for (const engine of ['webkit', 'chromium', 'firefox']) assert.match(config, new RegExp(`name: '${engine}'`));
 });

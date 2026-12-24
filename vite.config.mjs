@@ -8,6 +8,7 @@ import { visualizer } from 'rollup-plugin-visualizer'
 import { nodePolyfills } from 'vite-plugin-node-polyfills'
 import { fileURLToPath } from 'url';
 import { zenumlCoreClosureGuard } from './scripts/build/zenumlCoreClosureGuard.mjs';
+import { mermaidIntegrity } from './scripts/build/mermaid-integrity.mjs'
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -364,6 +365,7 @@ export default defineConfig(({ command }) => ({
     },
   },
   zenumlCoreClosureGuard(),
+  mermaidIntegrity(resolve(__dirname, 'node_modules/mermaid/dist')),
   {
     name: 'lite-welcome-isolation',
     apply: 'build',

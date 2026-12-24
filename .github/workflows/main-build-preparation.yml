@@ -112,7 +112,7 @@ jobs:
           key: ${{ runner.os }}-pw-chromium-webkit-${{ hashFiles('tests/e2e-tests/pnpm-lock.yaml') }}
       - name: Install Playwright browsers
         if: steps.pw-cache.outputs.cache-hit != 'true'
-        run: cd tests/e2e-tests && pnpm exec playwright install --with-deps chromium webkit
+        run: cd tests/e2e-tests && pnpm exec playwright install --with-deps chromium webkit firefox
       # The cache holds the browsers, not the system libraries WebKit needs.
       - name: Install WebKit system libraries
         if: steps.pw-cache.outputs.cache-hit == 'true'

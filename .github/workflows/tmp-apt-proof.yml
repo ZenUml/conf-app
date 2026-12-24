@@ -1,0 +1,42 @@
+name: TMP apt stall proof
+on: { push: { branches: [tmp/webkit-apt-stall-proof] } }
+permissions: { contents: read }
+jobs:
+  webkit:
+    name: "WebKit: ${{ matrix.case }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix: { case: [mirror does not answer, killed while unpacking] }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: "24", cache: pnpm }
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: cd tests/e2e-tests && pnpm install --ignore-workspace && pnpm exec playwright install chromium webkit
+      - if: matrix.case == 'mirror does not answer'
+        run: |
+          cat /etc/apt/apt-mirrors.txt
+          echo '10.255.255.1 azure.archive.ubuntu.com' | sudo tee -a /etc/hosts
+          sudo iptables -A OUTPUT -d 10.255.255.1 -j DROP
+      # A shorter first limit, so the kill lands in dpkg, after the download.
+      - if: matrix.case == 'killed while unpacking'
+        run: sed -i 's/^install 120/install 24/' scripts/ci/install-webkit-libraries.sh
+      - name: Install WebKit system libraries
+        run: scripts/ci/install-webkit-libraries.sh
+      - run: pnpm test:mermaid-engines
+  chromium:
+    name: Chromium without apt, no cache
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: "24" }
+      - run: cd tests/e2e-tests && pnpm install --ignore-workspace && pnpm exec playwright install chromium
+      - run: |
+          cd tests/e2e-tests && node -e "
+          const {chromium}=require('@playwright/test');(async()=>{const b=await chromium.launch();const p=await b.newPage();await p.setContent('<h1>ok</h1>');console.log('chromium',b.version(),await p.textContent('h1'),(await p.screenshot()).length);await b.close()})()"

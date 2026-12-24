@@ -1,3 +1,5 @@
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -36,4 +38,23 @@ test('no workflow runs an apt install through Playwright without a time limit', 
   for (const file of readdirSync(dir)) {
     assert.doesNotMatch(readFileSync(new URL(file, dir), 'utf8'), /playwright install(-deps| --with-deps)/, file);
   }
+});
+
+test('two stalled mirrors fail within two minutes without starting dpkg', () => {
+  // Intercept every privileged command. Simulate GNU timeout without waiting.
+  const script = fileURLToPath(new URL('./install-webkit-libraries.sh', import.meta.url));
+  const result = spawnSync('bash', ['-c', `
+    sudo() {
+      echo "$*"
+      if [[ $1 == timeout ]]; then return 124; fi
+      if [[ $1 == tee ]]; then cat; fi
+    }
+    source "$0"
+  `, script], { encoding: 'utf8' });
+  assert.equal(result.status, 124, result.stderr);
+  assert.doesNotMatch(result.stdout, /^apt-get .*install/m);
+  const attempts = [...result.stdout.matchAll(/^timeout -k (\d+) (\d+) .* install-deps webkit$/gm)];
+  assert.equal(attempts.length, 2, result.stdout);
+  const seconds = attempts.reduce((sum, [, grace, limit]) => sum + Number(grace) + Number(limit), 0);
+  assert.ok(seconds <= 120, `two stalled downloads can take ${seconds}s`);
 });

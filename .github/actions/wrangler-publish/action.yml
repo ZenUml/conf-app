@@ -285,7 +285,16 @@ runs:
         PAGE_CAPTURE_ALLOWED_DOMAINS: ${{ inputs.page-capture-allowed-domains }}
     - name: Publish
       if: inputs.skip-publish != 'true'
-      run: pnpm exec wrangler pages deploy dist --branch "$PAGES_BRANCH" --project-name=${{ inputs.project }}
+      run: |
+        pnpm exec wrangler pages deploy dist --branch "$PAGES_BRANCH" --project-name=${{ inputs.project }} \
+          2>&1 | sed -E 's#https://[a-z0-9-]+\.conf-(lite|full)\.pages\.dev([^[:alnum:]_.@-]|$)#[hidden]\2#g' || {
+            # With pipefail, capture both statuses before another command resets them.
+            statuses=("${PIPESTATUS[@]}")
+            if (( statuses[0] != 0 )); then
+              exit "${statuses[0]}"
+            fi
+            exit "${statuses[1]}"
+          }
       shell: bash
       env:
         PAGES_BRANCH: ${{ inputs.pages-branch }}

@@ -99,7 +99,7 @@ const circles = computed(() => people.value.slice(0, 3));
 const names = ref(rememberedAuthorNames(people.value));
 const settled = ref(people.value.every(id => id in names.value));
 const hasNames = computed(() => people.value.some(id => names.value[id]));
-// Content that never reports a paint (AsyncAPI, a syntax error) counts after the 3s dwell.
+// Content that never reports a paint (a syntax error) counts after the 3s dwell.
 const dwelled = ref(false);
 
 const line = computed(() => {

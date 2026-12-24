@@ -1301,18 +1301,18 @@ export type AnalyticsProperties = {
   // Per-step breakdown of publish_duration_ms (macro_publish_completed only).
   // Each is the wall time of ONE awaited step on the close path, in ms. A step
   // that did not run in this publish is ABSENT, never 0 — a missing key means
-  // "skipped", a 0 means "ran and was instant". snapshot_ms, mirror_sync_ms,
-  // attachment_ack_ms and writeback_context_ms run one after another and never
-  // overlap; attachment_capture_ms is a slice INSIDE attachment_ack_ms. They do
-  // not sum to publish_duration_ms: save_duration_ms (above) and untimed glue
-  // make up the remainder.
+  // "skipped", a 0 means "ran and was instant". snapshot_ms, mirror_sync_ms and
+  // attachment_ack_ms run at the same time, each timed from its own start to its
+  // own end, so the longest of the three, not their sum, is what the user waits
+  // (before 2026-12 they ran one after another). attachment_capture_ms is a slice
+  // INSIDE attachment_ack_ms; writeback_context_ms runs after all three.
   //   snapshot_ms           — diagram-source snapshot upload after the save
   //                           (Persistence.ts): the page-id lookup plus the
   //                           upload, also when the upload fails. Absent when
   //                           no upload was attempted (no snapshot built, or no
   //                           page id).
   //   mirror_sync_ms        — the awaited D1 mirror sync (syncCustomContent)
-  //                           that ends saveToPlatform (Persistence.ts).
+  //                           in saveToPlatform (Persistence.ts).
   //   attachment_capture_ms — save-time PNG backup: time spent producing the
   //                           PNG (DOM capture plus source-metadata injection;
   //                           model/Attachment.ts). Absent when no PNG was

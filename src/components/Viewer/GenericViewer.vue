@@ -587,7 +587,7 @@ import { getForgeCustomContentId } from '@/utils/viewerLoadOutcome'
 import { readRetryMarker, startRetryMarker, settleRetryMarker, clearRetryMarker, reloadViewer } from '@/utils/loadFailedRetry'
 import { deeplinkHostForProductType, buildEmbedDeeplink } from '@/utils/embedDeeplink'
 import DiagramAttributionFooter from '@/components/Viewer/DiagramAttributionFooter.vue'
-import { onVisibleDiagramReady } from '@/utils/fullscreenReady'
+import { onVisibleContentPainted } from '@/utils/fullscreenReady'
 import { recordSuccessfulCopyAttribution } from '@/utils/analytics/copyAttribution'
 import SecondDiagramPrompt from '@/components/Viewer/SecondDiagramPrompt.vue'
 import { renameDiagramTitle } from '@/utils/renameDiagramTitle'
@@ -1440,7 +1440,7 @@ export default {
   },
   created() {
     // Before the renderer in the slot mounts, so its first paint is not missed.
-    this.stopDrawnWatch = onVisibleDiagramReady(() => this.getCaptureNode(), () => { this.diagramDrawn = true; });
+    this.stopDrawnWatch = onVisibleContentPainted(() => this.getCaptureNode(), () => { this.diagramDrawn = true; });
     // One useAgentLinkSession() instance per GenericViewer mount, shared by
     // the Connect button / live badge / Fullscreen rail below (whichever
     // template branch is active in THIS mount — see the cross-iframe note

@@ -337,6 +337,9 @@
 
 
 文字图表和 OpenAPI 在点击 Publish 时记录[标题和源码](src/components/Header/Header.vue#L249)，[保存期间锁定输入](src/components/Workspace.vue#L3)，失败时解除锁定。[图表保存与重试](src/forgeIndex.ts#L1606)和 [OpenAPI 保存](src/forge-swagger-editor.ts#L109)使用点击时的内容。随后到达的修改保留为草稿，见 F11、F12。
+
+正文写入成功后，[源码快照、D1 镜像和 PNG 备份同时进行](src/model/ContentProvider/Persistence.ts#L290)，全部结束后才关闭编辑器；关闭前用 sendBeacon 发出 `macro_publish_completed`，最多等 300 毫秒，失败或超时照常关闭。三份互不依赖，只用已保存的内容 id 和版本；任何一份失败都不影响另外两份和已保存的正文。PNG 备份仍有 6 秒上限，只用于 Sequence、Mermaid、PlantUML、Markdown；Graph、OpenAPI、AsyncAPI 保存时没有 PNG 步骤。按草稿标识找回已写入正文的重试不经过这段，由 [forgeIndex](src/forgeIndex.ts#L1882) 单独写 PNG。
+
 **契约与边界**：custom content 是持久化正文；原生宏配置可以绑定新 ID，从查看器进入的模态框通常只更新正文并关闭。成功写正文、成功回写配置、成功放置到页面是不同完成条件。AsyncAPI Publish 要刷新 Monaco 的待处理变更。
 
 **New Customers 看板采集**：正文成功创建或更新，以及作者后台同步实际写入后，异步记录 D1 事件。Embed 选择已有文档时，以宏配置提交成功计一次保存。该记录使用独立的 Forge Remote 批次接口。保存流程和 Mixpanel 事件照常执行。现场验证见 PR。
@@ -773,7 +776,7 @@
 
 **契约与边界**：ZenUML/Mermaid/PlantUML/Markdown 的 zenuml-ID.json 与 PNG 附件有不同用途。快照失败软降级；Graph/OpenAPI/AsyncAPI 不属于这条文字快照管线。D1/Cloudflare 镜像不是用户图表正文的必需存储。PEP 的上述 display 模式会单独进入 forgeIndex 的 maybeBackfillSnapshot；该函数检查源版本、适用格式与已知拒绝状态，非 display 分支仅补跨页引用。EV 的 PNG 路径没有对应 JSON 快照调用，故不新增 EV 快照关系。MCP 写入后的 JSON 更新依赖适用读取／保存路径再触发，并非任意一次渲染都保证补齐。 FRA 复用附件 API 的 JSON 上传分支；格式、命名、版本和恢复用途与 PNG 分开。正文快照写入的权限／内嵌失败要单独验证，不能因 PNG 导出通过就声称 JSON 快照后备通过。 **写入身份**：`uploadSnapshot` 与 PNG 备份共用 `Attachment.ts` 的 `writeAttachment`：先以当前用户身份经 `requestConfluence` POST 附件；同名 400 转为新版本（或发现同版本已写入即停止）；用户 POST 得到 401/403 时由应用身份经 `/forge-upload-attachment` 重写一次。事件的 `snapshot_writer`（`user`/`app`）记录写入者。页面编辑限制未包含应用时，应用写入得到 403 PermissionException，而页面编辑者仍可附加（lite-stg 2026-12-10，同一次查看：用户 PNG POST 200，应用快照 POST 403）。保存路径（`editor`、`fullscreen-editor`）与查看补写（`inline-viewer`、`fullscreen-viewer`、`page-editor-preview`）共用这一规则。用户写入遇到草稿页面的 200 包装 404 记为 `page_not_published`。查看补写共查两次附件：先读现有快照（`fetchSnapshot`：查询，再下载内容），再由 `uploadSnapshot` 查要更新的附件。任何一次查询、下载或写入本身得到 429（JSON 或网页正文）时停止：不写入，也不再发后面的查询，记为 `rate_limited`，由之后的查看补写；查询和下载的其他失败仍按“没有快照”继续写入。没有快照的图表类型在查询之前就返回。读取快照来显示图时，任何失败（含 429）都按没有快照处理，不影响加载（[src/forgeIndex.ts:961](src/forgeIndex.ts#L961)）。 **验证状态**：关系登记核实了源码及已有测试边界；候选 API 集成证据见非 UI 覆盖边界追加说明，未验证生产或第三方链路。
 
-**代码证据**：[src/model/SnapshotAttachment.ts:32](src/model/SnapshotAttachment.ts#L32)；[src/model/SnapshotAttachment.ts:115](src/model/SnapshotAttachment.ts#L115)；[src/model/ContentProvider/Persistence.ts:165](src/model/ContentProvider/Persistence.ts#L165)；[src/forgeIndex.ts:517](src/forgeIndex.ts#L517)；[src/forgeIndex.ts:636](src/forgeIndex.ts#L636)。[src/forgeIndex.ts:636](src/forgeIndex.ts#L636)；[src/model/SnapshotAttachment.ts:299](src/model/SnapshotAttachment.ts#L299)；[functions/forge-upload-attachment.ts:438](functions/forge-upload-attachment.ts#L438)。
+**代码证据**：[src/model/SnapshotAttachment.ts:32](src/model/SnapshotAttachment.ts#L32)；[src/model/SnapshotAttachment.ts:115](src/model/SnapshotAttachment.ts#L115)；[src/model/ContentProvider/Persistence.ts:66](src/model/ContentProvider/Persistence.ts#L66)；[src/forgeIndex.ts:517](src/forgeIndex.ts#L517)；[src/forgeIndex.ts:636](src/forgeIndex.ts#L636)。[src/forgeIndex.ts:636](src/forgeIndex.ts#L636)；[src/model/SnapshotAttachment.ts:299](src/model/SnapshotAttachment.ts#L299)；[functions/forge-upload-attachment.ts:438](functions/forge-upload-attachment.ts#L438)。
 
 <a id="f41"></a>
 ### F41 · 加载与内容恢复 — `content-recovery`
@@ -821,15 +824,15 @@
 - 创建者、最后编辑者的账号与日期来自读取宏内容的同一个请求，不另发请求，也不加参数：读图请求不得带 `include-versions`，否则 Confluence 拒绝版本数据时图会打不开。嵌入显示源内容的作者。
 - 打开作者列表时才用版本历史的 `/versions` 读最近 50 版的作者，每次查看最多成功读一次。读取中和失败（含 429）时列表仍显示创建者和最后编辑者，失败时写明名单可能不完整；不自动重试，再次打开才再读。打开前这一行不写人数。
 - 行高 36 px 从首次渲染起预留，行内文字不参与 fit-content 边框的宽度，姓名到达时页面不移动。浏览器缓存命中的渲染从缓存条目取账号和日期，重新校验后换成最新值。
-- 图画完且进入屏幕后才以查看者身份批量查一次姓名（`users-bulk`）。不发出完成信号的内容（如 AsyncAPI）在可见 3 秒后查。姓名只放 sessionStorage，同一标签页内的宏共用；不写入后端、日志或埋点，也不放进 DOM 属性（会话回放不遮盖属性）。
+- 图画完且进入屏幕后才以查看者身份批量查一次姓名（`users-bulk`）。这一行等的是“已画出内容”信号（`viewerContentPainted`）。时序图、Mermaid、PlantUML、Markdown、Graph 和 OpenAPI 上报画好时一并发出；AsyncAPI 在规范首次有高度时发出，内容无法解析而显示错误时也发出。AsyncAPI 不发 `viewerContentReady`，也不把加载状态设为 ready：前者会发送 `fullscreen_view_ready` 并启动 Fullscreen 临时授权，后者会登记浏览。其他类型画不出来时（如语法错误），在可见 3 秒后查。姓名只放 sessionStorage，同一标签页内的宏共用；不写入后端、日志或埋点，也不放进 DOM 属性（会话回放不遮盖属性）。
 - 查询失败（429、无权限、匿名）不重试，同一标签页一分钟内不再查，只显示日期。5 秒没有答复也先显示日期。Confluence 没有返回某人的资料时，该处只写日期，列表写 Unknown author。
 - 行宽不足 480 px 只写最近一位，不足 260 px 只留圆标（姓名仍供读屏）。只用首字母圆标，没有照片。
 - 内联左对齐；全屏右对齐，因为 MCP 推广卡固定在左下角。
 - 浏览数是可选后端增强。归属信息与计数都不是正文加载或渲染的前置条件，加载失败时整行不显示，PNG 导出不包含这一行。
 
-**验证状态**：Storybook `Viewer/MacroWithAttribution` 覆盖设计稿的八个状态，以及列表读取中和名单不完整。真实宿主的结果见引入该改动的 PR。没有带本 Feature 标签的 E2E。
+**验证状态**：Storybook `Viewer/MacroWithAttribution` 覆盖设计稿的八个状态、列表读取中和名单不完整，以及 AsyncAPI 的正常与无法解析两种内容。真实宿主的结果见引入该改动的 PR。没有带本 Feature 标签的 E2E。
 
-**代码证据**：[src/components/Viewer/DiagramAttributionFooter.vue](src/components/Viewer/DiagramAttributionFooter.vue)；[src/services/authorNames.ts](src/services/authorNames.ts)；[src/model/DiagramAttribution.ts](src/model/DiagramAttribution.ts)；[src/components/Viewer/GenericViewer.vue:413](src/components/Viewer/GenericViewer.vue#L413)；[src/utils/viewerBootstrap.ts](src/utils/viewerBootstrap.ts)；[src/forgeIndex.ts](src/forgeIndex.ts)。
+**代码证据**：[src/components/Viewer/DiagramAttributionFooter.vue](src/components/Viewer/DiagramAttributionFooter.vue)；[src/services/authorNames.ts](src/services/authorNames.ts)；[src/utils/fullscreenReady.ts](src/utils/fullscreenReady.ts)；[src/components/Viewer/AsyncApiViewer/AsyncApiMacroViewer.vue](src/components/Viewer/AsyncApiViewer/AsyncApiMacroViewer.vue)；[src/forge-asyncapi-viewer.ts](src/forge-asyncapi-viewer.ts)；[src/model/DiagramAttribution.ts](src/model/DiagramAttribution.ts)；[src/components/Viewer/GenericViewer.vue:413](src/components/Viewer/GenericViewer.vue#L413)；[src/utils/viewerBootstrap.ts](src/utils/viewerBootstrap.ts)；[src/forgeIndex.ts](src/forgeIndex.ts)。
 
 <a id="f46"></a>
 **F46 · Create 插入引导 — `creation-guidance`（已退役）**：2026-12-10 随 Create 引导（`create-guide-enabled` 开关，从未对客户开启）移除而删除，交互面 `create-guide`（CG）一并删除；编号保留不复用，其他编号不变。

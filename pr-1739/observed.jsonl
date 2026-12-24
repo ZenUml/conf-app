@@ -1,0 +1,3 @@
+{"name":"before","subtitle":"1,090 diagrams on this site","usage":[{"status":200,"total":1090,"kvReads":["metrics:example-a:lite"]}],"pageErrors":[]}
+{"name":"released-page-new-backend","subtitle":"Your diagrams on this site","usage":[{"status":403,"error":"lite_only","kvReads":[]}],"pageErrors":[]}
+{"name":"after","subtitle":"Your diagrams on this site","usage":[],"pageErrors":[]}

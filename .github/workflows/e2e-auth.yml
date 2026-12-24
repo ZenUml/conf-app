@@ -99,7 +99,7 @@ jobs:
           key: ${{ runner.os }}-pw-${{ hashFiles('tests/e2e-tests/pnpm-lock.yaml') }}
       - name: Install Playwright browsers
         if: steps.pw-cache.outputs.cache-hit != 'true'
-        run: cd tests/e2e-tests && pnpm exec playwright install --with-deps chromium
+        run: cd tests/e2e-tests && pnpm exec playwright install chromium
       - name: Compute daily cache key
         id: cacheday
         run: echo "key=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"

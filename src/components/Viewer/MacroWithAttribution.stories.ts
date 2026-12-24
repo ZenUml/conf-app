@@ -2,10 +2,11 @@ import { setup, type Meta, type StoryObj } from '@storybook/vue3-vite'
 import { defineComponent, type App } from 'vue'
 import mixpanel from '@/utils/analytics/mixpanelClient'
 import GenericViewer from './GenericViewer.vue'
+import AsyncApiMacroViewer from './AsyncApiViewer/AsyncApiMacroViewer.vue'
 import store from '@/model/store2'
 import globals from '@/model/globals'
 import forgeGlobal from '@/model/globals/forgeGlobal'
-import { DataSource, DiagramType } from '@/model/Diagram/Diagram'
+import { DataSource, DiagramType, NULL_DIAGRAM } from '@/model/Diagram/Diagram'
 import type { DiagramAttribution } from '@/model/DiagramAttribution'
 import { reportDiagramReady } from '@/utils/fullscreenReady'
 import { resetStubResponses, stubResponses } from '@/stubs/forge-bridge'
@@ -209,3 +210,34 @@ export const MissingProfile = state({ attribution: edited, users: { [MAYA]: USER
 export const EditedByCreator = state({
   attribution: { ...created, updatedAt: '2026-12-12T10:24:00' },
 })
+
+const ASYNCAPI_SPEC = `asyncapi: 2.6.0
+info:
+  title: Orders API
+  version: 1.0.0
+channels:
+  order/created:
+    subscribe:
+      message:
+        name: OrderCreated
+        payload: { type: object, properties: { id: { type: string } } }
+`
+
+const asyncApi = (code: string): Story => ({
+  decorators: [() => {
+    configureStory({ attribution: edited })
+    store.commit('updateDiagramType', DiagramType.AsyncApi)
+    return { template: '<story/>' }
+  }],
+  render: () => ({
+    components: { AsyncApiMacroViewer },
+    setup: () => ({ doc: { ...NULL_DIAGRAM, diagramType: DiagramType.AsyncApi, code } }),
+    template: '<div style="padding: 24px; background: #fafbfc"><AsyncApiMacroViewer :doc="doc" /></div>',
+  }),
+})
+
+/** The real AsyncAPI viewer: the names come once the library has drawn the spec. */
+export const AsyncApi = asyncApi(ASYNCAPI_SPEC)
+
+/** A spec that cannot be read still says who made it. */
+export const AsyncApiUnreadable = asyncApi('asyncapi: [2.6.0')

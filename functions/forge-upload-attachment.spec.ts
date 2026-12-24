@@ -36,7 +36,7 @@ function fetchResponse(status: number, body = '') {
 
 const basePayload = {
   pageId: '12345',
-  attachmentName: 'zenuml-abc-uuid.png',
+  attachmentName: 'zenuml-456.png',
   hash: 'deadbeef|sequence|itxt:v1',
   versionNumber: 1,
   pngBase64: PNG_BASE64,
@@ -48,10 +48,15 @@ async function readJson(res: Response) {
 
 describe('forge-upload-attachment', () => {
   let fetchMock: ReturnType<typeof vi.fn>;
+  // The lookup of the page that holds the diagram: this page unless a test says
+  // otherwise. Kept out of fetchMock, which counts the calls of the write.
+  let homeLookup: (url: string) => Response | undefined;
 
   beforeEach(() => {
     fetchMock = vi.fn();
-    vi.stubGlobal('fetch', fetchMock);
+    homeLookup = () => Response.json({ pageId: '12345' });
+    vi.stubGlobal('fetch', async (url: string, init: any) =>
+      (String(url).includes('/api/v2/custom-content/') ? homeLookup(String(url)) : undefined) ?? fetchMock(url, init));
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});
   });
@@ -79,11 +84,88 @@ describe('forge-upload-attachment', () => {
     });
   }
 
+  describe('page backup rule', () => {
+    const json = { ...basePayload, attachmentName: 'zenuml-456.json', contentType: 'application/json', hash: 'snapshot-v1-cc2' };
+    const answers = (over: Record<string, unknown> = {}) => {
+      const all: Record<string, unknown> = {
+        '/api/v2/pages/12345': { status: 'current' },
+        '/api/v2/pages/12345/operations': { operations: [{ operation: 'update', targetType: 'page' }] },
+        '/api/v2/pages/200/restriction-state': { state: 'OPEN' },
+        '/api/v2/pages/200/ancestors?limit=250': { results: [{ id: '1', type: 'page' }], _links: {} },
+        '/api/v2/pages/1/restriction-state': { state: 'OPEN' },
+        ...over,
+      };
+      fetchMock.mockImplementation(async (url: string, init: any = {}) => {
+        if (init.method === 'POST') return Response.json({ results: [{ id: 'att-1' }] });
+        if (init.method === 'PUT') return Response.json({});
+        const answer = all[String(url).replace(FORGE_CONTEXT.apiBaseUrl, '')];
+        return answer === undefined ? new Response('{}', { status: 404 }) : Response.json(answer);
+      });
+    };
+    const run = async (payload: any) => readJson(await onRequest({ request: makeRequest(payload), data: FORGE_DATA } as any));
+    const writes = () => fetchMock.mock.calls.filter(([, init]) => ['POST', 'PUT'].includes(init?.method));
+    beforeEach(() => { homeLookup = () => Response.json({ pageId: '200' }); });
+
+    it('writes a diagram of another page for somebody who can edit this page', async () => {
+      answers();
+      expect(await run(json)).toMatchObject({ ok: true });
+      const checks = fetchMock.mock.calls.filter(([url]) => /operations|restriction-state|ancestors/.test(url));
+      expect(checks).toHaveLength(4);
+      expect(checks.every(([, init]) => init.headers.Authorization === 'Bearer user-token')).toBe(true);
+    });
+
+    it.each([
+      ['the user cannot edit this page', { '/api/v2/pages/12345/operations': { operations: [{ operation: 'read', targetType: 'page' }] } }],
+      ['the edit permission cannot be read', { '/api/v2/pages/12345/operations': undefined }],
+      ['the other page limits who can view it', { '/api/v2/pages/200/restriction-state': { state: 'VIEW_RESTRICTED' } }],
+      ['a page above it limits who can view it', { '/api/v2/pages/1/restriction-state': { state: 'VIEW_RESTRICTED' } }],
+      ['the limits cannot be read', { '/api/v2/pages/200/restriction-state': undefined }],
+    ])('writes nothing when %s', async (_name, over) => {
+      answers(over);
+      expect(await run(json)).toMatchObject({ ok: false, status: 403 });
+      // An image refusal is a 409: an older app version stops the page's other image backups on a 403.
+      expect(await run(basePayload)).toMatchObject({ ok: false, status: 409 });
+      expect(writes()).toEqual([]);
+    });
+
+    it('writes nothing when the page that holds the diagram cannot be found', async () => {
+      answers();
+      homeLookup = () => new Response('{}', { status: 404 });
+      expect(await run(json)).toMatchObject({ ok: false, status: 403 });
+      expect(writes()).toEqual([]);
+    });
+
+    it('asks nothing about other pages for a diagram on this page', async () => {
+      answers();
+      homeLookup = () => Response.json({ pageId: '12345' });
+      expect(await run(json)).toMatchObject({ ok: true });
+      expect(fetchMock.mock.calls.some(([url]) => /operations|restriction-state|ancestors/.test(url))).toBe(false);
+    });
+
+    it('accepts the copy on this page that replaced a deleted diagram, and only that', async () => {
+      answers();
+      const copy = (id: string) => (url: string) => (url.includes('/custom-content/777')
+        ? Response.json({ pageId: '12345', body: { raw: { value: JSON.stringify({ id }) } } })
+        : new Response('{}', { status: 404 }));
+      homeLookup = copy('456');
+      expect(await run({ ...json, contentId: '777' })).toMatchObject({ ok: true });
+      homeLookup = copy('999');
+      expect(await run({ ...json, contentId: '777' })).toMatchObject({ ok: false, status: 403 });
+    });
+
+    it('records no image state on the page after a refusal', async () => {
+      answers({ '/api/v2/pages/200/restriction-state': { state: 'VIEW_RESTRICTED' } });
+      expect(await run({ ...basePayload, async: true, pngAttemptId: 'attempt-12345678' })).toEqual({ ok: true, queued: true });
+      expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/properties'))).toBe(false);
+      expect(writes()).toEqual([]);
+    });
+  });
+
   it('does not let a delayed Mermaid save replace a newer source', async () => {
-    fetchMock.mockImplementation(async (url: string) =>
-      url.includes('/custom-content/') ? Response.json({
-        body: { raw: { value: JSON.stringify({ diagramType: 'mermaid', mermaidCode: 'newer' }) } },
-      }) : Response.json({ status: 'current' }));
+    homeLookup = () => Response.json({
+      pageId: '12345', body: { raw: { value: JSON.stringify({ diagramType: 'mermaid', mermaidCode: 'newer' }) } },
+    });
+    fetchMock.mockImplementation(async () => Response.json({ status: 'current' }));
     const response = await onRequest({
       request: makeRequest({ ...basePayload, attachmentName: 'zenuml-202.png',
         attachmentId: 'att303', versionNumber: 2, hash: 'deadbeef|mermaid|itxt:v1' }),
@@ -168,7 +250,7 @@ describe('forge-upload-attachment', () => {
       expect(json).toEqual({ ok: true, attachmentId: 'att-existing-9', versionNumber: 5, lookupStatus: 200 });
       const lookups = fetchMock.mock.calls.filter(([url]) => String(url).includes('filename='));
       expect(lookups).toHaveLength(1);
-      expect(lookups[0][0]).toBe('https://api.atlassian.com/ex/confluence/cloud-1/api/v2/pages/12345/attachments?filename=zenuml-abc-uuid.png');
+      expect(lookups[0][0]).toBe('https://api.atlassian.com/ex/confluence/cloud-1/api/v2/pages/12345/attachments?filename=zenuml-456.png');
       expect(lookups[0][1].headers.Authorization).toBe('Bearer sys-token');
       const posts = fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST');
       expect(posts).toHaveLength(2);
@@ -426,7 +508,7 @@ describe('forge-upload-attachment', () => {
           surface: 'backend',
           from_save: true,
           page_id: '12345',
-          attachment_name: 'zenuml-abc-uuid.png',
+          attachment_name: 'zenuml-456.png',
           attachment_id: 'att-async-3',
           distinct_id: 'acct-9',
         });
@@ -744,7 +826,7 @@ describe('forge-upload-attachment', () => {
     const JSON_BASE64 = Buffer.from(JSON.stringify({ version: 1, ccId: 'abc-uuid', dsl: 'A.method()' })).toString('base64');
     const jsonPayload = {
       pageId: '12345',
-      attachmentName: 'zenuml-abc-uuid.json',
+      attachmentName: 'zenuml-456.json',
       hash: 'snapshot-v1-cc3',
       versionNumber: 1,
       dataBase64: JSON_BASE64,
@@ -765,7 +847,7 @@ describe('forge-upload-attachment', () => {
       const uploadInit = fetchMock.mock.calls[1][1];
       const file = (uploadInit.body as FormData).get('file') as File;
       expect(file.type).toBe('application/json');
-      expect(file.name).toBe('zenuml-abc-uuid.json');
+      expect(file.name).toBe('zenuml-456.json');
     });
 
     it('still accepts a legacy call with no contentType field (defaults to image/png)', async () => {

@@ -100,6 +100,7 @@ import { _resetForTesting as resetRateLimitCooldown } from '@/utils/attachment/r
 import { _resetForTesting as resetDenialFlight } from '@/utils/attachment/permissionDenialFlight';
 
 import { captureBlob } from '@/model/captureBlob';
+import { rememberBackupHome, _resetForTesting as resetPageBackup } from '@/utils/pageBackup';
 import { CaptureStageError } from '@/model/captureFailure';
 import md5 from 'md5';
 import forgeGlobal from '@/model/globals/forgeGlobal';
@@ -147,6 +148,9 @@ describe('Attachment', () => {
     localStorage.clear();
     resetRateLimitCooldown();
     resetDenialFlight();
+    // The diagram was loaded from this page unless a test says otherwise.
+    resetPageBackup();
+    rememberBackupHome('test-uuid', { id: 'page-123', kind: 'page' });
     // Setup default mocks for Forge
     mockGetContext.mockResolvedValue({
       extension: { config: { customContentId: 'test-uuid' } }
@@ -169,6 +173,62 @@ describe('Attachment', () => {
   afterEach(() => {
     (forgeGlobal as any).forgeContext = undefined;
     delete (window as any).createAttachmentInProgress;
+  });
+
+  describe('createAttachmentIfContentChanged for a diagram that lives on another page', () => {
+    const requests = () => mockRequestConfluence.mock.calls.map(([url]) => String(url));
+    let sourceState: unknown;
+    beforeEach(() => {
+      sourceState = { state: 'OPEN' };
+      rememberBackupHome('test-uuid', { id: '200', kind: 'page' });
+      vi.mocked(captureBlob).mockResolvedValue(new Blob(['png'], { type: 'image/png' }));
+      mockForgeRequest.mockResolvedValue({});
+      mockRequestConfluence.mockImplementation(async (url: string) => (
+        url.includes('/restriction-state') ? Response.json(sourceState)
+          : url.includes('/ancestors') ? Response.json({ results: [], _links: {} })
+            : Response.json({ results: [{ id: 'att-new' }] })));
+    });
+    const edit = () => { (forgeGlobal as any).forgeContext.extension.isEditing = true; };
+
+    it('does nothing when somebody reads the page', async () => {
+      await createAttachmentIfContentChanged('test content', 'sequence');
+      expect(mockApWrapper.getAttachmentsV2).not.toHaveBeenCalled();
+      expect(captureBlob).not.toHaveBeenCalled();
+      expect(requests()).toEqual([]);
+      expect(mockCallRemote).not.toHaveBeenCalled();
+    });
+
+    it('writes the image from the preview inside the page editor', async () => {
+      edit();
+      await createAttachmentIfContentChanged('test content', 'sequence');
+      expect(requests()).toContain('/wiki/rest/api/content/page-123/child/attachment');
+    });
+
+    it.each([
+      ['limits who can view it', { state: 'VIEW_RESTRICTED' }],
+      ['gives no usable answer', {}],
+    ])('does not capture or write when its page %s', async (_name, state) => {
+      edit();
+      sourceState = state;
+      await createAttachmentIfContentChanged('test content', 'sequence');
+      expect(captureBlob).not.toHaveBeenCalled();
+      expect(requests().some((url) => url.includes('/child/attachment'))).toBe(false);
+      expect(mockCallRemote).not.toHaveBeenCalled();
+    });
+
+    it('does not check the other page when the image is current', async () => {
+      edit();
+      mockApWrapper.getAttachmentsV2.mockResolvedValue([{ id: 'a', version: { number: 1 }, comment: 'hash-test content|sequence|itxt:v1' }]);
+      await createAttachmentIfContentChanged('test content', 'sequence');
+      expect(requests()).toEqual([]);
+    });
+
+    it('keeps writing for a reader when the diagram is on this page, with no extra check', async () => {
+      rememberBackupHome('test-uuid', { id: 'page-123', kind: 'page' });
+      await createAttachmentIfContentChanged('test content', 'sequence');
+      expect(requests()).toContain('/wiki/rest/api/content/page-123/child/attachment');
+      expect(requests().some((url) => /restriction-state|ancestors|custom-content/.test(url))).toBe(false);
+    });
   });
 
   describe('createAttachmentIfContentChanged', () => {
@@ -1258,6 +1318,7 @@ describe('Attachment', () => {
               accountId: 'acc-1',
               extension: { config: { customContentId: 'test-uuid' } },
             };
+            (await import('@/utils/pageBackup')).rememberBackupHome('test-uuid', { id: 'page-123', kind: 'page' });
             const cb = await import('@/model/captureBlob');
             vi.mocked(cb.captureBlob).mockResolvedValue(new Blob(['test'], { type: 'image/png' }));
             return (await import('./Attachment')).default;
@@ -2026,6 +2087,7 @@ describe('Attachment', () => {
       // The real viewer: the cached Forge context names no content id either.
       (forgeGlobal as any).forgeContext = { extension: { config: { draftKey: 'abcdef0123456789abcd' }, content: { id: 'page-123' } } };
       mockResolveFlagged.mockResolvedValueOnce({ draftKey: 'abcdef0123456789abcd', flagged: true, foundId: 'found-77', lookup: 'found' } as any);
+      rememberBackupHome('found-77', { id: 'page-123', kind: 'page' });
       vi.mocked(captureBlob).mockResolvedValue(new Blob(['test'], { type: 'image/png' }));
       mockApWrapper.getAttachmentsV2.mockResolvedValue([]);
       mockRequestConfluence.mockResolvedValue({ ok: true, status: 200, text: vi.fn().mockResolvedValue(JSON.stringify({ results: [{ id: 'att' }] })) });
@@ -2041,6 +2103,7 @@ describe('Attachment', () => {
     // and the telemetry — independent of getContext()/forgeContext.
     describe('opts.customContentId override (save path)', () => {
       beforeEach(() => {
+        for (const id of ['saved-id-999', 'saved-id-1001']) rememberBackupHome(id, { id: 'page-123', kind: 'page' });
         // Simulate the NEW-macro editor: neither getContext() nor forgeContext
         // carries a customContentId yet. Without the override the central guard
         // would short-circuit and nothing would upload.

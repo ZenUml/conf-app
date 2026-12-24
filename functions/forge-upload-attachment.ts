@@ -1,4 +1,5 @@
 import { currentMermaidBackup } from '../src/lib/mermaidBackup';
+import { confirmPageBackup, readBackupSource } from '../src/lib/pageBackupRule';
 import { toClientDomain } from "../src/lib/clientDomain";
 import { isConfluenceId } from "./utils/ids";
 import { OkResponse } from "./OkResponse";
@@ -48,18 +49,25 @@ import { decideDecemberEmergencySample } from "../src/lib/decemberEmergencySampl
 //    writing as the app we confirm the *calling user* can read the target page
 //    (GET as `x-forge-oauth-user`). This stops a user using the app's elevated
 //    scope to write to pages they can't even see (confused-deputy).
-// 3. attachmentName is constrained to our own `zenuml-<id>.{png,json}`
+// 3. The attachment name carries the diagram's id. When that diagram lives on
+//    another page, the write follows the same rule as the browser
+//    (src/lib/pageBackupRule.ts), checked here again with the calling user's
+//    token: the user can edit the target page, and the diagram's own page and
+//    the pages above it are open to view. Anything unknown means no write.
+// 4. attachmentName is constrained to our own `zenuml-<id>.{png,json}`
 //    namespace, and the extension must agree with the declared contentType.
 //    A PNG payload is additionally size- and magic-byte-checked. We only ever
 //    write our own artifacts.
 //
 // Wire contract (frontend → here)
 //   { pageId: string, attachmentId?: string, attachmentName: string,
-//     hash: string, versionNumber?: number,
+//     contentId?: string, hash: string, versionNumber?: number,
 //     pngBase64?: string, dataBase64?: string, contentType?: string,
 //     async?: boolean }
 //   attachmentId present  → new version of an existing attachment
 //   attachmentId absent   → brand-new attachment
+//   contentId             → the copy on this page that stands in for a deleted
+//                            diagram the attachment is named after
 //   async: true           → save-time fire-and-forget (see below)
 //   contentType           → one of ALLOWED_CONTENT_TYPES; defaults to
 //                            'image/png' when absent (legacy callers). Must
@@ -116,7 +124,7 @@ const ALLOWED_CONTENT_TYPES: Record<string, string> = {
 // Which leg of the write died. Async mode reports this as `failure_stage` —
 // without it a server-side failure is a single opaque bucket, and the async
 // path carries ~34% of all upload attempts (#392).
-type UploadStage = 'read_check' | 'upload' | 'properties_put' | 'handler_error';
+type UploadStage = 'read_check' | 'backup_rule' | 'upload' | 'properties_put' | 'handler_error';
 
 // `lookupStatus`: HTTP status of the same-name lookup, set only when one ran
 // and Confluence answered it.
@@ -282,6 +290,7 @@ async function doUpload(
     pageId: string;
     attachmentId?: string;
     attachmentName: string;
+    contentId?: string;
     hash: string;
     versionNumber?: number;
     bytes: Uint8Array;
@@ -321,13 +330,35 @@ async function doUpload(
     pageStatus = undefined;
   }
 
+  // ---- page backup rule ---------------------------------------------------
+  const readAsUser = (path: string) =>
+    fetch(apiBaseUrl + path, { method: 'GET', headers: { Accept: 'application/json', Authorization: `Bearer ${userToken}` } });
+  const source = await readBackupSource(p.attachmentName, p.contentId, readAsUser);
+  const refusal = source ? await confirmPageBackup({
+    hostPageId: p.pageId,
+    contentId: source.id,
+    home: source.home,
+    // The page editor is not visible from here; permission to edit the page is.
+    editing: async () => {
+      const response = await readAsUser(`/api/v2/pages/${p.pageId}/operations`).catch(() => undefined);
+      const permitted = response?.ok ? (await response.json().catch(() => undefined) as any)?.operations : undefined;
+      return Array.isArray(permitted) && permitted.some((o: any) => o?.operation === 'update' && o?.targetType === 'page');
+    },
+    read: readAsUser,
+  }) : 'home_unknown';
+  if (refusal) {
+    // The status is for app versions without the rule, which ask on every view.
+    // On a 403 they stop the snapshots of this page for a week, but also stop
+    // the page's other image backups, so an image answers 409.
+    return { ok: false, status: p.contentType === 'image/png' ? 409 : 403, body: `page backup not written: ${refusal}`, stage: 'backup_rule', pageStatus };
+  }
+
   // ---- upload the attachment data as the app -----------------------------
   // The editor has already closed by the time a queued upload runs. Only
   // the source still saved in Confluence can replace this macro's PNG.
   const mermaidId = p.contentType === 'image/png' && p.hash.endsWith('|mermaid|itxt:v1')
     && /^zenuml-(\d+)\.png$/.exec(p.attachmentName)?.[1];
-  if (mermaidId && !await currentMermaidBackup(mermaidId, p.hash.split('|')[0], path =>
-    fetch(apiBaseUrl + path, { method: 'GET', headers: { Authorization: `Bearer ${userToken}` } }))) {
+  if (mermaidId && !await currentMermaidBackup(mermaidId, p.hash.split('|')[0], async () => Response.json(source!.content))) {
     return { ok: false, status: 409, stage: 'upload', body: 'Mermaid source superseded' };
   }
 
@@ -506,7 +537,7 @@ export const onRequest = async ({
 
     const body: any = await request.json();
     const {
-      pageId, attachmentId, attachmentName, hash, versionNumber,
+      pageId, attachmentId, attachmentName, contentId, hash, versionNumber,
       pngBase64, dataBase64, contentType: rawContentType, async: asyncMode, pngAttemptId,
     } = body ?? {};
 
@@ -564,6 +595,7 @@ export const onRequest = async ({
 
     const params = {
       pageId: String(pageId), attachmentId, attachmentName: String(attachmentName),
+      ...(contentId ? { contentId: String(contentId) } : {}),
       hash: String(hash), versionNumber, bytes, contentType,
     };
 
@@ -582,7 +614,7 @@ export const onRequest = async ({
         if (contentType !== 'image/png' || typeof pngAttemptId !== 'string' || !/^[\w-]{8,80}$/.test(pngAttemptId)) return;
         // A failed user read-check never authorizes an app-token page write.
         // A thrown handler has unknown authorization progress, so skip too.
-        if (!r.ok && (r.stage === 'read_check' || r.stage === 'handler_error')) return;
+        if (!r.ok && (r.stage === 'read_check' || r.stage === 'backup_rule' || r.stage === 'handler_error')) return;
         const customContentId = /^zenuml-(\d+)\.png$/.exec(String(attachmentName))?.[1];
         if (!customContentId) return;
         const state = r.ok ? 'ready'

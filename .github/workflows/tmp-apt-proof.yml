@@ -8,7 +8,7 @@ jobs:
     timeout-minutes: 12
     strategy:
       fail-fast: false
-      matrix: { case: [mirror does not answer, normal, kill 4, kill 8, kill 10, kill 12] }
+      matrix: { case: [both] }
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v5
@@ -16,15 +16,24 @@ jobs:
         with: { node-version: "24", cache: pnpm }
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: cd tests/e2e-tests && pnpm install --ignore-workspace && pnpm exec playwright install chromium webkit
-      - if: matrix.case == 'mirror does not answer'
+      - if: matrix.case != 'normal'
         run: |
           cat /etc/apt/apt-mirrors.txt
           echo '10.255.255.1 azure.archive.ubuntu.com' | sudo tee -a /etc/hosts
+          if [[ "${{ matrix.case }}" == both ]]; then
+            echo '10.255.255.1 archive.ubuntu.com' | sudo tee -a /etc/hosts
+          fi
           sudo iptables -A OUTPUT -d 10.255.255.1 -j DROP
-      # A shorter first limit, so the kill lands in dpkg, after the download.
-      - if: startsWith(matrix.case, 'kill')
-        run: |
-          T='${{ matrix.case }}'; sed -i "s/^download 90/download ${T#kill }/" scripts/ci/install-webkit-libraries.sh
       - name: Install WebKit system libraries
-        run: scripts/ci/install-webkit-libraries.sh
-      - run: pnpm test:mermaid-engines
+        run: |
+          start=$SECONDS
+          rc=0
+          scripts/ci/install-webkit-libraries.sh || rc=$?
+          echo "Installer exit $rc after $((SECONDS-start)) seconds"
+          if [[ "${{ matrix.case }}" == both ]]; then
+            [[ $rc == 124 && $((SECONDS-start)) -le 120 ]]
+          else
+            exit "$rc"
+          fi
+      - if: matrix.case != 'both'
+        run: pnpm test:mermaid-engines

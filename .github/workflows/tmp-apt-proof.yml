@@ -8,7 +8,7 @@ jobs:
     timeout-minutes: 12
     strategy:
       fail-fast: false
-      matrix: { case: [normal, azure, both] }
+      matrix: { case: [normal, primary, both] }
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v5
@@ -19,10 +19,10 @@ jobs:
       - if: matrix.case != 'normal'
         run: |
           cat /etc/apt/apt-mirrors.txt
-          echo '10.255.255.1 azure.archive.ubuntu.com' | sudo tee -a /etc/hosts
-          if [[ "${{ matrix.case }}" == both ]]; then
-            echo '10.255.255.1 archive.ubuntu.com' | sudo tee -a /etc/hosts
-          fi
+          for mirror in $(awk -F/ '/priority:[12]$/ {print $3}' /etc/apt/apt-mirrors.txt); do
+            echo "10.255.255.1 $mirror" | sudo tee -a /etc/hosts
+            if [[ "${{ matrix.case }}" == primary ]]; then break; fi
+          done
           sudo iptables -A OUTPUT -d 10.255.255.1 -j DROP
       - name: Install WebKit system libraries
         run: |

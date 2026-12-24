@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Installs the system libraries WebKit needs (221 MB of Ubuntu packages) on a
-# GitHub-hosted runner. The runner's first apt mirror, azure.archive.ubuntu.com,
+# GitHub-hosted runner. The runner's preferred apt mirror
 # sometimes stops answering or slows to a trickle, and apt then waits until the
 # job times out. So the download has a time limit, and the second try drops that
 # mirror. Files already downloaded are reused.
@@ -20,8 +20,8 @@ download() {
 # Leave more time for the slower fallback. Even with both kill grace periods
 # the two attempts take at most 30 + 75 + 2 * 5 = 115 seconds.
 download 30 || {
-  echo "::warning::apt did not finish; retrying without azure.archive.ubuntu.com"
-  sudo sed -i '/azure/d' /etc/apt/apt-mirrors.txt
+  echo "::warning::apt did not finish; retrying without the primary Ubuntu mirror"
+  sudo sed -i '/priority:1$/d' /etc/apt/apt-mirrors.txt
   download 75
 }
 

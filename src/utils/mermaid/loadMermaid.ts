@@ -26,8 +26,9 @@
  *   content byte becomes an empty module. The browser keeps that module, so
  *   importing the same URL again does not download it again. The import map from
  *   scripts/build/mermaid-integrity.mjs makes the browser reject the file, and
- *   the retry below then works. Whether this is what production readers hit is
- *   not confirmed.
+ *   the retry below then works. It is not the only way: an HTTP/2 response that
+ *   ends early without an error, and a file that is really empty, give the same
+ *   errors, in Chromium too. What production readers hit is not confirmed.
  */
 
 import zenuml from '@mermaid-js/mermaid-zenuml';

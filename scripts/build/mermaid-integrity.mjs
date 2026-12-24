@@ -19,6 +19,11 @@ function runtimeFiles(source) {
  * With a hash, the browser rejects the incomplete file, does not keep it, and
  * the retry downloads it again.
  *
+ * This is one way to get an empty module, not the confirmed cause in production.
+ * If the browser took the empty response for a complete file (a real 200 with no
+ * body), the hash still rejects it, but the retry can read it from the HTTP
+ * cache and fail again.
+ *
  * An import map is the only way to give hashes to modules that Mermaid itself
  * imports. Browsers without import map integrity ignore it. The keys resolve
  * against the document, like the URL in src/utils/mermaid/loadMermaid.ts.

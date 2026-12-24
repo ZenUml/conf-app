@@ -4,18 +4,28 @@ import { readFileSync } from 'node:fs';
 import yaml from 'js-yaml';
 
 // tests/e2e-tests/mermaid-engines is the only suite that renders in WebKit, the
-// engine where blank Mermaid label lines failed. These checks keep it running
-// in both pipelines, with WebKit installed.
+// engine where blank Mermaid label lines failed, and in Firefox, the engine that
+// accepts a cut-off module. These checks keep it running in both pipelines, with
+// every engine installed.
 const read = file => readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8');
 
 for (const name of ['pr-checks', 'main-build-preparation']) {
-  test(`${name} runs the Mermaid engine tests with WebKit installed`, () => {
+  test(`${name} runs the Mermaid engine tests with every engine installed`, () => {
     const steps = yaml.load(read(`.github/workflows/${name}.yml`)).jobs['preview-e2e'].steps;
     const install = steps.findIndex(step => step.name === 'Install Playwright browsers');
-    const libraries = steps.findIndex(step => step.name === 'Install WebKit system libraries');
+    const libraries = steps.findIndex(step => step.name === 'Install WebKit and Firefox system libraries');
     const gate = steps.findIndex(step => step.run === 'pnpm test:mermaid-engines');
-    assert.match(steps[install].run, /playwright install --with-deps chromium webkit firefox$/);
-    assert.match(steps[libraries].run, /playwright install-deps webkit$/);
+    const browsers = steps[install].run.match(/playwright install --with-deps ([a-z ]+)$/)[1].split(' ');
+    assert.deepEqual(browsers, ['chromium', 'webkit', 'firefox']);
+    // Chromium runs without extra libraries on a cache hit, as before.
+    assert.match(steps[libraries].run, /playwright install-deps webkit firefox$/);
+    // The cache key names the browsers. If it did not change with the list, an
+    // old cache would hit, the install would be skipped, and a browser be missing.
+    const cache = steps.find(step => step.id === 'pw-cache').with;
+    assert.ok(cache.key.includes(`-pw-${browsers.join('-')}-\${{`), cache.key);
+    assert.equal(cache['restore-keys'], undefined);
+    assert.equal(steps[install].if, "steps.pw-cache.outputs.cache-hit != 'true'");
+    assert.equal(steps[libraries].if, "steps.pw-cache.outputs.cache-hit == 'true'");
     assert.ok(install < gate && libraries < gate);
     // A conditional or non-blocking step is a gate that can quietly stop gating.
     assert.equal(steps[gate].if, undefined);

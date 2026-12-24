@@ -198,6 +198,30 @@ describe('Attachment', () => {
       expect(mockCallRemote).not.toHaveBeenCalled();
     });
 
+    it('shares one publisher lookup and skips both backfills on a 429', async () => {
+      const { maybeBackfillSnapshot } = await import('./SnapshotAttachment');
+      const { DiagramType } = await import('./Diagram/Diagram');
+      const home = { id: '200', kind: 'page' } as const;
+      rememberBackupHome('12345', home);
+      (forgeGlobal as any).forgeContext = {
+        accountId: 'publisher', extension: { config: { customContentId: '12345' } },
+      };
+      mockRequestConfluence.mockResolvedValueOnce(new Response(null, { status: 429 }));
+
+      await Promise.all([
+        maybeBackfillSnapshot({
+          hostPageId: 'page-123', ccId: '12345', home, ccVersion: 1, isDisplayMode: true,
+          diagram: { diagramType: DiagramType.Sequence, code: 'A.step()' } as any,
+        }),
+        createAttachmentIfContentChanged('A.step()', 'sequence'),
+      ]);
+
+      expect(requests()).toEqual(['/wiki/api/v2/pages/page-123']);
+      expect(mockApWrapper.getAttachmentsV2).not.toHaveBeenCalled();
+      expect(captureBlob).not.toHaveBeenCalled();
+      expect(mockCallRemote).not.toHaveBeenCalled();
+    });
+
     it('writes the image on first publication for the current version author', async () => {
       (forgeGlobal as any).forgeContext.accountId = 'publisher';
       mockRequestConfluence.mockResolvedValueOnce(Response.json({ version: { authorId: 'publisher' } }));

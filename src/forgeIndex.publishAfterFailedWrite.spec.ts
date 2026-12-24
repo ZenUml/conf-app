@@ -396,7 +396,7 @@ describe('forgeIndex Publish after a failed content write (ADR-0013 5.1)', { tim
     store.state.diagram.code = 'B->C: arrived later';
     store.state.diagram.title = 'Later edit';
     await pending;
-    expect(h.saveToPlatform).toHaveBeenCalledWith(expect.objectContaining({ code: 'A->B: order', title: 'Checkout' }));
+    expect(h.saveToPlatform.mock.calls[0][0]).toMatchObject({ code: 'A->B: order', title: 'Checkout' });
     expect(store.state.diagram.code).toBe('B->C: arrived later');
     await vi.waitFor(() => expect(h.view.submit).toHaveBeenCalled());
   });

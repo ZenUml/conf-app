@@ -1,0 +1,8 @@
+HTTP/2.0 200
+page=24>; rel="next"
+HTTP/2.0 422
+gh: Only the first 1000 results are available. (HTTP 422)
+samples.log:24 HTTP/2.0 200 OK ['40'] ['v2026.08.230719-full', 'v2026.08.162228-full', 100]
+samples.log:24 HTTP/2.0 200 OK ['40'] ['v2026.08.230719-full', 'v2026.08.162228-full', 100]
+
+NONE: no full draft newer than published v2026.11.132213-full matches a published lite release

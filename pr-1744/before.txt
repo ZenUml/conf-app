@@ -1,0 +1,21 @@
+✖ previous uses publication time even if a stale release appears first (562.6455ms)
+✖ previous stops on short non-final page (555.59575ms)
+✖ selection stops on short non-final page (788.303958ms)
+✖ previous stops on missing pagination on a full first page (700.155459ms)
+✖ selection stops on missing pagination on a full first page (846.787083ms)
+✖ previous stops on missing next link (653.915792ms)
+✖ selection stops on missing next link (809.954917ms)
+✖ previous stops on duplicate release (587.9245ms)
+✖ selection stops on duplicate release (838.833667ms)
+✖ previous stops on short history despite valid links (620.236334ms)
+✖ selection stops on short history despite valid links (1570.823917ms)
+✖ previous stops on empty last page (817.480459ms)
+✖ selection stops on empty last page (1044.350416ms)
+✖ previous stops on no publication time (656.080958ms)
+✖ selection stops on no publication time (788.612584ms)
+✖ HTTP 422 stops after bounded attempts without emitting partial history (584.915792ms)
+✖ one 422 retries only the affected page and recovers the live tag (530.713416ms)
+ℹ tests 17
+ℹ suites 0
+ℹ pass 0
+ℹ fail 17

@@ -1,0 +1,26 @@
+GitHub REST  |  ZenUml/conf-app  |  read only
+3908 releases, 3908 unique IDs, 40 pages
+Same release records as the earlier complete capture: True
+Last published  v2026.12.232255-diagramly
+Last published  v2026.12.232255-lite
+Last published  v2026.12.231832-full
+
+$ bash .claude/skills/release-app/scripts/release.sh diagramly
+READY
+draft: v2026.12.241039-diagramly
+sha: 96666915941678750effc9091378885b6efaf4db
+previous: v2026.12.232255-diagramly
+gate: OK: v2026.12.241039-diagramly targets pinned commit 96666915941678750effc9091378885b6efaf4db and has no prerequisite
+source: success https://github.com/ZenUml/conf-app/actions/runs/51474974012
+behavioral: 8
+infra: 6
+
+$ bash .claude/skills/release-app/scripts/release.sh full
+BLOCK
+draft: v2026.12.232255-full
+sha: 8ceba69cd38cd43dec8cbcb95809825003e44893
+previous: v2026.12.231832-full
+gate: BLOCK: v2026.12.232255-lite targets 8ceba69cd38cd43dec8cbcb95809825003e44893 but has soaked for < 8 hours; 1.3 hours remain
+source: success https://github.com/ZenUml/conf-app/actions/runs/51337395058
+behavioral: 6
+infra: 7

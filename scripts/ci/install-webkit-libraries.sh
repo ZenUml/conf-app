@@ -15,5 +15,9 @@ install() {
 install 120 || {
   echo "::warning::apt did not finish; retrying without azure.archive.ubuntu.com"
   sudo sed -i '/azure/d' /etc/apt/apt-mirrors.txt
+  # If the limit hit while packages were being unpacked, apt refuses to run
+  # until dpkg and the missing dependencies are repaired.
+  sudo dpkg --configure -a || true
+  sudo timeout -k 5 120 apt-get install -y --fix-broken --no-install-recommends
   install 180
 }

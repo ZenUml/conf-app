@@ -1,39 +1,34 @@
-name: TMP apt stall proof
+name: TMP capture WebKit evidence
 on: { push: { branches: [tmp/webkit-apt-stall-proof] } }
 permissions: { contents: read }
 jobs:
-  webkit:
-    name: "WebKit: ${{ matrix.case }}"
+  capture:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
-    strategy:
-      fail-fast: false
-      matrix: { case: [normal, primary, both] }
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v5
       - uses: actions/setup-node@v5
-        with: { node-version: "24", cache: pnpm }
-      - run: pnpm install --frozen-lockfile --ignore-scripts
-      - run: cd tests/e2e-tests && pnpm install --ignore-workspace && pnpm exec playwright install chromium webkit
-      - if: matrix.case != 'normal'
+        with: { node-version: "24" }
+      - working-directory: tests/e2e-tests
         run: |
-          cat /etc/apt/apt-mirrors.txt
-          for mirror in $(awk -F/ '/priority:[12]$/ {print $3}' /etc/apt/apt-mirrors.txt); do
-            echo "10.255.255.1 $mirror" | sudo tee -a /etc/hosts
-            if [[ "${{ matrix.case }}" == primary ]]; then break; fi
-          done
-          sudo iptables -A OUTPUT -d 10.255.255.1 -j DROP
-      - name: Install WebKit system libraries
-        run: |
-          start=$SECONDS
-          rc=0
-          scripts/ci/install-webkit-libraries.sh || rc=$?
-          echo "Installer exit $rc after $((SECONDS-start)) seconds"
-          if [[ "${{ matrix.case }}" == both ]]; then
-            [[ $rc == 124 && $((SECONDS-start)) -le 120 ]]
-          else
-            exit "$rc"
-          fi
-      - if: matrix.case != 'both'
-        run: pnpm test:mermaid-engines
+          pnpm install --ignore-workspace --frozen-lockfile
+          pnpm exec playwright install chromium
+          node <<'JS'
+          const { chromium } = require('@playwright/test');
+          (async () => {
+            const browser = await chromium.launch();
+            const page = await browser.newPage({viewport:{width:1440,height:1060}});
+            for (const id of ['51485890558/job/159109524945','51485890558','51469081140/job/159053543141','51486334842/job/159111345144']) {
+              await page.goto('https://github.com/ZenUml/conf-app/actions/runs/'+id, {waitUntil:'domcontentloaded'});
+              await page.waitForTimeout(4000);
+              console.log(await page.title());
+              await page.screenshot({path:id.split('/').pop()+'.png',fullPage:true});
+            }
+            await browser.close();
+          })();
+          JS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: tests/e2e-tests/*.png

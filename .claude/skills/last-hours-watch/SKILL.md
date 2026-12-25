@@ -122,8 +122,26 @@ private/ (`private/operations/last-hours-watch/`), never in the public conf-app 
 State in `private/operations/last-hours-watch/state.json` (untracked): `interval_h` (8 → 16 → 24 after each clean check, back to 8 on any finding), `last_check`, `last_spiking`.
 - `status: skip` — not due yet; say nothing (NO_REPLY).
 - `status: ok` — checked, nothing new; say nothing (NO_REPLY).
-- `status: finding` — a signature not in `known_errors.json` (`new_unknown`) or a known signature newly above 3x baseline (`new_spiking`). Investigate each read-only (code, events-catalog, IMPACT-MAP), classify A/B/C as in `private/operations/last-hours-watch/reports/2026-12-04-classification.md`, add new signatures to `known_errors.json` with class and cause, and report in Chinese: what is new, sites/users/versions, likely cause (guesses marked), proposed next step. Never change product code or settings from this run.
+- `status: finding` — `paid_new` is non-empty (see "Paid sites" below), or a signature not in `known_errors.json` (`new_unknown`) or a known signature newly above 3x baseline (`new_spiking`). Investigate each read-only (code, events-catalog, IMPACT-MAP), classify A/B/C as in `private/operations/last-hours-watch/reports/2026-12-04-classification.md`, add new signatures to `known_errors.json` with class and cause, and report in Chinese: what is new, sites/users/versions, likely cause (guesses marked), proposed next step. Never change product code or settings from this run.
 `--force` runs a check regardless of the interval.
+
+### Paid sites: no Lite limit prompts
+
+Every run also calls `scripts/paid_prompts.py`. It takes the paid and trial Full sites from the live
+Marketplace export (not from the list the app reads) and reports:
+
+| `paid_new` key | Meaning | First thing to check |
+|---|---|---|
+| `site:<name>` | that site saw a Lite limit prompt more than 24 h after its Full licence started (`paid.sites`: counts, dates, versions) | a licence under 48 h old may only be waiting for the daily list; otherwise it is a bug |
+| `missing:<name>` | licensed for 48 h, not in `paywall:full-marketplace:v1` | `conf-first-touch` Worker logs: "coverage refresh failed" |
+| `snapshot_stale` / `snapshot_unreadable` | the daily list was not written for 30 h, or KV could not be read | the Worker's cron; `npx wrangler login` on this machine |
+| `paid_check_failed` | the check itself failed twice in a row (`paid.error`) | Marketplace or Mixpanel credentials |
+
+Report these in the same Chinese message, under their own heading, with site, users, licence start
+and versions. They do not go into `known_errors.json`, and the run changes no list or setting.
+A key is reported again after 7 days if it is still true. For 7 days after PR #1663 went live, old
+open pages are listed in `stale_page_sites` and are not a finding.
+History: `python3 $S/paid_prompts.py --from 2026-12-01 --to 2026-12-22` (output names tenants).
 
 ## Night-duty boundary (owner, 2026-12-06)
 

@@ -76,9 +76,25 @@ class ServiceAccountAuthTest(unittest.TestCase):
             self.assertIn("script", body)
 
     def test_a_project_secret_alone_is_refused_before_any_request(self):
-        with self.assertRaises(FileNotFoundError):
+        with self.assertRaises(SystemExit):
             self._capture(lambda: pq.call_segmentation("macro_viewed", "2026-08-07", "2026-09-06"),
                           {"MIXPANEL_API_SECRET": "legacy"})
+
+class MissingCredentialTest(unittest.TestCase):
+    def test_no_service_account_exits_with_one_error_line_and_sends_nothing(self):
+        sent = []
+        for argv in (["daily"], ["per-space", "example-tenant", "--measurement", "unique"]):
+            with mock.patch.dict(os.environ, {}, clear=True), \
+                    mock.patch.object(pq.mp_query, "env_file_paths", lambda: []), \
+                    mock.patch.object(pq, "_open_with_retry", lambda *a, **k: sent.append(a)), \
+                    self.assertRaises(SystemExit) as ctx:
+                pq.main(argv)
+            message = str(ctx.exception)
+            self.assertTrue(message.startswith("error: "), message)
+            self.assertIn("MIXPANEL_SA_USER", message)
+            self.assertNotIn("\n", message)
+        self.assertEqual(sent, [])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

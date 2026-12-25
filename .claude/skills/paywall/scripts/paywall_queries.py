@@ -73,7 +73,7 @@ def _auth() -> tuple[str, dict[str, str]]:
     """(Authorization header, extra request parameters) of the Mixpanel service account."""
     try:
         return mp_query.request_auth()
-    except RuntimeError as error:
+    except (FileNotFoundError, RuntimeError) as error:
         sys.exit(f"error: {error}")
 
 

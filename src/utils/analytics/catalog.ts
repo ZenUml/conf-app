@@ -494,7 +494,8 @@ export type InlineEditRejection =
 // `feedback_dialog` records the Feedback modal iframe itself, which starts at
 // 100% on init (the viewer's `feedback` source covers only the trigger click).
 // `license_notice` records the explicit start requested when the Full
-// "No active license" notice is shown (license_notice_shown).
+// "No active license" notice or the Lite site-policy notice is shown
+// (license_notice_shown): 5% of browser x site x UTC days, one per day at most.
 // `timeout` means the Forge flag download did not settle within
 // SESSION_REPLAY_CONFIG_TIMEOUT_MS (#707) so replay was forced off; `off` is
 // reserved for "the flag/policy said off".
@@ -517,13 +518,14 @@ export type SessionReplayEventSource =
 // asynchronously. `returned` records only that the call did not synchronously
 // throw; it is not proof that a replay was uploaded. `$mp_replay_id` on a later
 // event is the outcome evidence. `skipped_sampled` means the call was never
-// made for this event: authoring replay is sampled, and this event was outside
-// the current sample. It does not prove that a recorder is inactive (an earlier
-// event or an SDK-resumed recording may already have started one). Its share
-// of authoring events is the live measurement of the sampling rate.
+// made for this event: authoring replay and the license notice are sampled, and
+// this event was outside the current sample. It does not prove that a recorder
+// is inactive (an earlier event or an SDK-resumed recording may already have
+// started one). Its share of authoring events is the live measurement of the
+// authoring sampling rate.
 // `skipped_daily_cap` means a license notice did not force a recording because
-// this browser already had its one forced license-notice replay for the site
-// today (or cannot remember the day).
+// this browser already made its one license-notice replay decision for the site
+// today, whether that decision was to record or not (or cannot remember the day).
 export type SessionReplayStartCallOutcome =
   | "returned"
   | "threw"

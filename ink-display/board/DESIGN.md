@@ -80,16 +80,32 @@ files; the documented offer file (250 to 300 MB for each region) is the referenc
 Private inputs in `~/.local/share/remarkable-board/` (not in Git):
 
 - `aws-billing.json`: aware ISO `checked_at`, `credits: [{name, remaining, total}]` from the AWS
-  console. Sum **all** credit types. Amount is an estimate; after 24 hours label CREDIT STALE and
-  retain the actual observation date. Missing/undated observations show unknown. No available
-  Cost Explorer access means TODAY/YESTERDAY/month/trend remain unknown, not zero.
+  console. Sum **all** credit types. It is the base of the estimate below and is never shown on its own.
+  Missing/undated observations show unknown. No available Cost Explorer access means
+  TODAY/YESTERDAY/month/trend remain unknown, not zero.
 - `gcp-prices.json`: aware ISO `checked_at`, `rates` with keys `region/machine/provisioning-model`
   (STANDARD/SPOT). Quotes expire after 24 hours.
   This prevents applying On-Demand rates to Spot machines. Quotes are official catalog observations,
   not Figma snapshot values. Missing/expired quotes show unknown.
 
-GCP spend stays on the BigQuery billing export, before credits. Credit still comes from the
-existing Kindle-owned `gcp_cost.json`; its observation time is preserved and stale credit is labelled.
+GCP spend stays on the BigQuery billing export, before credits.
+
+**Credit left is an estimate** (`EST CREDIT LEFT`): a dated console figure less the credits applied since.
+
+| Cloud | Base | Less | Failed read |
+|---|---|---|---|
+| AWS | `aws-billing.json` | Cost Explorer `RECORD_TYPE=Credit`, from the UTC date of `checked_at` on, plus late postings (below). It shares the hourly daily-cost read (grouped by record type), so it adds no request. | Last estimate, `EST CREDIT STALE` |
+| GCP | Kindle-owned `gcp_cost.json` | Billing export `PROMOTION` credits with `export_time` after `read_at` | Last GCP section, side tab `STALE` |
+
+With no successful read for the current base, or when more was applied than the base held, the value is `--`.
+The method cannot see a new grant, an expired grant or a console adjustment; take a new console figure
+after any of these.
+
+AWS late postings: the previous UTC day may still be incomplete when the console is read (seen on the
+26 November 2026 base). The base shows what it counted (total less remaining). When Cost Explorer
+shows more for the 90 days before `checked_at`'s date, and the difference is no larger than the last of those
+days, the difference is subtracted too. A larger difference means credits the base does not list, and is
+ignored; then the estimate can overstate what is left by up to that day's credits.
 No Confluence UI is changed, so Storybook/tunnel/staging are not
 applicable; validation is Python tests, full-resolution rendering, and the tablet pull/draw path.
 

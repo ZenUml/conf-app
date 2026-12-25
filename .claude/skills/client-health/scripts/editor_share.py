@@ -50,6 +50,8 @@ EXPORT_URL = "https://data.mixpanel.com/api/2.0/export"
 CHUNK_DAYS = 14          # one Raw Export request; the API allows 60 an hour
 WORKERS = 4
 CACHE_AFTER_DAYS = 7     # younger days may still receive late events
+RETRY_WAITS = (60, 120, 240)                        # seconds, broken stream or 5xx
+LIMIT_WAITS = (60, 120, 240, 480, 900, 900, 900)    # 429: outlast the hourly limit
 DEFAULT_CACHE = os.path.expanduser("~/.claude/cache/editor-share/mp-history")
 HAS_PRODUCT = 'defined(properties["product_type"])'
 INTERNAL = {"zenuml", "zenuml-connect", "zenuml-stg", "full-stg", "lite-stg",
@@ -342,23 +344,31 @@ def export_rows(params):
             raise http.client.IncompleteRead(b"", resp.length)
 
 
-def fetch(params, fold, attempts=4):
+def fetch(params, fold):
     """fold(rows) of one export request. A failed or truncated stream restarts the
     whole request, so a partial result is never returned."""
-    for attempt in range(1, attempts + 1):
+    span = f"{params['from_date']}..{params['to_date']}"
+    failures = limited = 0
+    while True:
         try:
             return fold(export_rows(params))
         except urllib.error.HTTPError as e:
-            if e.code != 429 and e.code < 500 or attempt == attempts:
-                raise ToolError(f"Mixpanel Raw Export HTTP {e.code} for "
-                                f"{params['from_date']}..{params['to_date']}") from None
+            error = f"Mixpanel Raw Export HTTP {e.code} for {span}"
+            if e.code == 429 and limited < len(LIMIT_WAITS):
+                wait, limited = LIMIT_WAITS[limited], limited + 1
+            elif e.code >= 500 and failures < len(RETRY_WAITS):
+                wait, failures = RETRY_WAITS[failures], failures + 1
+            else:
+                raise ToolError(error) from None
         except (OSError, EOFError, ValueError, http.client.HTTPException) as e:
-            if attempt == attempts:
-                raise ToolError(f"Mixpanel Raw Export failed ({type(e).__name__}) for "
-                                f"{params['from_date']}..{params['to_date']}") from None
+            error = f"Mixpanel Raw Export failed ({type(e).__name__}) for {span}"
+            if failures == len(RETRY_WAITS):
+                raise ToolError(error) from None
+            wait, failures = RETRY_WAITS[failures], failures + 1
         except RuntimeError as e:  # Keychain
             raise ToolError(str(e)) from None
-        time.sleep(60 * attempt)
+        print(f"{error}; retrying in {wait}s", file=sys.stderr, flush=True)
+        time.sleep(wait)
 
 
 def _day_tags(first, last):
@@ -372,6 +382,12 @@ def _day_tags(first, last):
             days[min(max(day, first), last)][p["distinct_id"]].add(event_tag(r["event"]))
         return days
     return fetch({"from_date": first, "to_date": last, "where": HAS_PRODUCT}, fold)
+
+
+def _store_day(path, users):
+    with open(path + ".tmp", "w") as f:
+        json.dump({u: sorted(t) for u, t in users.items()}, f)
+    os.replace(path + ".tmp", path)
 
 
 def history_tags(cache_dir, ids, first, last, today):
@@ -395,16 +411,19 @@ def history_tags(cache_dir, ids, first, last, today):
         else:
             missing.append(day)
     chunks = date_chunks(missing, CHUNK_DAYS)
+
+    def load(first_day, last_day):
+        days = _day_tags(first_day, last_day)
+        for day, users in days.items():  # stored here so a later failure loses nothing
+            if day < closed:
+                _store_day(os.path.join(cache_dir, day + ".json"), users)
+        return days
+
     with concurrent.futures.ThreadPoolExecutor(WORKERS) as pool:
-        futures = [pool.submit(_day_tags, a, b) for a, b in chunks]
+        futures = [pool.submit(load, a, b) for a, b in chunks]
         for i, fut in enumerate(concurrent.futures.as_completed(futures), 1):
-            for day, users in fut.result().items():
+            for users in fut.result().values():
                 add(users)
-                if day < closed:
-                    path = os.path.join(cache_dir, day + ".json")
-                    with open(path + ".tmp", "w") as f:
-                        json.dump({u: sorted(t) for u, t in users.items()}, f)
-                    os.replace(path + ".tmp", path)
             print(f"history export {i}/{len(chunks)}", file=sys.stderr, flush=True)
     return flags
 

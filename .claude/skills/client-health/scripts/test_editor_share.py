@@ -270,6 +270,34 @@ class RawExportTest(unittest.TestCase):
         self.assertEqual(rows, [{"key": ["macro_viewed", "lite", "cur", "2026-12-14", "u1"],
                                  "value": [1, 10.0]}])
 
+class RateLimitTest(unittest.TestCase):
+    PARAMS = {"from_date": "2026-12-01", "to_date": "2026-12-02"}
+
+    def test_waits_out_the_hourly_limit(self):
+        # Raw Export allows 60 requests an hour; a first run met it (429) and
+        # the limit stayed for longer than a few minutes.
+        slept = []
+
+        def export(params):
+            if sum(slept) < 45 * 60:
+                raise es.urllib.error.HTTPError("u", 429, "Too Many Requests", {}, None)
+            yield 1
+
+        with mock.patch.object(es, "export_rows", export), \
+                mock.patch.object(es.time, "sleep", slept.append):
+            self.assertEqual(es.fetch(self.PARAMS, list), [1])
+
+    def test_refused_credential_is_not_retried(self):
+        def export(params):
+            raise es.urllib.error.HTTPError("u", 401, "Unauthorized", {}, None)
+            yield
+
+        with mock.patch.object(es, "export_rows", export), \
+                mock.patch.object(es.time, "sleep") as sleep, self.assertRaises(es.ToolError):
+            es.fetch(self.PARAMS, list)
+        sleep.assert_not_called()
+
+
 class D1WindowTest(unittest.TestCase):
     def test_past_week_is_bounded_at_until(self):
         # Without an upper bound a backfilled week counts every editor since.

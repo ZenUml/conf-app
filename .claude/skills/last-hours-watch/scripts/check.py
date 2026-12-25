@@ -161,13 +161,13 @@ def _auth():
     return "Basic " + base64.b64encode(f"{user}:{secret}".encode()).decode()
 
 
-def fetch_export(since_ms, until_ms, retries=4):
+def fetch_export(since_ms, until_ms, retries=4, events=None):
     """Fetch rows directly from Mixpanel's Raw Export API."""
     day = lambda ms: dt.datetime.fromtimestamp(ms / 1000, dt.timezone.utc).strftime("%Y-%m-%d")
     to_date = day(until_ms + 86400000)
     for attempt in range(retries):
         q = urllib.parse.urlencode({"project_id": PROJECT_ID, "from_date": day(since_ms - 86400000),
-                                    "to_date": to_date, "event": json.dumps(EVENTS)})
+                                    "to_date": to_date, "event": json.dumps(events or EVENTS)})
         req = urllib.request.Request(EXPORT_URL + "?" + q)
         req.add_header("Authorization", _auth())
         try:

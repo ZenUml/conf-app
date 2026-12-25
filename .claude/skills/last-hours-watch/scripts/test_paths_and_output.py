@@ -37,7 +37,7 @@ class FakeRepo:
         self.root = tempfile.mkdtemp(prefix="lhw-repo-")
         self.scripts = os.path.join(self.root, ".claude", "skills", "last-hours-watch", "scripts")
         os.makedirs(self.scripts)
-        for name in ("check.py", "watch.py"):
+        for name in ("check.py", "watch.py", "paid_prompts.py"):
             shutil.copy(os.path.join(HERE, name), self.scripts)
         self.data = os.path.join(self.root, "private", "operations", "last-hours-watch")
         os.makedirs(os.path.join(self.root, "private"))  # an uninitialised submodule is an empty dir

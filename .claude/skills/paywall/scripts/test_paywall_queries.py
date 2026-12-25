@@ -14,9 +14,12 @@ class SegmentationLimitTest(unittest.TestCase):
             seen["url"] = req.full_url
             return b'{"data":{"values":{}}}'
         original = pq._open_with_retry
+        auth = mock.patch.object(pq.mp_query, "request_auth", lambda: ("Basic x", {}))
+        auth.start()
+        self.addCleanup(auth.stop)
         pq._open_with_retry = fake_open
         try:
-            pq.call_segmentation("secret", "macro_viewed", "2026-08-07", "2026-09-06", **kwargs)
+            pq.call_segmentation("macro_viewed", "2026-08-07", "2026-09-06", **kwargs)
         finally:
             pq._open_with_retry = original
         return urllib.parse.parse_qs(urllib.parse.urlparse(seen["url"]).query)
@@ -56,15 +59,15 @@ class ServiceAccountAuthTest(unittest.TestCase):
 
     def test_segmentation_uses_the_service_account_and_project_id(self):
         token, q = self._capture(
-            lambda: pq.call_segmentation("legacy", "macro_viewed", "2026-08-07", "2026-09-06"), SA_ENV)
+            lambda: pq.call_segmentation("macro_viewed", "2026-08-07", "2026-09-06"), SA_ENV)
         self.assertEqual(token, "sa-user:sa-secret")
         self.assertEqual(q["project_id"], ["3373228"])
 
     def test_every_jql_call_uses_the_service_account_and_project_id(self):
         calls = [
-            lambda: pq.call_jql_unique("legacy", "macro_viewed", "2026-08-07", "2026-09-06", "properties.client_domain"),
-            lambda: pq.call_jql_unique_by_domain("legacy", "macro_viewed", "2026-08-07", "2026-09-06"),
-            lambda: pq.call_jql_per_space_all("legacy", "macro_viewed", "2026-08-07", "2026-09-06", ["example-tenant"]),
+            lambda: pq.call_jql_unique("macro_viewed", "2026-08-07", "2026-09-06", "properties.client_domain"),
+            lambda: pq.call_jql_unique_by_domain("macro_viewed", "2026-08-07", "2026-09-06"),
+            lambda: pq.call_jql_per_space_all("macro_viewed", "2026-08-07", "2026-09-06", ["example-tenant"]),
         ]
         for call in calls:
             token, body = self._capture(call, SA_ENV)
@@ -72,12 +75,10 @@ class ServiceAccountAuthTest(unittest.TestCase):
             self.assertEqual(body["project_id"], ["3373228"])
             self.assertIn("script", body)
 
-    def test_api_secret_fallback_sends_no_project_id(self):
-        token, q = self._capture(
-            lambda: pq.call_segmentation("legacy", "macro_viewed", "2026-08-07", "2026-09-06"), {})
-        self.assertEqual(token, "legacy:")
-        self.assertNotIn("project_id", q)
-
+    def test_a_project_secret_alone_is_refused_before_any_request(self):
+        with self.assertRaises(FileNotFoundError):
+            self._capture(lambda: pq.call_segmentation("macro_viewed", "2026-08-07", "2026-09-06"),
+                          {"MIXPANEL_API_SECRET": "legacy"})
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

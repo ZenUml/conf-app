@@ -379,7 +379,7 @@ There is **no reliable runtime boolean** (`isForge` is dead). To split:
 ## JQL details
 
 For older callers only. `mp_query.py --script/--file` and older tools that import its
-auth functions retain their existing credential behavior for compatibility. This is
-not a fallback for scheduled or read-only CLI work. The project secret is blocked on
-JQL, and [Error Radar](../error-radar/SKILL.md) records a JQL 403 for `SA_Local_Query`.
+auth functions use the service account from the environment or `.env.mixpanel`. This is
+not a fallback for scheduled or read-only CLI work. The Project Secret is not supported, and
+[Error Radar](../error-radar/SKILL.md) records a JQL 403 for `SA_Local_Query`: use `query`, `count` or `raw`.
 Use [the JQL cookbook](references/jql-cookbook.md) to interpret older analyses.

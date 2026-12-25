@@ -34,8 +34,8 @@ per-space uses JQL for true period-unique semantics.
 Output is JSON to stdout:
     {"<event_name>": {"<breakdown_value>": <count>, ...}, ...}
 
-Auth: mp_query.py's rules. A Mixpanel service account (MIXPANEL_SA_USER + MIXPANEL_SA_SECRET, environment
-or .env.mixpanel) first; the project API secret is a fallback that Mixpanel refuses since 2026-12-02.
+Auth: mp_query.py's rules. A Mixpanel service account, MIXPANEL_SA_USER + MIXPANEL_SA_SECRET, from the
+environment or .env.mixpanel.
 
 Why this exists (read before "improving"): the Mixpanel Insights
 filter shape is easy to get wrong (filters: [...] plural vs filter:
@@ -65,20 +65,16 @@ PROJECT_ROOT = Path(__file__).resolve().parents[4]  # conf-app project root
 
 
 sys.path.insert(0, str(PROJECT_ROOT / ".claude/skills/mixpanel/scripts"))
-import mp_query  # noqa: E402  (shared Mixpanel credentials: service account first, API secret as fallback)
+import mp_query  # noqa: E402  (shared Mixpanel service-account auth)
 from sampling_boundary import boundary_note  # noqa: E402
 
 
-def load_api_secret() -> str:
+def _auth() -> tuple[str, dict[str, str]]:
+    """(Authorization header, extra request parameters) of the Mixpanel service account."""
     try:
-        return mp_query.load_api_secret()
-    except (FileNotFoundError, RuntimeError) as error:
+        return mp_query.request_auth()
+    except RuntimeError as error:
         sys.exit(f"error: {error}")
-
-
-def _auth(secret: str) -> tuple[str, dict[str, str]]:
-    """(Authorization header, extra request parameters). A service account adds project_id."""
-    return mp_query.request_auth(secret)
 
 
 def _open_with_retry(
@@ -134,7 +130,6 @@ SEGMENTATION_BUCKET_LIMIT = 5000
 
 
 def call_segmentation(
-    secret: str,
     event: str,
     from_date: str,
     to_date: str,
@@ -154,7 +149,7 @@ def call_segmentation(
         params["limit"] = str(SEGMENTATION_BUCKET_LIMIT)
     if where:
         params["where"] = where
-    authorization, auth_params = _auth(secret)
+    authorization, auth_params = _auth()
     url = MIXPANEL_SEGMENTATION_URL + "?" + urllib.parse.urlencode({**params, **auth_params})
     req = urllib.request.Request(url, headers={"Authorization": authorization})
     payload = json.loads(_open_with_retry(req, timeout=60).decode())
@@ -220,7 +215,6 @@ function main() {
 
 
 def call_jql_unique(
-    secret: str,
     event: str,
     from_date: str,
     to_date: str,
@@ -239,7 +233,7 @@ def call_jql_unique(
         "on_property": on_property,
         "where_domain": where_domain,
     }
-    authorization, auth_params = _auth(secret)
+    authorization, auth_params = _auth()
     body = urllib.parse.urlencode(
         {"script": _JQL_UNIQUE_SCRIPT, "params": json.dumps(params), **auth_params}
     ).encode()
@@ -256,7 +250,6 @@ def call_jql_unique(
 
 
 def call_jql_unique_by_domain(
-    secret: str,
     event: str,
     from_date: str,
     to_date: str,
@@ -265,7 +258,7 @@ def call_jql_unique_by_domain(
     Used by ab-metrics for global unique-user breakdown.
     """
     params = {"from_date": from_date, "to_date": to_date, "event": event}
-    authorization, auth_params = _auth(secret)
+    authorization, auth_params = _auth()
     body = urllib.parse.urlencode(
         {"script": _JQL_UNIQUE_BY_DOMAIN, "params": json.dumps(params), **auth_params}
     ).encode()
@@ -282,7 +275,6 @@ def call_jql_unique_by_domain(
 
 
 def call_jql_per_space_all(
-    secret: str,
     event: str,
     from_date: str,
     to_date: str,
@@ -297,7 +289,7 @@ def call_jql_per_space_all(
         "event": event,
         "domains": domains,
     }
-    authorization, auth_params = _auth(secret)
+    authorization, auth_params = _auth()
     body = urllib.parse.urlencode(
         {"script": _JQL_PER_SPACE_ALL, "params": json.dumps(params), **auth_params}
     ).encode()
@@ -319,7 +311,6 @@ def call_jql_per_space_all(
 
 
 def call_event(
-    secret: str,
     event: str,
     from_date: str,
     to_date: str,
@@ -331,10 +322,10 @@ def call_event(
     if measurement == "total":
         on = f'properties["{on_property}"]'
         where = f'properties["client_domain"] == "{where_domain}"' if where_domain else None
-        return call_segmentation(secret, event, from_date, to_date, on, where)
+        return call_segmentation(event, from_date, to_date, on, where)
     if measurement == "unique":
         return call_jql_unique(
-            secret, event, from_date, to_date, f"properties.{on_property}", where_domain
+            event, from_date, to_date, f"properties.{on_property}", where_domain
         )
     raise ValueError(f"unknown measurement: {measurement!r}")
 
@@ -395,7 +386,7 @@ AB_EVENTS_UNIQUE = [
 ]
 
 
-def run_daily(secret: str, window_days: int) -> dict[str, dict[str, int]]:
+def run_daily(window_days: int) -> dict[str, dict[str, int]]:
     # Always returns BOTH total (event counts) and unique (period-unique users)
     # for the key events. Unique variants use the `__unique` suffix.
     # Rationale: event counts alone hide the difference between "broad-base
@@ -410,7 +401,7 @@ def run_daily(secret: str, window_days: int) -> dict[str, dict[str, int]]:
     with ThreadPoolExecutor(max_workers=4) as pool:
         futures = {
             pool.submit(
-                call_event, secret, e, from_date, to_date,
+                call_event, e, from_date, to_date,
                 "client_domain", None, m,
             ): (e, m)
             for e, m in work
@@ -422,15 +413,14 @@ def run_daily(secret: str, window_days: int) -> dict[str, dict[str, int]]:
     return results
 
 
-def run_per_space(
-    secret: str, domain: str, window_days: int, measurement: str
+def run_per_space(domain: str, window_days: int, measurement: str
 ) -> dict[str, dict[str, int]]:
     from_date, to_date = date_range(window_days)
     results: dict[str, dict[str, int]] = {}
     with ThreadPoolExecutor(max_workers=4) as pool:
         futures = {
             pool.submit(
-                call_event, secret, e, from_date, to_date,
+                call_event, e, from_date, to_date,
                 "confluence_space", domain, measurement,
             ): e
             for e in PER_SPACE_EVENTS
@@ -441,8 +431,7 @@ def run_per_space(
     return results
 
 
-def run_per_space_all(
-    secret: str, domains: list[str], window_days: int
+def run_per_space_all(domains: list[str], window_days: int
 ) -> dict[str, dict[str, dict[str, int]]]:
     """Q5 for all domains in one parallel batch using the segmentation API.
 
@@ -460,7 +449,7 @@ def run_per_space_all(
         for domain in domains:
             for event in PER_SPACE_EVENTS:
                 fut = pool.submit(
-                    call_event, secret, event, from_date, to_date,
+                    call_event, event, from_date, to_date,
                     "confluence_space", domain, "total",
                 )
                 futures[fut] = (event, domain)
@@ -470,7 +459,7 @@ def run_per_space_all(
     return results
 
 
-def run_ab_metrics(secret: str, window_days: int) -> dict[str, dict[str, int]]:
+def run_ab_metrics(window_days: int) -> dict[str, dict[str, int]]:
     """A/B analysis: saves/views/triggers totals + unique users by client_domain.
 
     Replaces two MCP unique-user queries with native JQL calls.
@@ -488,7 +477,7 @@ def run_ab_metrics(secret: str, window_days: int) -> dict[str, dict[str, int]]:
         futures: dict = {}
         for event in AB_EVENTS_TOTAL:
             fut = pool.submit(
-                call_event, secret, event, from_date, to_date,
+                call_event, event, from_date, to_date,
                 "client_domain", None, "total",
             )
             futures[fut] = event
@@ -499,7 +488,7 @@ def run_ab_metrics(secret: str, window_days: int) -> dict[str, dict[str, int]]:
     for i, event in enumerate(AB_EVENTS_UNIQUE):
         if i > 0:
             time.sleep(1.5)
-        results[f"{event}__unique"] = call_jql_unique_by_domain(secret, event, from_date, to_date)
+        results[f"{event}__unique"] = call_jql_unique_by_domain(event, from_date, to_date)
 
     return results
 
@@ -541,16 +530,15 @@ def main(argv: list[str]) -> int:
     ab.add_argument("--window-days", type=int, default=7)
 
     args = parser.parse_args(argv)
-    secret = load_api_secret()
 
     if args.cmd == "daily":
-        out = run_daily(secret, args.window_days)
+        out = run_daily(args.window_days)
     elif args.cmd == "per-space":
-        out = run_per_space(secret, args.domain, args.window_days, args.measurement)
+        out = run_per_space(args.domain, args.window_days, args.measurement)
     elif args.cmd == "per-space-all":
-        out = run_per_space_all(secret, args.domains, args.window_days)
+        out = run_per_space_all(args.domains, args.window_days)
     elif args.cmd == "ab-metrics":
-        out = run_ab_metrics(secret, args.window_days)
+        out = run_ab_metrics(args.window_days)
         # macro_viewed totals here are raw rows and __unique counts users; from
         # the December 2026 release both cover only the 10% user cohort.
         frm, to = date_range(args.window_days)

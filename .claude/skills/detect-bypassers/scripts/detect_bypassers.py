@@ -109,8 +109,8 @@ function main(){{
 """
 
 
-def _run(jql, secret):
-    return mp_query.run_jql(jql, secret)
+def _run(jql):
+    return mp_query.run_jql(jql)
 
 
 def _link_bypasses(rows):
@@ -149,12 +149,12 @@ def _link_bypasses(rows):
     return bypasses
 
 
-def _true_sizes(pairs, secret):
+def _true_sizes(pairs):
     if not pairs:
         return {}
     to_date = _today()
     from_date = (datetime.now(timezone.utc) - timedelta(days=SIZE_DAYS)).strftime("%Y-%m-%d")
-    rows = _run(_size_jql(pairs, from_date, to_date), secret)
+    rows = _run(_size_jql(pairs, from_date, to_date))
     distinct = defaultdict(set)
     for r in rows:
         pairkey, content_id = r["key"][0], r["key"][1]
@@ -162,16 +162,16 @@ def _true_sizes(pairs, secret):
     return {k: len(v) for k, v in distinct.items()}
 
 
-def detect(days, domain, secret):
+def detect(days, domain):
     to_date = _today()
     from_date = LAUNCH if not days else (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d")
     if from_date < LAUNCH:
         from_date = LAUNCH
-    rows = _run(_events_jql(from_date, to_date, domain), secret)
+    rows = _run(_events_jql(from_date, to_date, domain))
     bypasses = _link_bypasses(rows)
 
     pairs = {f'{b["dom"]}|{b["space"]}' for b in bypasses}
-    sizes = _true_sizes(pairs, secret)
+    sizes = _true_sizes(pairs)
 
     for b in bypasses:
         b["true_macros"] = sizes.get(f'{b["dom"]}|{b["space"]}', 0)
@@ -245,8 +245,7 @@ def main():
     ap.add_argument("--json", dest="json_out", default=None, help="write the full JSON result to this path")
     args = ap.parse_args()
 
-    secret = mp_query.load_api_secret()
-    result = detect(args.days, args.domain, secret)
+    result = detect(args.days, args.domain)
     tenants = rollup(result)
     print(render_md(result, tenants))
     if boundary_note:

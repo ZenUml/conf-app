@@ -246,10 +246,10 @@ def parse_creators_rows(rows):
     return {domain: len(users) for domain, users in per_domain.items()}
 
 
-def fetch_mixpanel_signals(api_secret, days=90):
+def fetch_mixpanel_signals(days=90):
     today = datetime.date.today()
-    volume_rows = mp_query.run_jql(build_volume_query(days=days, today=today), api_secret, pace=5)
-    creators_rows = mp_query.run_jql(build_creators_query(days=days, today=today), api_secret, pace=5)
+    volume_rows = mp_query.run_jql(build_volume_query(days=days, today=today), pace=5)
+    creators_rows = mp_query.run_jql(build_creators_query(days=days, today=today), pace=5)
     return parse_volume_rows(volume_rows, today=today), parse_creators_rows(creators_rows)
 
 
@@ -341,11 +341,10 @@ def main():
     env_path = args.env or mp_report.find_env()
     email, tok = mp_report.load_creds(env_path)
     auth = mp_report._auth_header(email, tok)
-    api_secret = mp_query.load_api_secret()
 
     lic = fetch_lite_licenses(auth)
     fleet = build_fleet_from_licenses(lic)
-    volume_by_domain, creators_by_domain = fetch_mixpanel_signals(api_secret, days=args.days)
+    volume_by_domain, creators_by_domain = fetch_mixpanel_signals(days=args.days)
     # Volumes are weighted by 1/sample_rate; the December 2026 cohort sampling
     # of macro_viewed still thins small sites (zero cohort users -> zero views).
     _today = datetime.date.today()

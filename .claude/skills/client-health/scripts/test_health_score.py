@@ -11,7 +11,6 @@ import datetime, json, os, sys, unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import health_score  # noqa: E402
 import mp_report      # noqa: E402
-import mp_query       # noqa: E402
 
 
 def license_rec(host, tier_users, company=None):
@@ -343,9 +342,8 @@ class MainCli(unittest.TestCase):
         sys.argv = ["health_score.py"] + argv
         health_score.fetch_lite_licenses = lambda auth: []
         health_score.build_fleet_from_licenses = lambda lic: self.fleet
-        health_score.fetch_mixpanel_signals = lambda api_secret, days=90: (self.volume, self.creators)
+        health_score.fetch_mixpanel_signals = lambda days=90: (self.volume, self.creators)
         mp_report.load_creds = lambda env_path: ("fake@example.com", "fake-token")
-        mp_query.load_api_secret = lambda: "fake-secret"
         try:
             with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(err):
                 health_score.main()
@@ -412,9 +410,8 @@ class MainCliDomainMismatchWarning(unittest.TestCase):
         sys.argv = ["health_score.py"] + argv
         health_score.fetch_lite_licenses = lambda auth: []
         health_score.build_fleet_from_licenses = lambda lic: self.fleet
-        health_score.fetch_mixpanel_signals = lambda api_secret, days=90: (self.volume, self.creators)
+        health_score.fetch_mixpanel_signals = lambda days=90: (self.volume, self.creators)
         mp_report.load_creds = lambda env_path: ("fake@example.com", "fake-token")
-        mp_query.load_api_secret = lambda: "fake-secret"
         try:
             with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(err):
                 health_score.main()

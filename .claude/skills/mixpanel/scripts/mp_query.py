@@ -6,12 +6,9 @@ Usage:
     python3 mp_query.py --file query.js
     python3 mp_query.py --script "..." --output results.json
 
-Auth, first match wins:
-  1. Service account: MIXPANEL_SA_USER + MIXPANEL_SA_SECRET, from the environment or from
-     .env.mixpanel. The request then carries project_id.
-  2. Project API secret: MIXPANEL_API_SECRET in the environment or API_Secret in .env.mixpanel.
-     Mixpanel refuses this for project 3373228 since 2026-12-02
-     (401 query_api.request.api_secret_auth_blocked), so it is a fallback only.
+Auth: a Mixpanel service account, MIXPANEL_SA_USER + MIXPANEL_SA_SECRET, from the environment
+or from .env.mixpanel. The request carries project_id. The Project Secret is not supported:
+Mixpanel retires it on 2027-03-03.
 .env.mixpanel is looked up in the current directory, then the repo root, then the conf-app root.
 """
 
@@ -50,8 +47,8 @@ def _file_value(key):
     return None
 
 
-def _value(env_key, file_key=None):
-    return os.environ.get(env_key) or _file_value(file_key or env_key)
+def _value(key):
+    return os.environ.get(key) or _file_value(key)
 
 
 def service_account():
@@ -60,38 +57,23 @@ def service_account():
     if user and secret:
         return user, secret
     if user or secret:
-        # Half a service account is a configuration mistake, not a cue to fall back to the API secret.
         missing = "MIXPANEL_SA_USER" if not user else "MIXPANEL_SA_SECRET"
         raise RuntimeError(f"{missing} is not set (the other half of the Mixpanel service account is).")
     return None
 
 
-def load_api_secret():
-    """The project API secret, or "" when a service account is configured instead."""
-    secret = _value("MIXPANEL_API_SECRET", "API_Secret")
-    if secret:
-        return secret
-    if service_account():
-        return ""
-    raise FileNotFoundError(f"Cannot find Mixpanel credentials. {SA_HINT}")
-
-
-def request_auth(api_secret=None):
-    """(Authorization header value, extra request parameters) for a Mixpanel query API call.
-
-    A service account wins over api_secret and needs project_id on every request.
-    """
+def request_auth():
+    """(Authorization header value, extra request parameters) for a Mixpanel query API call."""
     account = service_account()
-    if account:
-        token, extra = f"{account[0]}:{account[1]}", {"project_id": PROJECT_ID}
-    else:
-        token, extra = f"{api_secret or load_api_secret()}:", {}
-    return "Basic " + base64.b64encode(token.encode()).decode(), extra
+    if not account:
+        raise FileNotFoundError(f"Cannot find Mixpanel credentials. {SA_HINT}")
+    token = f"{account[0]}:{account[1]}"
+    return "Basic " + base64.b64encode(token.encode()).decode(), {"project_id": PROJECT_ID}
 
 
-def run_jql(script, api_secret=None, retries=5, pace=10):
+def run_jql(script, retries=5, pace=10):
     """Execute a JQL script against Mixpanel API with retry logic."""
-    header, extra = request_auth(api_secret)
+    header, extra = request_auth()
     data = urllib.parse.urlencode({"script": script, **extra}).encode("utf-8")
     for attempt in range(retries):
         try:
@@ -109,8 +91,7 @@ def run_jql(script, api_secret=None, retries=5, pace=10):
             elif isinstance(e, urllib.error.HTTPError) and e.code == 401:
                 # urllib's message is only "HTTP Error 401: Unauthorized"; the body says why.
                 body = e.read().decode(errors="replace")[:300]
-                hint = f" {SA_HINT}" if "api_secret_auth_blocked" in body else ""
-                raise RuntimeError(f"Mixpanel JQL HTTP 401: {body}{hint}") from None
+                raise RuntimeError(f"Mixpanel JQL HTTP 401: {body}") from None
             else:
                 raise
 
@@ -124,15 +105,13 @@ def main():
     parser.add_argument("--pace", type=int, default=10, help="Seconds between requests (default: 10)")
     args = parser.parse_args()
 
-    api_secret = load_api_secret()
-
     if args.file:
         with open(args.file) as f:
             script = f.read()
     else:
         script = args.script
 
-    result = run_jql(script, api_secret, pace=args.pace)
+    result = run_jql(script, pace=args.pace)
 
     output = json.dumps(result, indent=2)
     if args.output:

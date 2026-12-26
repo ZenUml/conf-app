@@ -46,6 +46,10 @@ class MixpanelUnavailable(RuntimeError):
     """
     cooldown_group = "mixpanel"
 
+    def __init__(self, message: str, status: int | str | None = None):
+        super().__init__(message)
+        self.status = status  # the HTTP code, or "budget"; the run log keeps it, never the message
+
 
 def _now() -> float:
     return time.time()
@@ -62,7 +66,8 @@ def _spend() -> None:
     now = _now()
     _calls[:] = [t for t in _calls if now - t < 3600]
     if len(_calls) >= BUDGET_PER_HOUR:
-        raise MixpanelUnavailable(f"board Mixpanel budget spent ({BUDGET_PER_HOUR} queries in the last hour)")
+        raise MixpanelUnavailable(f"board Mixpanel budget spent ({BUDGET_PER_HOUR} queries in the last hour)",
+                                  status="budget")
     _calls.append(now)
 
 
@@ -84,7 +89,8 @@ def request(url: str, params: dict, post: bool = False) -> bytes:
             reason = body.get("error_code") or body.get("error") or ""
         except (OSError, ValueError, AttributeError):
             reason = ""
-        raise MixpanelUnavailable(f"Mixpanel HTTP {error.code}: {reason}".rstrip(": ")) from None
+        raise MixpanelUnavailable(f"Mixpanel HTTP {error.code}: {reason}".rstrip(": "),
+                                  status=error.code) from None
     except urllib.error.URLError as error:
         if isinstance(error.reason, socket.gaierror):
             # DNS failed before a request could reach Mixpanel. The refresh loop is serial.

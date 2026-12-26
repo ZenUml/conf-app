@@ -17,7 +17,8 @@ A section that cannot be read is drawn empty. No value is filled in for it.
 
 Made for a scheduler that starts it every 5 minutes. One run at a time (file lock). Each section keeps the board's own
 interval (store.INTERVALS); a failed section waits 15 minutes, doubling up to an hour, kept on disk. Every run appends
-one line to .cloud-out/runs.jsonl: section results and external call counts, no error text. Read it with cloud_summary.py.
+one line to .cloud-out/runs.jsonl: section results (a Mixpanel refusal
+with its HTTP status or "budget") and external call counts, no error text. Read it with cloud_summary.py.
 """
 from __future__ import annotations
 

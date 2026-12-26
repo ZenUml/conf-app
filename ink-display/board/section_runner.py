@@ -146,7 +146,8 @@ def guarded(name: str, fetch, out: Path, state: dict, started: float, results: d
         try:
             data = fetch()
         except BaseException as error:
-            results[name] = f"failed:{type(error).__name__}"
+            status = getattr(error, "status", None) if isinstance(error, mpapi.MixpanelUnavailable) else None
+            results[name] = f"failed:{type(error).__name__}" + (f":{status}" if status else "")
             raise
         del state[name]
         write_atomic(out / "fetch-state.json", json.dumps(state))
@@ -179,7 +180,7 @@ def run_lock(out: Path = OUT):
 def refresh(wanted: dict, out: Path, started: datetime, results: dict) -> Store:
     """Read every section in `wanted` that is due and not held back. The caller holds run_lock(out).
 
-    `results` gets one status per name: ok, partial, failed:<type>, cached (not due), backoff or paused.
+    `results` gets one status per name: ok, partial, failed:<type>[:<Mixpanel status>], cached (not due), backoff or paused.
     """
     atlassian_cloud.configure()
     mpapi.MP_QUERY = str(atlassian_cloud.REPO / ".claude/skills/mixpanel/scripts/mp_query.py")

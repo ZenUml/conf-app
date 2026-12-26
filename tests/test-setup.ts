@@ -1,5 +1,12 @@
 // Global mocks for tests
-import { vi } from 'vitest';
+import { setImmediate } from 'node:timers'; // the real one, also under fake timers
+import { afterEach, vi } from 'vitest';
+
+// Give the event loop a turn after every test. A run of tests that only await
+// resolved promises never does, across files too, so vitest's replies to the
+// worker stay unread; past 60 s each becomes an unhandled
+// 'Timeout calling "onTaskUpdate"' error and the run fails with every test green.
+afterEach(() => new Promise<void>((resolve) => setImmediate(resolve)));
 
 // React 18's concurrent root APIs require test environments to declare that
 // updates are wrapped in act(). The React-specific specs do that explicitly.

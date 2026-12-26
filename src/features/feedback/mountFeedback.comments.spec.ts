@@ -1,4 +1,5 @@
 import { flushPromises } from '@vue/test-utils'
+import type { App } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // The diagram-comments gate in installFeedbackHost (#1047, pins). With the flag
@@ -22,6 +23,8 @@ vi.mock('@/utils/byline/confluenceRequest', () => ({
 }))
 const state = vi.hoisted(() => ({ diagram: {}, diagramAttribution: null as null | Record<string, string> }))
 
+const openModal = vi.hoisted(() => vi.fn())
+vi.mock('@/model/globals/forgeGlobal', async importOriginal => ({ ...await importOriginal<object>(), openModal }))
 const follow = vi.hoisted(() => vi.fn())
 vi.mock('@/features/diagramLink/linkReveal', () => ({ followDiagramLinks: async (ctx: unknown) => { follow(ctx) } }))
 
@@ -44,12 +47,14 @@ vi.mock('@/model/store2', async () => {
   return { default: { state: reactive(state) } }
 })
 const track = vi.hoisted(() => vi.fn())
+const replayId = vi.hoisted(() => vi.fn())
 vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({
   trackAnalyticsEvent: track,
-  getSessionReplayId: vi.fn(),
+  getSessionReplayId: replayId,
   registerAnalyticsSuperProperties: vi.fn(),
 }))
 
+import EventBus from '@/EventBus'
 import store from '@/model/store2'
 import { headerComments } from '@/features/diagramComments/headerEntry'
 import { installFeedbackHost } from './mountFeedback'
@@ -68,6 +73,17 @@ async function settle() {
   await flushPromises()
 }
 
+/**
+ * Unmount the installed host. Its 'open-feedback' listener sits on tiny-emitter,
+ * which outlives the spec file (`isolate: false`): left mounted, it would answer
+ * a later file's event and open a real modal there.
+ */
+function unmountHost() {
+  const host = document.getElementById('zenuml-feedback-host') as (HTMLElement & { __vue_app__?: App }) | null
+  host?.__vue_app__?.unmount()
+  host?.remove()
+}
+
 describe('installFeedbackHost: the diagram-comments gate', () => {
   beforeEach(() => {
     vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: false }))
@@ -84,7 +100,10 @@ describe('installFeedbackHost: the diagram-comments gate', () => {
     headerComments.value = null
     ;(store.state as any).diagramAttribution = { customContentId: '9', createdByAccountId: 'creator-1' }
   })
-  afterEach(() => vi.unstubAllGlobals())
+  afterEach(() => {
+    unmountHost()
+    vi.unstubAllGlobals()
+  })
 
   it('flag off: reads the flag, loads no comments code, asks Confluence nothing, keeps "Feedback"', async () => {
     installFeedbackHost(viewer())
@@ -184,5 +203,32 @@ describe('installFeedbackHost: the diagram-comments gate', () => {
     installFeedbackHost(viewer({ extension: { type: 'confluence:macro', macro: { isConfiguring: true }, content: { id: '123' } } }))
     await settle()
     expect(flag.read).not.toHaveBeenCalled()
+  })
+
+  it("opens the feedback modal on 'open-feedback', and not after the host is unmounted", async () => {
+    // The replay id answers late, so the modal is requested after the event returns.
+    replayId.mockImplementationOnce(() => new Promise(resolve => setTimeout(() => resolve('replay-1'), 20)))
+    openModal.mockClear()
+    installFeedbackHost(viewer())
+    await settle()
+
+    EventBus.$emit('open-feedback')
+    await vi.waitFor(() => expect(openModal).toHaveBeenCalled())
+    expect(openModal.mock.calls).toEqual([[{
+      resource: 'main',
+      size: 'medium',
+      context: {
+        macroMode: 'feedback',
+        feedbackToken: expect.any(String),
+        viewerReplayId: 'replay-1',
+        feedbackContext: expect.objectContaining({ surface: 'viewer', userAccountId: 'reader-1', macroUuid: 'L1', contentId: '123' }),
+      },
+      onClose: expect.any(Function),
+    }]])
+
+    unmountHost()
+    EventBus.$emit('open-feedback')
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(openModal).toHaveBeenCalledTimes(1)
   })
 })

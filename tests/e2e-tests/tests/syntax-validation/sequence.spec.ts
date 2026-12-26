@@ -26,7 +26,9 @@ test.describe('ZenUML Syntax Error Detection', { tag: ['@test:sequence-syntax', 
   });
 
   test('should detect syntax error in ZenUML sequence diagram', async ({ page }) => {
-    await test.step('Enter invalid ZenUML syntax', async () => {
+    await test.step('Switch to Sequence tab and enter invalid ZenUML syntax', async () => {
+      await editorPage.switchToMacroTab('Sequence');
+
       // Type invalid syntax (invalid method syntax)
       const invalidCode = `A.-method(）`;
       await testBase.enterCodeInEditor(invalidCode);

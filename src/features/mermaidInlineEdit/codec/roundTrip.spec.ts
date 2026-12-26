@@ -12,6 +12,7 @@ import { officialDb } from '../edit/testHelpers';
 import { getSourceMap } from '../sourcemap';
 import { MESSAGE_TAG } from '../ui/domMapping';
 import { decodeSourceText, encodeDisplayText, MESSAGE_LINES_ATTRIBUTE, renderParity } from './index';
+import { readMessageLines } from './parity';
 import { renderDiagram, renderedMessageLines, renderedParticipantLines, stubLayout } from './testRender';
 
 beforeAll(stubLayout);
@@ -91,6 +92,24 @@ const DISPLAYS: Array<[label: string, display: string]> = [
 const linesOf = (display: string) => display.replace(/\r\n?/g, '\n').split('\n');
 
 describe('message text: encode -> official parser -> real render -> decode', () => {
+  // Each diagram is drawn once and shared: the per-string cases and the XML
+  // case read the same renders.
+  const drawn = new Map<string, ReturnType<typeof renderDiagram>>();
+  const draw = (code: string) => {
+    const render = drawn.get(code) ?? renderDiagram(code);
+    drawn.set(code, render);
+    return render;
+  };
+
+  // Drawn up front because test order is shuffled: the XML case may run first.
+  beforeAll(async () => {
+    for (const [, display] of DISPLAYS) {
+      const encoded = encodeDisplayText(display, 'messageText', { lineBefore: 'A->>B: ' });
+      // A render that fails stays rejected in the map and fails its own case.
+      if (encoded.ok) await draw(`sequenceDiagram\nA->>B: ${encoded.source}`).catch(() => {});
+    }
+  });
+
   for (const spacing of [': ', ':']) {
     describe(`written as "A->>B${spacing}<text>"`, () => {
       it.each(DISPLAYS)('%s', async (_label, display) => {
@@ -101,10 +120,11 @@ describe('message text: encode -> official parser -> real render -> decode', () 
 
         // official parser accepts it and the render shows exactly what was typed
         await officialDb(code);
-        expect(await renderedMessageLines(code)).toEqual(linesOf(display));
+        const lines = readMessageLines((await draw(code)).root, 0);
+        expect(lines).toEqual(linesOf(display));
         // the decoder agrees, and so does the gate
         expect(decodeSourceText(encoded.source)).toBe(display.replace(/\r\n?/g, '\n'));
-        expect(renderParity(encoded.source, await renderedMessageLines(code))).toBe(true);
+        expect(renderParity(encoded.source, lines)).toBe(true);
 
         // the position parser finds exactly this slice, and edit/ writes it back unchanged
         const map = await getSourceMap(code);
@@ -122,7 +142,7 @@ describe('message text: encode -> official parser -> real render -> decode', () 
       if (display.includes('\u00A0')) continue;
       const encoded = encodeDisplayText(display, 'messageText');
       if (!encoded.ok) continue;
-      const { svg } = await renderDiagram(`sequenceDiagram\nA->>B: ${encoded.source}`);
+      const { svg } = await draw(`sequenceDiagram\nA->>B: ${encoded.source}`);
       const xml = new DOMParser().parseFromString(svg, 'image/svg+xml');
       expect(xml.querySelector('parsererror'), JSON.stringify(display)).toBeNull();
       const lines = [...xml.querySelectorAll('text.messageText')].map((e) => (e.textContent === '​' ? '' : e.textContent));

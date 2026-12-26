@@ -6,7 +6,7 @@ Spend: BigQuery billing export, cost before credits, all projects on the account
 Credit left (an estimate): the console figure in ~/.local/share/kindle-quota/gcp_cost.json (credit_left,
 credit_total, read_at; written by the Kindle job) less the PROMOTION credits the export gained after read_at.
 The console figure alone is never shown. A new or an expired grant is not seen until the next console read.
-Raises on failure of gcloud or bq. A missing credit file shows "--".
+Raises on failure of bq. A failed or skipped (gcloud=None) server listing leaves the list empty. A missing credit file shows "--".
 """
 from __future__ import annotations
 
@@ -138,8 +138,14 @@ def fetch(gcloud=run_gcloud, bq=run_bq, cost_file: Path = COST_FILE, now: dateti
         rates = prices["rates"] if checked.tzinfo and 0 <= (now - checked).total_seconds() <= 86400 else {}
     except (OSError, ValueError, KeyError, TypeError):
         rates = {}
-    raw_servers = gcloud()
-    rows = servers(raw_servers, now, rates)
+    rows, listed = [], "VMs not read"
+    if gcloud:  # the board draws no server list, so a refused or failed listing must not empty the section
+        try:
+            raw_servers = gcloud()
+            rows = servers(raw_servers, now, rates)
+            listed = f"VMs {now:%d %b %H:%M} / {len(rows)} of {len(json.loads(raw_servers))}"
+        except (subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError):
+            pass
     usage = max((r.get("usage_at", "") for r in billing), default="")
     usage_label = usage[:16] + " UTC" if usage else "—"
     return {
@@ -152,5 +158,5 @@ def fetch(gcloud=run_gcloud, bq=run_bq, cost_file: Path = COST_FILE, now: dateti
         "credit_total": money_total(credit_total),
         "daily": [{"day": f"{d.day}", "cost": round(by_day[d.isoformat()], 2) if d.isoformat() in by_day else None} for d in days] if billing else [],
         "servers": rows,
-        "footer": f"VMs {now:%d %b %H:%M} / usage {usage_label} / credit {credit_stamp} less applied / {len(rows)} of {len(json.loads(raw_servers))} / USD before credits",
+        "footer": f"{listed} / usage {usage_label} / credit {credit_stamp} less applied / USD before credits",
     }

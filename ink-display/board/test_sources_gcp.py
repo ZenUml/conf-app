@@ -1,4 +1,5 @@
 import json
+import subprocess
 import tempfile
 import unittest
 from datetime import datetime
@@ -107,6 +108,15 @@ class GcpTest(unittest.TestCase):
 
     def test_money(self):
         self.assertEqual([gcp.money(v) for v in (0.01, 21.4, 1772.4)], ["$0.01", "$21", "$1,772"])
+
+    def test_refused_or_skipped_server_list_keeps_the_spend(self):
+        def refused():
+            raise subprocess.CalledProcessError(1, "gcloud")
+        for gcloud in (refused, None):
+            data = gcp.fetch(gcloud=gcloud, bq=lambda s: bq_rows(**{"2026-11-06": 21.4}),
+                             cost_file=Path("/nonexistent/x.json"), price_file=Path("/nonexistent/p.json"), now=NOW)
+            self.assertEqual((data["today"], data["servers"]), ("$21", []))
+            self.assertIn("VMs not read", data["footer"])
 
     def test_failures_propagate(self):
         def boom(*a):

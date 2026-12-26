@@ -1,0 +1,6 @@
+A draw 0.99 {"strips":3,"notice":[{"outcome":"skipped_sampled","source":"off","percent":0,"basis":"site_policy_limit_reached","app_version":"ci-56201f210-lite"}],"feedback":[],"viewed":3,"totalEvents":5,"record":0,"forcedStatus":3}
+D draw 0.01 {"strips":3,"notice":[{"outcome":"returned","source":"license_notice","percent":100,"basis":"site_policy_limit_reached","app_version":"ci-56201f210-lite"}],"feedback":[],"viewed":3,"totalEvents":5,"record":1,"forcedStatus":3}
+B same day, second viewer record cleared {"strips":3,"notice":[{"outcome":"skipped_daily_cap","source":"off","percent":0,"basis":"site_policy_limit_reached","app_version":"ci-56201f210-lite"}],"feedback":[],"viewed":0,"totalEvents":1,"record":0,"forcedStatus":3}
+C day record is older, draw 0.99 again {"strips":3,"notice":[{"outcome":"skipped_sampled","source":"off","percent":0,"basis":"site_policy_limit_reached","app_version":"ci-56201f210-lite"}],"feedback":[],"viewed":0,"totalEvents":1,"record":0,"forcedStatus":3}
+E feedback after lost draw {"clicked":true,"notice":[],"feedback":[{"outcome":"returned","source":"feedback"}],"viewed":0,"totalEvents":1,"record":2,"forcedStatus":0}
+F no override {"strips":0,"notice":[],"feedback":[],"viewed":3,"totalEvents":7,"record":0,"forcedStatus":0}

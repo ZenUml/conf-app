@@ -105,7 +105,7 @@ case "$*" in`);
   }));
 }
 const fullReads = (calls) => calls.filter((c) => c.endsWith("per_page=100&page=1")).length;
-const readOnly = (calls) => calls.every((c) => c.startsWith("api --include repos/example/app/releases?"));
+const readOnly = (calls) => calls.every((c) => /^api --include repos\/[^/]+\/[^/]+\/releases\?per_page=\d+&page=\d+$/.test(c));
 
 const recordCount = (n) => page([draft], last.replace("page=2", "page=" + n).replaceAll("per_page=100", "per_page=1"));
 for (const [reason, during] of [

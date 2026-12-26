@@ -36,15 +36,16 @@ test('fork and closed PRs never deploy, and closing always cleans up', () => {
 // (runs 51255784273, 50907144714, 50813028488).
 const dependabot = 'dependabot[bot]';
 
-test('a Dependabot PR gets no environment, whoever pushed to it', () => {
+// GitHub gives secrets by who triggered the run, not by who opened the PR.
+test('a run Dependabot triggered builds no environment', () => {
   assert.equal(runs('deploy', { output: 'true', author: dependabot, actor: dependabot }), false);
-  assert.equal(runs('deploy', { output: 'true', author: dependabot }), false);
+  assert.equal(runs('deploy', { output: 'true', author: dependabot }), true, 'a person who pushes to it has secrets');
   assert.equal(runs('scope', { author: dependabot, actor: dependabot }), true, 'scope says why');
 });
 
 test('a Dependabot PR says why it has no environment', () => {
   const step = jobs.scope.steps.find(step => step.name === 'Explain: no environment for Dependabot PRs');
-  assert.equal(step.if, "github.event.pull_request.user.login == 'dependabot[bot]'");
+  assert.equal(step.if, "github.actor == 'dependabot[bot]'");
   assert.match(step.run, /::notice title=No PR dev environment::/);
   assert.match(step.run, /GITHUB_STEP_SUMMARY/);
 });

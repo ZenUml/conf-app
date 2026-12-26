@@ -170,6 +170,26 @@ for not observed, or outlined with a dash when unknown.
 
 Real customer names never go in the repo: tests and fixtures use fictional names.
 
+## Missing and outdated data
+
+The side tab `STALE` is seen only by someone reading the board, covers only the age of the last successful
+read, and is not drawn for a section that was never read. `health.py` checks every section on the screen
+from the cache, after each refresh of the server loop (30 s):
+
+| Kind | Meaning |
+|---|---|
+| missing | the section was never read, or a value the board draws is unknown (credit `--`, unknown install counts, empty daily points, unreadable feed) |
+| stale | no successful read for 3× the interval, credit not derived from a current read, AWS cost read over a day old, token sample over 30 minutes old, owner-action feed outdated |
+
+Zero is a value, and `Not seen` after a successful activity read is a result, so neither is a finding.
+Today's cost alone is not checked, because billing often has no rows for it yet.
+
+The server writes `~/.local/share/remarkable-board/health.json` (`checked_at`, `ok`, `findings` with
+`since`), logs `board health ALERT …` once and `board health RECOVERED …` when it clears, and serves the
+file at `GET /r/<token>/health.json`. `python check_health.py` prints the same findings from the cache and
+exits 1 when there is one; it works when the server is stopped. Nothing sends a finding to a person yet:
+a reader of the file, the endpoint or the script's exit code has to be connected.
+
 ## Section data (the contract between sources and layout)
 
 ```jsonc

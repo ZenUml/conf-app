@@ -2,6 +2,7 @@
 """Serve the reMarkable board on the LAN: GET /r/<token>.png?b=<0-100>.
 
 GET /r/<token>/tokens.json gives the token cells as JSON for the iPhone widget (iphone/).
+GET /r/<token>/health.json lists missing and outdated data (health.py).
 
 A background loop refreshes due sections every 30 s and re-renders when one changed. A failed fetch
 keeps the last good data, so the last good image keeps being served.
@@ -18,6 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+import health
 from layout import render_page
 from store import INTERVALS, Store
 
@@ -47,6 +49,7 @@ class BoardState:
         self.rendered_at: datetime | None = None
         self._stale: set[str] = set()
         self.error: str | None = None
+        self.health_path = store.dir.parent / "health.json"
         self._lock = threading.Lock()
 
     def _render(self) -> None:
@@ -74,6 +77,23 @@ class BoardState:
         except Exception as error:  # keep serving the last good image
             with self._lock:
                 self.error = f"{type(error).__name__}: {error}"
+        self.check_health(now)
+
+    def check_health(self, now: datetime) -> None:
+        """Record missing and outdated data; log each change once. A failure here never stops the board."""
+        if not self.fetchers:
+            return
+        try:
+            for change in health.update(self.health_path, health.evaluate(self.store, self.fetchers, now), now):
+                print(f"board health {change}", flush=True)
+        except Exception as error:
+            print(f"board health check failed: {type(error).__name__}: {error}", flush=True)
+
+    def health_json(self) -> bytes | None:
+        try:
+            return self.health_path.read_bytes()
+        except OSError:
+            return None
 
     def take_force_full(self) -> bool:
         try:
@@ -108,6 +128,7 @@ def make_server(host: str, port: int, token: str, state: BoardState) -> Threadin
     path = f"/r/{token}.png"
     full_path = f"/r/{token}.full"
     tokens_path = f"/r/{token}/tokens.json"
+    health_path = f"/r/{token}/health.json"
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -128,8 +149,8 @@ def make_server(host: str, port: int, token: str, state: BoardState) -> Threadin
                 self.end_headers()
                 self.wfile.write(body)
                 return
-            if request.path == tokens_path:
-                body = state.tokens_json()
+            if request.path in (tokens_path, health_path):
+                body = state.tokens_json() if request.path == tokens_path else state.health_json()
                 if body is None:
                     self.send_error(503)
                     return
@@ -157,7 +178,8 @@ def make_server(host: str, port: int, token: str, state: BoardState) -> Threadin
 
         def log_message(self, fmt, *args):  # the token is in the path; keep it out of logs
             label = {path: "/r/<token>.png", full_path: "/r/<token>.full",
-                     tokens_path: "/r/<token>/tokens.json"}.get(urlsplit(self.path).path, "-")
+                     tokens_path: "/r/<token>/tokens.json",
+                     health_path: "/r/<token>/health.json"}.get(urlsplit(self.path).path, "-")
             print(f"{self.address_string()} {self.command} {label} "
                   f"{args[1] if len(args) > 1 else ''}", flush=True)
 

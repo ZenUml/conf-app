@@ -10,18 +10,3 @@ export const { captureException, captureMessage, setTag, setTags, setUser } = Se
 export function captureError(err: unknown): void {
   captureException(err);
 }
-
-/**
- * Capture an uninstalled message with Sentry
- * @param appKey The app key
- * @param clientKey The client key
- * @param baseUrl The base URL
- */
-export function captureUninstalledMessage(appKey: string, clientKey: string, baseUrl: string): void {
-  setTags({
-    'app-key': appKey,
-    'client-key': clientKey,
-    'base-url': baseUrl
-  });
-  captureMessage("{action: 'uninstalled'}", "info");
-}

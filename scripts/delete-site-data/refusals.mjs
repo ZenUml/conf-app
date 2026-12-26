@@ -1,4 +1,4 @@
-/** The conditions that stop a deletion, and those that leave only the data found by domain. */
+/** The conditions that stop a deletion. */
 import { readHistory } from './history.mjs';
 
 export const DAY = 86_400_000;
@@ -13,14 +13,6 @@ async function siteRecords(db, cloudId) {
   return results;
 }
 
-async function isShared(db, cloudId, domain) {
-  const { results } = await db.prepare(
-    `SELECT cloudId FROM AtlassianInstance WHERE clientDomain IN (?2, ?3) AND cloudId <> ?1
-     UNION SELECT cloudId FROM ForgeInstallation WHERE clientDomain IN (?2, ?3) AND cloudId <> ?1`,
-  ).bind(cloudId, domain, `${domain}.atlassian.net`).all();
-  return results.length > 0;
-}
-
 /** The time of the last installation or saved diagram version in D1, or 0. */
 async function lastActivity(db, cloudId) {
   const { results } = await db.prepare(
@@ -33,7 +25,7 @@ async function lastActivity(db, cloudId) {
 
 const date = (at) => new Date(at).toISOString().slice(0, 10);
 
-/** `{ refusals, domain }`, or `{ refusals, domainDataSkipped }` with the reason when no domain is this site's alone. */
+/** `{ refusals, domains }`: why the site must stay, and each domain it had. */
 export async function checkSite({ cloudId, db, readInstalls, history, now, customerRequested }) {
   const refusals = [];
   const refuse = (code, message) => refusals.push({ code, message });
@@ -46,10 +38,10 @@ export async function checkSite({ cloudId, db, readInstalls, history, now, custo
   }
 
   const records = await siteRecords(db, cloudId);
-  const { domains, sharedDomain, listed, unproved, goneSince } = readHistory(history).site(cloudId, records);
+  const { domains, listed, unproved, goneSince } = readHistory(history).site(cloudId, records);
   if (records.length === 0 && !listed) {
     refuse('site-unknown', 'No record or install list has this cloudId.');
-    return { refusals };
+    return { refusals, domains };
   }
 
   if (!customerRequested) {
@@ -63,9 +55,5 @@ export async function checkSite({ cloudId, db, readInstalls, history, now, custo
     }
   }
 
-  const [domain] = domains;
-  if (domains.size === 0) return { refusals, domainDataSkipped: 'no domain is recorded' };
-  if (domains.size > 1) return { refusals, domainDataSkipped: `the site had ${domains.size} domains: ${[...domains].join(', ')}` };
-  if (sharedDomain || await isShared(db, cloudId, domain)) return { refusals, domainDataSkipped: `another cloudId has the domain ${domain}` };
-  return { refusals, domain };
+  return { refusals, domains };
 }

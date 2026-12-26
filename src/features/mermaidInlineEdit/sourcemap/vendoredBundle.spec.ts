@@ -43,4 +43,6 @@ it('maps the upstream flowchart corpus with the minified vendored mermaid bundle
   expect([...new Set(reasons)].filter((r) => !allowed.has(r))).toEqual([]);
   expect(mapped).toBe(flowchartCorpus.sources.length - reasons.length);
   expect(mapped).toBeGreaterThan(150);
-});
+  // One pass over 231 different sources takes 4.7 s on an idle 4-core machine,
+  // about 20 ms each, and nothing in it repeats: too close to the 5 s default.
+}, 30_000);

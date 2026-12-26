@@ -169,7 +169,7 @@ export async function cleanup({ pr, forge, fetchPull, countInstalls, dryRun = fa
   return { removed: true, sites, exists };
 }
 
-function runForge(args) {
+export function runForge(args) {
   return new Promise((resolve, reject) => {
     const child = execFile('pnpm', ['exec', 'forge', ...args], { maxBuffer: 64 * 1024 * 1024 }, (error, stdout, stderr) => {
       if (error) reject(new Error(`forge ${args.join(' ')} failed (${error.code}):\n${stderr}\n${stdout}`));

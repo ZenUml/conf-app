@@ -30,6 +30,11 @@ name: Run recovery
 #    failed, a cancelled job, and a draft skipped for any other reason (a closed
 #    daily regression gate, a failed build or migration) stay real failures.
 #
+#    A job over its time limit ends as `cancelled`, not `failure`. The script reads
+#    the job's annotation and counts it as failed under its own name, so only an
+#    E2E job qualifies; the draft child's refusal of that `cancelled` staging run is
+#    then a repeat. A job cancelled by a person or by the concurrency queue is not.
+#
 #    The re-run is always the WHOLE root, never `--failed`. `Source and version`
 #    uploads `main-root-options-<attempt>` and a failed-jobs-only re-run does
 #    not execute it again, so every phase the re-run starts fails at "Verify
@@ -68,6 +73,8 @@ on:
 
 permissions:
   actions: write
+  # Check-run annotations show whether a cancelled job ran out of time.
+  checks: read
   contents: read
 
 jobs:
@@ -75,9 +82,18 @@ jobs:
     name: Retry an E2E failure once
     if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt == 1
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 8
     steps:
+      # A checkout normally takes seconds but has taken 227 s: bound it and try once more.
       - uses: actions/checkout@v5
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - uses: actions/checkout@v5
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 3
         with:
           ref: ${{ github.event.repository.default_branch }}
       - uses: actions/setup-node@v5

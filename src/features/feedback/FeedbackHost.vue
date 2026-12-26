@@ -3,15 +3,22 @@
     v-if="!shouldSuppressDuringExport || !exportOpen"
     data-testid="feedback-edge"
     class="feedback-edge"
-    :class="{ revealed, nudging, round: inEditor }"
+    :class="{ revealed, nudging, round: inEditor, 'report-bug': commentsEnabled }"
     @mouseenter="reveal(true)"
     @mouseleave="reveal(false)"
     @focusin="reveal(true)"
     @focusout="reveal(false)"
   >
-    <button data-testid="feedback-trigger" class="edge-trigger" type="button" aria-label="Send feedback" @click="openFeedback">
-      <ChatBubbleOvalLeftEllipsisIcon aria-hidden="true" />
-      <span v-if="!inEditor">Feedback</span>
+    <button
+      data-testid="feedback-trigger"
+      class="edge-trigger"
+      type="button"
+      :aria-label="commentsEnabled ? 'Report a bug' : 'Send feedback'"
+      @click="openFeedback"
+    >
+      <BugAntIcon v-if="commentsEnabled" aria-hidden="true" />
+      <ChatBubbleOvalLeftEllipsisIcon v-else aria-hidden="true" />
+      <span v-if="!inEditor">{{ commentsEnabled ? 'Report a bug' : 'Feedback' }}</span>
     </button>
     <span v-if="inEditor" data-testid="feedback-tooltip" class="round-tooltip" aria-hidden="true">Send feedback</span>
   </div>
@@ -27,7 +34,8 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import BugAntIcon from '@heroicons/vue/24/outline/BugAntIcon'
 import ChatBubbleOvalLeftEllipsisIcon from '@heroicons/vue/24/outline/ChatBubbleOvalLeftEllipsisIcon'
 import { openModal } from '@/model/globals/forgeGlobal'
 import EventBus from '@/EventBus'
@@ -37,15 +45,25 @@ import { captureFeedbackSurface } from './feedbackCapture'
 import { serveFeedbackCapture } from './feedbackBridge'
 import { feedbackAnalyticsProperties, type FeedbackContext } from './feedbackSession'
 import { createFeedbackTransport } from './feedbackTransport'
+import type { CommentsStore } from '@/features/diagramComments/commentsStore'
 
 const props = withDefaults(defineProps<{
   context: FeedbackContext
   openViewModal?: typeof openModal
   captureCurrentView?: typeof captureFeedbackSurface
   suppressDuringExport?: boolean
+  /**
+   * Diagram comments (#1047, pins), viewer surface only. When the reader may
+   * comment, the viewer header has the Comment button (Figma 07.10) and this
+   * one is called "Report a bug".
+   */
+  comments?: CommentsStore | null
 }>(), {
   suppressDuringExport: true,
+  comments: null,
 })
+
+const commentsEnabled = computed(() => !!props.comments?.canComment)
 
 // Inside an editor the trigger is a small round button in the bottom-right
 // corner (Figma 03.06 v2, option C): it never grows over the editor's own
@@ -139,6 +157,7 @@ function closeDialog() { dialogOpen.value = false }
 .edge-trigger { width: 32px; height: 40px; padding: 0 0 0 8px; border: 0; border-radius: 6px 0 0 6px; background: #4b5563; color: #fff; font: 600 13px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; overflow: hidden; transition: width 150ms ease; cursor: pointer; display: flex; flex: none; align-items: center; justify-content: flex-start; gap: 8px; box-shadow: 0 2px 8px rgba(0,0,0,.20); }
 .edge-trigger svg { width: 16px; height: 16px; flex: none; }.edge-trigger span { white-space: nowrap; opacity: 0; transition: opacity 150ms ease; }
 .feedback-edge:hover .edge-trigger, .feedback-edge.revealed .edge-trigger, .feedback-edge.nudging .edge-trigger, .edge-trigger:focus-visible { width: 104px; }
+.feedback-edge.report-bug:hover .edge-trigger, .feedback-edge.report-bug.revealed .edge-trigger, .feedback-edge.report-bug .edge-trigger:focus-visible { width: 124px; }
 .feedback-edge:hover .edge-trigger span, .feedback-edge.revealed .edge-trigger span, .feedback-edge.nudging .edge-trigger span, .edge-trigger:focus-visible span { opacity: 1; }
 .edge-trigger:focus-visible { outline: 0; box-shadow: 0 2px 8px rgba(0,0,0,.20), inset 0 0 0 2px #fff, inset 0 0 0 4px #2563eb; }
 /* Editor: 32px round button in the bottom-right corner; the editor publishes the offsets (feedbackDock.ts). */

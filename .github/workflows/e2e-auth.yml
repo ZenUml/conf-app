@@ -1,6 +1,6 @@
 name: E2E Auth Bootstrap
 
-# One Atlassian login for one app profile, published as an artifact of
+# One Atlassian login for one app profile, published as a sealed artifact of
 # auth-state-<domain>.json that any number of E2E shards can restore. This is
 # the `auth` job that used to live inside e2e-test.yml, pulled out so it can be
 # called from TWO places:
@@ -19,7 +19,7 @@ name: E2E Auth Bootstrap
 #
 # Credentials are SECRETS, not inputs: a reusable workflow's `inputs` are
 # echoed verbatim in the run logs, `secrets` are registered for masking. Callers
-# pass repo vars through a job-level `secrets:` block, never `with:`.
+# pass them through a job-level `secrets:` block, never `with:`.
 
 on:
   workflow_call:
@@ -44,13 +44,16 @@ on:
         required: true
       otp:
         required: true
+      artifact-key:
+        required: true
+        description: 'Seals login state and reports before upload (docs/ops/e2e-artifacts.md)'
 
 jobs:
   auth:
     name: auth bootstrap
     runs-on: ubuntu-24.04
     # EVERY caller logs in as the same robot account and reads the same
-    # `vars.ATLASSIAN_OTP`, so any two bootstraps that overlap can be handed the
+    # `ATLASSIAN_OTP` secret, so any two bootstraps that overlap can be handed the
     # same TOTP code and the loser fails. Observed 2026-09-01: two zenuml-lite@stg
     # bootstraps started in the same second, DrawIO's finished at 09:37:09Z, and
     # the other logged `OTP attempt 1 failed, retrying...` and was reaped, which
@@ -81,6 +84,12 @@ jobs:
     timeout-minutes: 4
     steps:
       - uses: actions/checkout@v5
+      # Stop before the login when the key is absent (forks, Dependabot): the
+      # state is never published in plain form.
+      - name: Require the artifact key
+        run: node scripts/ci/e2e-artifact.mjs require-key
+        env:
+          E2E_ARTIFACT_KEY: ${{ secrets.artifact-key }}
       - name: Setup pnpm
         uses: pnpm/action-setup@v5
       - uses: actions/setup-node@v5
@@ -114,8 +123,12 @@ jobs:
         # so paid three logins a day for one site.
         uses: actions/cache@v5
         with:
-          path: tests/e2e-tests/auth-state-*.json
-          key: auth-session-${{ inputs.app }}-${{ steps.cacheday.outputs.key }}
+          path: sealed-auth/auth-state.enc
+          key: auth-session-sealed-v1-${{ inputs.app }}-${{ steps.cacheday.outputs.key }}
+      - name: Open the cached session
+        run: node scripts/ci/e2e-artifact.mjs open-state --discard-unreadable --out tests/e2e-tests sealed-auth
+        env:
+          E2E_ARTIFACT_KEY: ${{ secrets.artifact-key }}
       - name: Authenticate once (writes auth-state-<domain>.json)
         run: cd tests/e2e-tests && pnpm exec playwright test --project=auth
         env:
@@ -124,10 +137,18 @@ jobs:
           ZENUML_STAGE_USERNAME: ${{ secrets.username }}
           ZENUML_STAGE_PASSWORD: ${{ secrets.password }}
           ATLASSIAN_OTP: ${{ secrets.otp }}
+      - name: Seal the session
+        id: sealed
+        run: |
+          node scripts/ci/e2e-artifact.mjs seal --out sealed-auth/auth-state.enc tests/e2e-tests/auth-state-*.json
+          node scripts/ci/e2e-artifact.mjs check sealed-auth/auth-state.enc
+        env:
+          E2E_ARTIFACT_KEY: ${{ secrets.artifact-key }}
       - name: Upload shared auth state
+        if: steps.sealed.outcome == 'success'
         uses: actions/upload-artifact@v6
         with:
           name: ${{ inputs.artifact-name }}
-          path: ./tests/e2e-tests/auth-state-*.json
+          path: sealed-auth/auth-state.enc
           retention-days: 1
           if-no-files-found: error

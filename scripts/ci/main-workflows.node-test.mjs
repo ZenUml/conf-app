@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import yaml from 'js-yaml';
 const workflow = name => yaml.load(readFileSync(new URL(`../../.github/workflows/${name}.yml`, import.meta.url), 'utf8'));
 
@@ -105,4 +105,23 @@ test('main regression runner budget: Lite, Full and Diagramly use 4 runners x 2 
   }
   const config = readFileSync(new URL('../../tests/e2e-tests/playwright.config.ts', import.meta.url), 'utf8');
   assert.match(config, /workers: process\.env\.CI \? Math\.max\(1, Number\(process\.env\.E2E_WORKERS\) \|\| 1\) : undefined/);
+});
+
+test('test account credentials come from secrets and reach every reusable workflow that reads them', () => {
+  const directory = new URL('../../.github/workflows/', import.meta.url);
+  const files = readdirSync(directory).filter(file => file.endsWith('.yml'));
+  // Parsed and re-serialised, so names in comments do not count.
+  const parsed = Object.fromEntries(files.map(file => [file, yaml.load(readFileSync(new URL(file, directory), 'utf8'))]));
+  const source = Object.fromEntries(files.map(file => [file, JSON.stringify(parsed[file])]));
+  const credential = 'ATLASSIAN_OTP|ZENUML_(?:STAGE|PROD)_PASSWORD';
+  for (const file of files) assert.doesNotMatch(source[file], new RegExp(`vars\\.(?:${credential})`), file);
+  // `secrets.X` is empty in a called workflow unless its caller passes X.
+  for (const file of files) {
+    for (const [name, job] of Object.entries(parsed[file].jobs ?? {})) {
+      const called = job.uses?.match(/^\.\/\.github\/workflows\/(.+)$/)?.[1];
+      if (!called || job.secrets === 'inherit') continue;
+      const read = new Set([...source[called].matchAll(new RegExp(`secrets\\.(${credential})`, 'g'))].map(match => match[1]));
+      for (const secret of read) assert.equal(job.secrets?.[secret], `\${{ secrets.${secret} }}`, `${file} job ${name} must pass ${secret}`);
+    }
+  }
 });

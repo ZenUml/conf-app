@@ -43,6 +43,45 @@ export async function openLocal() {
   return { env, dispose };
 }
 
+/**
+ * The same stores inside this process, new on every call: the migrated schema in SQLite, KV and R2 as maps. Use it to
+ * test which sites a run picks. Whether a statement works on D1 is for `openLocal`, where each one is a request.
+ */
+export function openMemory() {
+  const db = new DatabaseSync(':memory:');
+  for (const { sql } of migratedSchema()) db.exec(sql);
+  const prepare = (sql, values = []) => ({
+    bind: (...given) => prepare(sql, given),
+    all: async () => ({ results: db.prepare(sql).all(...values) }),
+  });
+  const batch = async (statements) => {
+    db.exec('BEGIN');
+    try {
+      const results = [];
+      for (const statement of statements) results.push(await statement.all());
+      db.exec('COMMIT');
+      return results;
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+  };
+  const store = (page) => {
+    const items = new Map();
+    return {
+      list: async ({ prefix = '' } = {}) => page([...items.keys()].filter((key) => key.startsWith(prefix)).toSorted()),
+      get: async (key) => items.get(key) ?? null,
+      put: async (key, value) => { items.set(key, value); },
+      delete: async (key) => { items.delete(key); },
+    };
+  };
+  return {
+    DB: { prepare, batch },
+    ...Object.fromEntries(stores('kv').map((name) => [name, store((keys) => ({ keys: keys.map((key) => ({ name: key })) }))])),
+    ...Object.fromEntries(stores('r2').map((name) => [name, store((keys) => ({ objects: keys.map((key) => ({ key })) }))])),
+  };
+}
+
 /** Columns with a CHECK, a foreign key or a meaning; every other required column gets a filler value. */
 const VALUES = {
   ArchitectureTokenOccurrence: { declKind: 'actor' },

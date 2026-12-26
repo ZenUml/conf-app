@@ -58,7 +58,7 @@ export const onRequest = async ({
     // macroUuid/diagramType backfill still happens on retries, and so we
     // recover from prior requests that inserted the version but failed
     // before completing the CustomContent write.
-    await createVersion(env, customContent, forgeAppId);
+    await createVersion(env, customContent, forgeAppId, cloudIdFrom(apiBaseUrl));
     await createOrUpdateContent(
       env, customContent, forgeAppId, body.macroUuid, body.diagramType, cloudIdFrom(apiBaseUrl),
     );
@@ -80,7 +80,7 @@ export const onRequest = async ({
   }
 };
 
-async function createVersion(env, data, appId) {
+async function createVersion(env, data, appId, cloudId: string | null) {
   // Check if version already exists
   const existingVersion = await env.DB.prepare(
     "SELECT versionNumber FROM CustomContentVersion WHERE contentId = ?1 AND appId = ?2 AND versionNumber = ?3"
@@ -102,8 +102,8 @@ async function createVersion(env, data, appId) {
   // data.authorId and data.createdAt are who made the diagram and when. Rows
   // from before this fix (2026-12) hold the diagram's maker and creation date
   // on every version.
-  const result = await env.DB.prepare( "INSERT OR IGNORE INTO CustomContentVersion (contentId, body, authorId, createdAt, versionNumber, appId, title, message, minorEdit) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)" )
-  .bind(data.id, JSON.stringify(data.body), data.version.authorId, data.version.createdAt, data.version.number, appId, data.title || '', data.version.message || '', data.version.minorEdit ? 1 : 0)
+  const result = await env.DB.prepare( "INSERT OR IGNORE INTO CustomContentVersion (contentId, body, authorId, createdAt, versionNumber, appId, title, message, minorEdit, savedCloudId) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)" )
+  .bind(data.id, JSON.stringify(data.body), data.version.authorId, data.version.createdAt, data.version.number, appId, data.title || '', data.version.message || '', data.version.minorEdit ? 1 : 0, cloudId)
   .run();
   console.log('create version result:', result);
   return result;
@@ -126,8 +126,13 @@ async function createOrUpdateContent(env, data, appId, macroUuid, diagramType, c
     // the request when non-empty, keep the existing value otherwise. Without
     // this, every UPDATE silently drops the identity payload sent by
     // Persistence.ts and existing rows stay misaligned with Mixpanel forever.
+    //
+    // Another site can have the same content ID, and often the same space ID.
+    // Update only the row of this site, or a row not proven to be of any site
+    // (savedCloudId NULL) that holds this diagram: Confluence never changes
+    // createdAt. Otherwise the row is another site's diagram; leave it.
     const result = await env.DB.prepare(
-      "UPDATE CustomContent SET latestVersionNumber=?1, body=?2, createdAt=?3, title=?4, status=?5, macroUuid = COALESCE(NULLIF(?6, ''), macroUuid), diagramType = COALESCE(NULLIF(?7, ''), diagramType), cloudId = COALESCE(?11, cloudId) WHERE contentId=?8 AND appId=?9 AND spaceId=?10"
+      "UPDATE CustomContent SET latestVersionNumber=?1, body=?2, createdAt=?3, title=?4, status=?5, macroUuid = COALESCE(NULLIF(?6, ''), macroUuid), diagramType = COALESCE(NULLIF(?7, ''), diagramType), cloudId = COALESCE(?11, cloudId), savedCloudId = ?11 WHERE contentId=?8 AND appId=?9 AND spaceId=?10 AND (savedCloudId = ?11 OR (savedCloudId IS NULL AND julianday(createdAt) = julianday(?3)))"
     )
     .bind(data.version.number, JSON.stringify(data.body), data.createdAt, data.title || '', data.status || '', macroUuid || '', diagramType || '', data.id, appId, data.spaceId, cloudId || null)
     .run();
@@ -135,7 +140,7 @@ async function createOrUpdateContent(env, data, appId, macroUuid, diagramType, c
     return;
   }
 
-  const result = await env.DB.prepare( "insert into CustomContent (contentId, type, latestVersionNumber, body, createdAt, appId, spaceId, title, pageId, macroUuid, diagramType, status, cloudId) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)" )
+  const result = await env.DB.prepare( "insert into CustomContent (contentId, type, latestVersionNumber, body, createdAt, appId, spaceId, title, pageId, macroUuid, diagramType, status, cloudId, savedCloudId) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13)" )
   .bind(data.id, data.type, data.version.number, JSON.stringify(data.body), data.createdAt, appId, data.spaceId, data.title || '', data.pageId || '', macroUuid || '', diagramType || '', data.status || '', cloudId || null)
   .run();
   console.log('create content result:', result);

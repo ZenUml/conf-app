@@ -20,11 +20,12 @@ const LATER = '2026-12-28T00:00:00.000Z';
 let env;
 beforeEach(async () => { env = openMemory(); await seed(env); });
 
-const addVersion = (versionNumber, createdAt = MADE, appId = APP) => insert(env.DB, 'CustomContentVersion', { appId, contentId: ID, versionNumber, createdAt, seed: ID }).run();
+/** Without `savedCloudId` as releases from before migration 0053 wrote it. */
+const addVersion = (versionNumber, createdAt = MADE, appId = APP, savedCloudId = null) => insert(env.DB, 'CustomContentVersion', { savedCloudId, appId, contentId: ID, versionNumber, createdAt, seed: ID }).run();
 const addView = (cloudId, forgeAppId = APP) => insert(env.DB, 'DiagramAudience', { cloudId, forgeAppId, customContentId: ID, seed: ID }).run();
 /** One more diagram of the target, with two versions. */
-async function addDiagram(createdAt = MADE, appId = APP) {
-  await insert(env.DB, 'CustomContent', { cloudId: TARGET, appId, contentId: ID, createdAt, seed: ID }).run();
+async function addDiagram(createdAt = MADE, appId = APP, savedCloudId = TARGET) {
+  await insert(env.DB, 'CustomContent', { cloudId: TARGET, savedCloudId, appId, contentId: ID, createdAt, seed: ID }).run();
   await addVersion(1, createdAt, appId);
   await addVersion(2, createdAt, appId);
 }
@@ -97,6 +98,19 @@ describe('a diagram is deleted', () => {
     await expectDeleted();
   });
 
+  it('when it was edited later: each version names the site that saved it', async () => {
+    await save(1, MADE);
+    await save(2, LATER);
+    await expectDeleted();
+  });
+
+  it('when an older release saved the first version and a later save names the site', async () => {
+    await addDiagram();
+    await env.DB.prepare('DELETE FROM CustomContentVersion WHERE contentId = ?1 AND versionNumber = 2').bind(ID).run();
+    await save(2, LATER);
+    await expectDeleted();
+  });
+
   it('when only the view records of another app differ', async () => {
     await addDiagram();
     await addView(NEIGHBOUR, 'app-other');
@@ -105,10 +119,26 @@ describe('a diagram is deleted', () => {
 });
 
 describe('a diagram stays', () => {
-  it('when the app saved a version later, with a date of its own', async () => {
+  it('when an older release saved a version later, with a date of its own and no site', async () => {
     await save(1, MADE);
-    await save(2, LATER);
+    await addVersion(2, LATER);
     await expectKept('version-date-differs');
+  });
+
+  it('when its cloudId was filled in later: only a save writes savedCloudId', async () => {
+    await addDiagram(MADE, APP, null);
+    await expectKept('cloudid-not-saved');
+  });
+
+  it('when a save of another site wrote the row last', async () => {
+    await addDiagram(MADE, APP, NEIGHBOUR);
+    await expectKept('cloudid-not-saved');
+  });
+
+  it('when a save of another site wrote a version, also with the same date', async () => {
+    await save(1, MADE);
+    await addVersion(2, MADE, APP, NEIGHBOUR);
+    await expectKept('version-site-differs');
   });
 
   it.each([['also', [TARGET, NEIGHBOUR]], ['only', [NEIGHBOUR]]])('when the view records %s name another cloudId', async (_word, viewers) => {

@@ -798,7 +798,24 @@ The release-notes strip in the shared `confluence:pageBanner` host (`src/compone
 | `feature_area` | `"macro"` |
 | `surface` | `"viewer"` |
 | `macro_type` | Diagram type that failed to render |
-| `failure_reason` | Error message string |
+| `failure_reason` | Error message string. For a failed Mermaid module: a fixed text plus the module file name (see below) |
+| `failure_stage` | `"render_crash"` when the renderer itself threw (`trackViewerRenderCrash`); absent for the store watcher |
+
+**Failed Mermaid modules** (`utils/mermaid/moduleFailure.ts`). `failure_reason` is one of four fixed texts, then `: <file>` or `: unidentified`:
+`Mermaid requested module lacks an export`, `Mermaid dynamically imported module failed to load`, `Mermaid module has no initialize()`, `Mermaid layout module has no render()`. The full URL and the browser's message are not sent. `last-hours-watch/scripts/check.py` groups by these texts.
+
+| Property | Notes |
+|---|---|
+| `mermaid_module_file` | File name of the reported module. The message names it, except for `has no render()` and some Chromium load failures, where it is inferred from the timings. Without timings, a Chromium load failure can name the module that imported the broken one. Absent when `not_identified` |
+| `mermaid_module_timing` | `not_identified`: no module could be named. `no_entry`: no timing entry for it (also possible when the browser's 250-entry buffer is full). `unreadable`: an entry exists, but its size is unsupported or hidden, for example after a redirect. `zero`: the decoded size is really 0. `nonzero`: something arrived |
+| `mermaid_module_entry_count` | Timing entries for that file. The fields below describe the failed download, not the last one |
+| `mermaid_module_latest_timing` | Only when the count is above 1: how the last download ended |
+| `mermaid_module_protocol` | `http/1.0`, `http/1.1`, `h2`, `h3` or `other`; absent when the browser gives none |
+| `mermaid_module_decoded_bytes` | Decoded size. Firefox gives the received bytes when a compressed file is cut off before anything is decompressed, so 1 to 99 also means incomplete |
+| `mermaid_module_transfer_bytes` | Bytes on the network, headers included; 0 for a cached file |
+| `mermaid_module_http_status` | HTTP status; absent when the browser gives none |
+
+These fields show whether the module was empty, not why. A download cut off before its body and a file that is really empty give the same values, on HTTP/1.1 and on HTTP/2. `not_identified` with a layout module can also mean that something emptied the file after the download: the browser then records its full size.
 
 ---
 

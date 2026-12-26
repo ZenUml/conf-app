@@ -3,11 +3,10 @@
 // (see mountFeedback.offerDiagramComments).
 import { followViewerView } from './viewerView';
 import { revealLinkedThread } from './revealLinkedThread';
-import { createApp, reactive } from 'vue';
+import { computed, createApp, reactive } from 'vue';
 import store from '@/model/store2';
 import { linkedThreadNonce } from '@/features/diagramLink/linkReveal';
 import { onPageLocation } from '@/features/diagramLink/locationWatch';
-import { loadedCustomContentVersion } from '@/features/feedback/loadedCustomContentVersion';
 import { toMacroType } from '@/utils/byline/pageDiagrams';
 import type { MacroTypeValue } from '@/utils/analytics/catalog';
 import type { CommentGate } from './commentGate';
@@ -42,7 +41,8 @@ export async function startDiagramComments(forgeContext: Record<string, any>, ga
     localId: forgeContext.localId,
     diagramId: attribution.customContentId,
     diagramTitle: store.state.diagram.title || 'Untitled diagram',
-    diagramVersion: loadedCustomContentVersion(attribution.customContentId),
+    // Follows the viewer: a cached render is replaced once the fetch answers.
+    diagramVersion: computed(() => store.state.diagramAttribution?.version),
     ...(attribution.createdByAccountId ? { creatorAccountId: attribution.createdByAccountId } : {}),
     macroType,
     me: forgeContext.accountId,

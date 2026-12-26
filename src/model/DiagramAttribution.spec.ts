@@ -30,7 +30,7 @@ describe('attributionFromCustomContent', () => {
       id: 'cc-1', authorId: 'sam', createdAt: '2026-12-10T01:08:00Z',
       version: { number: 1, authorId: 'sam', createdAt: '2026-12-10T01:08:01Z' },
     })).toEqual({
-      customContentId: 'cc-1', createdByAccountId: 'sam', lastUpdatedByAccountId: 'sam',
+      customContentId: 'cc-1', version: 1, createdByAccountId: 'sam', lastUpdatedByAccountId: 'sam',
       createdAt: '2026-12-10T01:08:00Z',
     });
   });

@@ -210,7 +210,7 @@ export const A_ReaderWithoutCommentPermission: StoryObj = {
     modalCalls.length = 0
     stub()
     stubResponses.confluence.unshift({ match: '/operations', body: { operations: [{ operation: 'read', targetType: 'page' }, { operation: 'update', targetType: 'page' }] } })
-    appStore.commit('setDiagramAttribution', { customContentId: '9', createdByAccountId: 'robert' })
+    appStore.commit('setDiagramAttribution', { customContentId: '9', version: 4, createdByAccountId: 'robert' })
     const gate = await passCommentGate({ accountId: 'peng', extension: { content: { id: '123', type: 'page' }, location: PAGE_URL } })
     const store = createCommentsStore(baseSetup({ permissions: gate!.permissions }))
     await store.load()

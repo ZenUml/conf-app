@@ -308,15 +308,16 @@ jobs:
         id: pw-cache
         with:
           path: ~/.cache/ms-playwright
-          # Its own key: the other workflows cache Chromium alone.
-          key: ${{ runner.os }}-pw-chromium-webkit-${{ hashFiles('tests/e2e-tests/pnpm-lock.yaml') }}
+          # Its own key: the other workflows cache Chromium alone. The key names the
+          # browsers below, so a changed list does not hit a cache without them.
+          key: ${{ runner.os }}-pw-chromium-webkit-firefox-${{ hashFiles('tests/e2e-tests/pnpm-lock.yaml') }}
       - name: Install Playwright browsers
         if: steps.pw-cache.outputs.cache-hit != 'true'
-        run: cd tests/e2e-tests && pnpm exec playwright install --with-deps chromium webkit
-      # The cache holds the browsers, not the system libraries WebKit needs.
-      - name: Install WebKit system libraries
+        run: cd tests/e2e-tests && pnpm exec playwright install --with-deps chromium webkit firefox
+      # The cache holds the browsers, not the system libraries they need.
+      - name: Install WebKit and Firefox system libraries
         if: steps.pw-cache.outputs.cache-hit == 'true'
-        run: cd tests/e2e-tests && pnpm exec playwright install-deps webkit
+        run: cd tests/e2e-tests && pnpm exec playwright install-deps webkit firefox
       - name: Verify Mixpanel isolation without network egress
         run: cd tests/e2e-tests && pnpm exec playwright test -c playwright.mixpanel-isolation.config.ts
       - name: Verify Clarity recording metadata in isolated Chromium

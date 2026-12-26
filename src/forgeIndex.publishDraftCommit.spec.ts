@@ -1,4 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+// Load React while the timers are real. React's scheduler keeps the setImmediate
+// it sees when first loaded, and vitest caches it for the whole worker
+// (isolate: false): first loaded under the fake timers below, React never
+// renders again in any later spec file of that worker.
+import 'react-dom/client';
 
 // The sequence-family Publish handler must tell the editor that Publish has
 // committed BEFORE it calls view.submit / view.close. Those calls tear the

@@ -1,0 +1,15 @@
+ FAIL  src/utils/analytics/trackAnalyticsEvent.spec.ts > trackAnalyticsEvent > license-notice replay records 5% of browser-site-days > draw 0.05 gives skipped_sampled
+ FAIL  src/utils/analytics/trackAnalyticsEvent.spec.ts > trackAnalyticsEvent > license-notice replay records 5% of browser-site-days > draw 0.99 gives skipped_sampled
+AssertionError: expected [ 'returned' ] to deeply equal [ 'skipped_sampled' ]
+ FAIL  src/utils/analytics/trackAnalyticsEvent.spec.ts > trackAnalyticsEvent > license-notice replay records 5% of browser-site-days > gives later iframes no new chance on a day that lost the draw
+AssertionError: expected "spy" to not be called at all, but actually been called 1 times
+ FAIL  src/utils/analytics/trackAnalyticsEvent.spec.ts > trackAnalyticsEvent > license-notice replay records 5% of browser-site-days > draws again on the next UTC day
+AssertionError: expected [ 'returned', …(2) ] to deeply equal [ 'skipped_sampled', …(2) ]
+ FAIL  src/utils/analytics/trackAnalyticsEvent.spec.ts > trackAnalyticsEvent > license-notice replay records 5% of browser-site-days > draws separately for each site in the same browser
+AssertionError: expected [ 'returned', 'returned', …(1) ] to deeply equal [ 'skipped_sampled', 'returned', …(1) ]
+ FAIL  src/utils/analytics/trackAnalyticsEvent.spec.ts > trackAnalyticsEvent > license-notice replay records 5% of browser-site-days > leaves a recording from another source running under its own label
+AssertionError: expected "spy" to not be called with arguments: [ ObjectContaining{…} ]
+ FAIL  src/utils/analytics/trackAnalyticsEvent.spec.ts > trackAnalyticsEvent > license-notice replay records 5% of browser-site-days > still records feedback in the same iframe after a lost draw
+AssertionError: expected "spy" to not be called at all, but actually been called 1 times
+ Test Files  1 failed (1)
+      Tests  7 failed | 155 passed (162)

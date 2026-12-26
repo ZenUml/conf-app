@@ -92,6 +92,11 @@ describe('a diagram is deleted', () => {
     await expectDeleted();
   });
 
+  it.each([[APP, '2026-12-24T00:00:00.000Z'], [FULL, '2026-12-27T00:00:00.000Z']])('when app %s made it at %s, the first moment that counts for that app', async (appId, createdAt) => {
+    await addDiagram(createdAt, appId);
+    await expectDeleted();
+  });
+
   it('when only the view records of another app differ', async () => {
     await addDiagram();
     await addView(NEIGHBOUR, 'app-other');
@@ -117,8 +122,8 @@ describe('a diagram stays', () => {
     await expectKept('no-version-dates');
   });
 
-  it('when its app does not save version dates yet', async () => {
-    await addDiagram(MADE, FULL);
+  it.each([['Full, whose backend saves version dates later than Lite', FULL, '2026-12-26T23:59:59.999Z'], ['an unknown app', 'app-other', LATER]])('when it was made by %s', async (_name, appId, createdAt) => {
+    await addDiagram(createdAt, appId);
     await expectKept('no-version-dates');
   });
 });

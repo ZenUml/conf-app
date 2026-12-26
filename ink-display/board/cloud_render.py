@@ -22,14 +22,11 @@ one line to .cloud-out/runs.jsonl: section results and external call counts, no 
 from __future__ import annotations
 
 import argparse
-import collections
-import fcntl
 import http.client
 import json
 import os
 import signal
 import subprocess
-import threading
 import time
 import traceback
 from datetime import datetime
@@ -43,12 +40,10 @@ os.umask(0o077)
 from PIL import ImageFont  # noqa: E402
 
 import layout  # noqa: E402
-from sources import atlassian_cloud, aws, diagramly, figmamcp, gcp, mixpanel, mpapi, tokens_cloud, waiting  # noqa: E402
-from store import INTERVALS, Store  # noqa: E402
+from section_runner import CALLS, OUT, count, fetchers, refresh, run_lock, this_minute, write_atomic  # noqa: E402
+from store import INTERVALS  # noqa: E402
 
-BOARD_HOME = Path.home() / ".local/share/remarkable-board"
 FONTS = Path.home() / ".local/share/ink-board-cloud/fonts"
-OUT = atlassian_cloud.OUT
 _cjk: dict = {}
 _inter = layout.font_for
 
@@ -60,18 +55,6 @@ def font_for(value, size: int, bold: bool = False):
             _cjk[size, bold] = ImageFont.truetype(str(path), size)
         return _cjk[size, bold]
     return _inter(value, size, bold)
-
-
-CE_SECONDS = 6 * 3600  # one paid Cost Explorer read (usually 2 requests) per 6 h: at most about 8 requests a day
-
-
-CALLS: collections.Counter = collections.Counter()
-_calls_lock = threading.Lock()
-
-
-def count(label: str) -> None:
-    with _calls_lock:
-        CALLS[label] += 1
 
 
 def count_external_calls() -> None:
@@ -89,169 +72,14 @@ def count_external_calls() -> None:
     http.client.HTTPConnection.request, subprocess.run = request, command
 
 
-def fetch_aws(cost_explorer: bool) -> dict:
-    ledger = OUT / "aws-ce-requests.json"
-    allowed = None
-
-    def runner(*args):
-        nonlocal allowed
-        if args[0] != "ce":
-            return aws.run(*args)
-        if not cost_explorer:
-            raise subprocess.SubprocessError("Cost Explorer not enabled for this run")
-        try:
-            sent = json.loads(ledger.read_text())
-        except (OSError, ValueError):
-            sent = []  # first run
-        if allowed is None:  # decided once per run, so the pages of one read go together
-            allowed = not sent or time.time() - sent[-1] >= CE_SECONDS
-        if not allowed:
-            raise subprocess.SubprocessError("Cost Explorer was asked within the last 6 h")
-        write_atomic(ledger, json.dumps((sent + [time.time()])[-200:]))  # before the call: a failure counts too
-        count("aws cost explorer (billed)")
-        return aws.run(*args)
-
-    aws.COST_SECONDS = CE_SECONDS
-
-    home = OUT / "aws-home"
-    home.mkdir(parents=True, exist_ok=True)
-    try:  # without the hand-written daily costs: stale days would show this month as $0.00
-        billing = json.loads((BOARD_HOME / "aws-billing.json").read_text())
-        billing.pop("costs", None)
-        (home / "aws-billing.json").write_text(json.dumps(billing))
-    except (OSError, ValueError):
-        pass
-    return aws.fetch(runner=runner, home=home)
-
-
-MIXPANEL_ENV = os.environ.get("MIXPANEL_ENV_FILE", str(Path.home() / "team-projects/conf-app/.env.mixpanel"))
-MIXPANEL_STATE = OUT / "mixpanel-state.json"
-MIXPANEL_SECTIONS = ("figmamcp", "diagramly", "mixpanel")
-MIXPANEL_PAUSE = 3600
-
-
-def use_mixpanel_account() -> None:
-    """Give mp_query the service account only while it builds the header, so no child process inherits it."""
-    original = mpapi._auth
-
-    def auth():
-        values = {}
-        if Path(MIXPANEL_ENV).exists():
-            for line in Path(MIXPANEL_ENV).read_text().splitlines():
-                key, _, value = line.strip().removeprefix("export ").partition("=")
-                if key in ("MIXPANEL_SA_USER", "MIXPANEL_SA_SECRET"):
-                    values[key] = value.strip().strip("'\"")
-        before = {key: os.environ.get(key) for key in values}
-        os.environ.update(values)
-        try:
-            return original()
-        finally:
-            for key, value in before.items():
-                os.environ.pop(key) if value is None else os.environ.__setitem__(key, value)
-
-    mpapi._auth = auth
-
-
-def write_atomic(path: Path, data: str | bytes) -> None:
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_bytes(data.encode() if isinstance(data, str) else data)
-    os.replace(tmp, path)
-
-
-def load_mixpanel_state() -> dict:
-    try:
-        state = json.loads(MIXPANEL_STATE.read_text())
-    except (OSError, ValueError):
-        state = {}
-    mpapi._calls[:] = state.get("calls", [])
-    if state.get("names"):
-        mpapi._names_cache["general"] = tuple(state["names"])
-    return state
-
-
-def save_mixpanel_state(blocked_until: float) -> None:
-    write_atomic(MIXPANEL_STATE, json.dumps({"calls": mpapi._calls, "names": mpapi._names_cache.get("general"),
-                                             "blocked_until": blocked_until}))
-
-
-def keep_mixpanel_budget(blocked_until: float) -> None:
-    """Write each call to disk before it leaves, so a killed run still counts it."""
-    spend = mpapi._spend
-
-    def spend_and_save():
-        spend()
-        count("mixpanel (budgeted)")
-        save_mixpanel_state(blocked_until)
-
-    mpapi._spend = spend_and_save
-
-
-FETCH_STATE = OUT / "fetch-state.json"
-BACKOFF_MIN, BACKOFF_MAX = 900, 3600
-
-
-def guarded(name: str, fetch, state: dict, started: float, results: dict):
-    """Record the attempt as failed before it starts; only a return clears it."""
-    def run():
-        failures = state.get(name, {}).get("failures", 0) + 1
-        wait = min(BACKOFF_MAX, max(INTERVALS[name], BACKOFF_MIN) * 2 ** min(failures - 1, 4))
-        state[name] = {"failures": failures, "next": started + wait}
-        write_atomic(FETCH_STATE, json.dumps(state))
-        try:
-            data = fetch()
-        except BaseException as error:
-            results[name] = f"failed:{type(error).__name__}"
-            raise
-        del state[name]
-        write_atomic(FETCH_STATE, json.dumps(state))
-        results[name] = "partial" if isinstance(data, dict) and data.get("partial") else "ok"
-        return data
-    return run
-
-
-def fetchers(cost_explorer: bool) -> dict:
-    return {"tokens": tokens_cloud.fetch, "waiting": waiting.fetch, "revenue": atlassian_cloud.fetch_revenue,
-            "sites": atlassian_cloud.fetch_sites, "aws": lambda: fetch_aws(cost_explorer),
-            "gcp": lambda: gcp.fetch(gcloud=None),  # the billing account may not list servers; none are drawn
-            "figmamcp": figmamcp.fetch, "diagramly": diagramly.fetch,
-            "mixpanel": lambda: mixpanel.fetch(out_path=OUT / "cache/mixpanel-burn.json")}
-
-
 def log_run(record: dict) -> None:
     with (OUT / "runs.jsonl").open("a") as log:
         log.write(json.dumps(record) + "\n")
 
 
 def render(cost_explorer: bool, started: datetime, results: dict) -> None:
-    atlassian_cloud.configure()
-    mpapi.MP_QUERY = str(atlassian_cloud.REPO / ".claude/skills/mixpanel/scripts/mp_query.py")
     layout.font_for = font_for
-    store = Store(OUT / "cache")
-    use_mixpanel_account()
-    state = load_mixpanel_state()
-    blocked_until = state.get("blocked_until", 0)
-    keep_mixpanel_budget(blocked_until)
-    try:
-        backoff = json.loads(FETCH_STATE.read_text())
-    except (OSError, ValueError):
-        backoff = {}
-    wanted = {}
-    for name, fetch in fetchers(cost_explorer).items():
-        results[name] = "cached"  # not due: the guard below overwrites this when the source is read
-        if name in MIXPANEL_SECTIONS and time.time() < blocked_until:
-            results[name] = "paused"
-        elif started.timestamp() < backoff.get(name, {}).get("next", 0):
-            results[name] = "backoff"
-        else:
-            wanted[name] = guarded(name, fetch, backoff, started.timestamp(), results)
-    last_call = max(mpapi._calls, default=0)
-    try:
-        store.refresh_due(wanted, started)
-    finally:
-        failed = any(name in store.errors for name in MIXPANEL_SECTIONS)
-        if failed and max(mpapi._calls, default=0) > last_call:  # a call went out and something failed
-            blocked_until = time.time() + MIXPANEL_PAUSE
-        save_mixpanel_state(blocked_until)
+    store = refresh(fetchers(cost_explorer), OUT, started, results)
     sections = {name: store.load(name) for name in INTERVALS}
     sections = {name: data for name, data in sections.items() if data is not None}
     stale = {name for name in sections if store.stale(name, datetime.now())}
@@ -274,31 +102,27 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cost-explorer", action="store_true", help="allow billed AWS Cost Explorer requests")
     args = parser.parse_args()
-    OUT.mkdir(mode=0o700, exist_ok=True)
     clock = time.time()
-    # Whole minutes: a run 5 minutes after the last one must find a 5-minute section due.
-    started = datetime.now().replace(second=0, microsecond=0)
+    started = this_minute()
     record = {"at": datetime.now().astimezone().isoformat(timespec="seconds")}
-    lock = (OUT / "run.lock").open("w")
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        log_run({**record, "outcome": "skipped: already running"})
-        print("another run holds the lock")
-        return
-    signal.signal(signal.SIGTERM, stop)
-    count_external_calls()
-    results: dict = {}
-    outcome = "ok"
-    try:
-        render(args.cost_explorer, started, results)
-    except BaseException as error:
-        where = traceback.extract_tb(error.__traceback__)[-1]
-        outcome = f"error: {type(error).__name__} at {Path(where.filename).name}:{where.lineno}"
-        raise
-    finally:
-        log_run({**record, "outcome": outcome, "seconds": round(time.time() - clock, 1),
-                 "sections": results, "calls": dict(CALLS)})
+    with run_lock(OUT) as held:
+        if not held:
+            log_run({**record, "outcome": "skipped: already running"})
+            print("another run holds the lock")
+            return
+        signal.signal(signal.SIGTERM, stop)
+        count_external_calls()
+        results: dict = {}
+        outcome = "ok"
+        try:
+            render(args.cost_explorer, started, results)
+        except BaseException as error:
+            where = traceback.extract_tb(error.__traceback__)[-1]
+            outcome = f"error: {type(error).__name__} at {Path(where.filename).name}:{where.lineno}"
+            raise
+        finally:
+            log_run({**record, "outcome": outcome, "seconds": round(time.time() - clock, 1),
+                     "sections": results, "calls": dict(CALLS)})
 
 
 if __name__ == "__main__":

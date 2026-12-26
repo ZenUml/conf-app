@@ -39,7 +39,7 @@ describe('GET /bundle-checkout (handoff page)', () => {
     expect(html).toContain('plus tax where applicable');
     expect(html).toContain('No Confluence admin needed');
     // A plain link, so the page works with scripts blocked.
-    expect(html).toContain(`href="/bundle-checkout/go?ref=${REF}&amp;surface=plan_usage&amp;click=${CLICK}&amp;trigger=button"`);
+    expect(html).toContain(`href="/bundle-checkout/go?ref=${REF}&amp;space=ENG&amp;surface=plan_usage&amp;click=${CLICK}&amp;trigger=button"`);
   });
 
   it('allows only its own inline script, by nonce', async () => {

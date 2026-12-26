@@ -117,6 +117,9 @@ function escapeHtml(value: string): string {
 
 function goHref(p: CheckoutParams): string {
   const q = new URLSearchParams({ ref: p.ref as string });
+  // `ref` holds the key with `~`, `.` and `@` replaced. The session needs the
+  // real key, or the webhook opens the licence for a space that does not exist.
+  if (p.displaySpace) q.set('space', p.displaySpace);
   if (p.surface) q.set('surface', p.surface);
   if (p.click) q.set('click', p.click);
   if (p.wantsOffer) q.set('offer', BLACK_FRIDAY_OFFER);

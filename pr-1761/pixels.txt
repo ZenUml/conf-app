@@ -1,0 +1,17 @@
+after-editor-1440-collapsed.png top 1440 bottom 1440 width 1440
+after-editor-1440-expanded.png top 1440 bottom 1440 width 1440
+after-editor-1728-collapsed.png top 1728 bottom 1728 width 1728
+after-editor-1728-expanded.png top 1728 bottom 1728 width 1728
+after-markdown-1440-collapsed.png top 1440 bottom 1440 width 1440
+after-markdown-1440-expanded.png top 1440 bottom 1440 width 1440
+after-markdown-1728-collapsed.png top 1728 bottom 1728 width 1728
+after-markdown-1728-expanded.png top 1728 bottom 1728 width 1728
+before-local-editor-1440-collapsed.png top 0 bottom 1440 width 1440
+before-local-editor-1440-expanded.png top 1 bottom 1440 width 1440
+before-local-editor-1728-collapsed.png top 0 bottom 1728 width 1728
+before-local-editor-1728-expanded.png top 1 bottom 1728 width 1728
+before-local-markdown-1440-collapsed.png top 0 bottom 1440 width 1440
+before-local-markdown-1440-expanded.png top 1 bottom 1440 width 1440
+before-local-markdown-1728-collapsed.png top 0 bottom 1728 width 1728
+before-local-markdown-1728-expanded.png top 1 bottom 1728 width 1728
+16 screenshots checked

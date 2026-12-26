@@ -7,6 +7,9 @@
     :size-to-content="autoResize"
   >
     <div ref="zenuml" class="resize-target"></div>
+    <!-- Prototype: step-by-step playback, Fullscreen viewer only. It teleports
+         its controls to <body> and only sets data attributes on core's DOM. -->
+    <SequencePlayback v-if="showPlayback" :get-root="playbackRoot" :code="code" />
   </DiagramTransformViewport>
 </template>
 
@@ -19,6 +22,7 @@ import { DiagramType } from "@/model/Diagram/Diagram";
 import { trackEvent } from "@/utils/window";
 import globals from "@/model/globals";
 import DiagramTransformViewport from "./Viewer/DiagramTransformViewport.vue";
+import SequencePlayback from "./SequencePlayback.vue";
 import { trackRenderTime } from "@/utils/analytics/trackRenderTime";
 import { viewContentState } from "@/utils/analytics/contentState";
 import { trackViewerRenderCrash } from "@/utils/analytics/trackViewerRenderCrash";
@@ -40,7 +44,7 @@ const getThemeStorageKey = (id) => {
 };
 export default {
   name: "Sequence",
-  components: { DiagramTransformViewport },
+  components: { DiagramTransformViewport, SequencePlayback },
   props: {
     // True on the page viewer, where the box has to take the scaled diagram's
     // height because the Forge macro iframe is sized by its content. False in
@@ -59,9 +63,20 @@ export default {
     readOnly: {
       type: Boolean,
       default: false
+    },
+    // Prototype switch for step-by-step playback. null = on in the Fullscreen
+    // viewer only; true/false forces it (Storybook, tests).
+    playback: {
+      type: Boolean,
+      default: null
     }
   },
   computed: {
+    showPlayback() {
+      if (this.playback !== null) return this.playback;
+      return this.isDisplayMode && !this.readOnly
+        && window.forgeGlobal?.forgeContext?.extension?.modal?.macroMode === 'fullscreen';
+    },
     code() {
       return (
         this.$store.state.diagram.diagramType === DiagramType.Sequence &&
@@ -126,6 +141,9 @@ export default {
     this._readyObserver?.disconnect();
   },
   methods: {
+    playbackRoot() {
+      return this.$refs.zenuml?.querySelector('.sequence-diagram') ?? null;
+    },
     async render() {
       if (!zenuml) {
         console.warn("ZenUML instance not initialized yet");

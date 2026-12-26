@@ -5,7 +5,6 @@ import { join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import type { Page } from '@playwright/test';
 import { expect, test } from '../fixtures/mixpanel-test.js';
-// @ts-expect-error plain JS build helper
 import { mermaidIntegrity } from '../../../scripts/build/mermaid-integrity.mjs';
 
 // Firefox accepts a compressed HTTP/1.1 response that was cut off before its

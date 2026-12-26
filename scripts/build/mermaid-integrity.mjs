@@ -16,8 +16,12 @@ function runtimeFiles(source) {
  * Firefox accepts a compressed HTTP/1.1 response that was cut off before its
  * first content byte as a complete, empty module. It keeps that module for the
  * life of the iframe, so loadMermaid's retry gets the same empty module back.
- * With a hash, the browser rejects the incomplete file, does not keep it, and
- * the retry downloads it again.
+ * With a hash, the browser rejects the incomplete file. What the retry then does
+ * depends on the Firefox version (measured 2026-12-27):
+ * - 161 and 162 download the file again, and the diagram draws.
+ * - 148 remembers the failed load and does not download again. Mermaid keeps
+ *   failing in that iframe, the same result as without the hash.
+ * Versions between were not measured.
  *
  * This is one way to get an empty module, not the confirmed cause in production.
  * If the browser took the empty response for a complete file (a real 200 with no

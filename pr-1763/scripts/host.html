@@ -1,0 +1,14 @@
+<!doctype html><meta charset=utf-8><body><script>
+// 相当于 Confluence 页面：里面放多个宏 iframe
+const q = JSON.parse(new URLSearchParams(location.search).get('q')); const visit = new URLSearchParams(location.search).get('v');
+const mix = ['flow','elk','seq','cls','state','er','gantt','mind']; const got = {}, want = new Set(); let done = false, seq = 0;
+const add = (types) => { const id = `${q.round}-${visit}-${seq++}`; const f = document.createElement('iframe'); f.width = 480; f.height = 300; f.dataset.id = id;
+  const ex = (q.stop ? `&stop=${Math.round(Math.random() * q.stop)}` : '') + (q.nav ? `&nav=${Math.round(Math.random() * q.nav)}` : '');
+  f.src = `/b/${q.hash}/index.html?id=${id}&types=${types}&cond=${q.cond}${ex}`; want.add(id); document.body.append(f); return f; };
+const check = () => { if (!done && [...want].every((i) => got[i])) { done = true; parent.postMessage({ host: 1, visit, frames: Object.values(got).filter((g) => want.has(g.id)) }, '*'); } };
+addEventListener('message', (e) => { if (e.data?.id) { got[e.data.id] = e.data; check(); } });
+const n = q.frames || 1; const fs = [];
+for (let i = 0; i < n; i++) fs.push(add(q.types === 'mix' ? mix[i % mix.length] : q.types || 'flow'));
+if (q.remove) fs.slice(0, n >> 1).forEach((f, i) => setTimeout(() => { want.delete(f.dataset.id); f.remove(); add(mix[i % mix.length]); check(); }, Math.random() * q.remove));
+if (q.reload) fs.slice(0, n >> 1).forEach((f) => setTimeout(() => f.contentWindow?.postMessage('reload', '*'), Math.random() * q.reload));
+</script>

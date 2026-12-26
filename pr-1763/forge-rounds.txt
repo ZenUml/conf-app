@@ -1,0 +1,16 @@
+firefox after {"inline":3,"ms":37559,"full":true,"fms":7578}
+firefox base {"inline":3,"ms":41298,"full":true,"fms":8257}
+firefox after {"inline":3,"ms":61623,"full":true,"fms":11933}
+firefox base {"inline":3,"ms":47468,"full":true,"fms":10667}
+firefox after {"inline":3,"ms":31777,"full":true,"fms":11883}
+firefox base {"inline":3,"ms":32537,"full":true,"fms":11917}
+webkit after {"inline":3,"ms":24448,"full":true,"fms":10642}
+webkit base {"inline":3,"ms":43395,"full":true,"fms":7077}
+webkit after {"inline":3,"ms":21849,"full":true,"fms":5752}
+webkit base {"inline":3,"ms":20788,"full":true,"fms":5810}
+webkit after {"inline":3,"ms":22325,"full":true,"fms":5783}
+webkit base {"inline":3,"ms":24221,"full":true,"fms":6677}
+chromium after {"inline":3,"ms":20014,"full":true,"fms":5157}
+chromium base {"inline":3,"ms":17554,"full":true,"fms":4835}
+chromium after {"inline":3,"ms":24984,"full":true,"fms":12124}
+chromium base {"inline":3,"ms":42528,"full":true,"fms":4554}

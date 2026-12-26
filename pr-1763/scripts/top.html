@@ -1,0 +1,19 @@
+<!doctype html><meta charset=utf-8><title>running</title><body><script>
+(async () => {
+  for (;;) {
+    const q = await fetch('/next', { cache: 'no-store' }).then((r) => r.json()); if (!q) break;
+    const t = performance.now(); const h = document.createElement('iframe'); h.width = 1000; h.height = 700; document.body.append(h);
+    let visit = 0; const go = () => { visit++; h.src = `/host?v=${visit}&q=${encodeURIComponent(JSON.stringify(q))}`; };
+    const r = await new Promise((ok) => {
+      const lim = setTimeout(() => ok({ hostTimeout: true, frames: [] }), 60000);
+      const on = (e) => { if (e.data?.host && +e.data.visit === visit && (!q.leave || visit === 2)) { clearTimeout(lim); removeEventListener('message', on); ok(e.data); } };
+      addEventListener('message', on); go();
+      if (q.leave) setTimeout(() => { h.src = 'about:blank'; setTimeout(go, 30); }, Math.random() * q.leave);
+    });
+    await fetch('/result', { method: 'POST', body: JSON.stringify({ q, ua: navigator.userAgent, ms: Math.round(performance.now() - t), ...r }) });
+    if (q.dwell) await new Promise((ok) => setTimeout(ok, q.dwell)); // 停留，让 Firefox 有时间写字节码缓存
+    h.remove();
+  }
+  document.title = 'done';
+})();
+</script>

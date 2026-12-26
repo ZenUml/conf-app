@@ -21,15 +21,21 @@ export const UNPROVEN = {
   'version-date-differs': 'a version does not have the creation date of the diagram',
 };
 /**
- * Until #1724 each version got the creation date of its diagram. The backend of these apps (Lite, Diagramly, AsyncAPI)
- * has the change since 2026-12-23 19:02 UTC. Full has another backend, without the change on 2026-12-27: when it is
- * released, add its app and move the date to that release. Migration 0023 filled in cloudIds long before this date.
+ * Until #1724 each version got the creation date of its diagram. The backend that Lite, Diagramly and AsyncAPI share has
+ * the change since 2026-12-23 19:02 UTC, the Full backend since 2026-12-26 21:03 UTC. By app: the first whole UTC day with
+ * it. Migration 0023 filled in cloudIds long before.
  */
-const VERSION_DATES = "c.appId IN ('8ad26115-211f-4216-971b-0540f606303d', '01ede8b1-4e88-451a-b9ef-89eeef93afaf', '49017727-af19-4ab6-8d5a-7d28108936b6') AND unixepoch(c.createdAt) >= unixepoch('2026-12-24')";
+const VERSION_DATES = {
+  '8ad26115-211f-4216-971b-0540f606303d': '2026-12-24',
+  '01ede8b1-4e88-451a-b9ef-89eeef93afaf': '2026-12-24',
+  '49017727-af19-4ab6-8d5a-7d28108936b6': '2026-12-24',
+  [FULL_APP_ID]: '2026-12-27',
+};
+const VERSION_DATES_SINCE = `CASE c.appId ${Object.entries(VERSION_DATES).map(([appId, since]) => `WHEN '${appId}' THEN unixepoch('${since}')`).join(' ')} END`;
 /** The code for a CustomContent row `c`, or NULL when the ownership of the row and all its versions is proven. */
 const REASON = `CASE
   WHEN EXISTS (SELECT 1 FROM DiagramAudience a WHERE a.customContentId = c.contentId AND a.forgeAppId = c.appId AND a.cloudId <> c.cloudId) THEN 'audience-differs'
-  WHEN (${VERSION_DATES}) IS NOT TRUE THEN 'no-version-dates'
+  WHEN (unixepoch(c.createdAt) >= ${VERSION_DATES_SINCE}) IS NOT TRUE THEN 'no-version-dates'
   WHEN EXISTS (SELECT 1 FROM CustomContentVersion v WHERE v.contentId = c.contentId AND v.appId = c.appId AND v.createdAt <> c.createdAt) THEN 'version-date-differs'
 END`;
 const proven = (columns) => `(SELECT ${columns} FROM CustomContent c WHERE c.cloudId = ?1 AND ${REASON} IS NULL)`;

@@ -59,7 +59,7 @@ Each execution adds lines to `~/.local/share/zenuml/site-deletions.jsonl`: time,
 
 The tool deletes a diagram, with all its versions, only when its ownership is proven. All of this must be true:
 
-- The row has the cloudId, and the diagram was made on or after 2026-12-24 in Lite, Diagramly or AsyncAPI. Before [#1724](https://github.com/ZenUml/conf-app/pull/1724) each version got the creation date of its diagram, so on older diagrams equal dates prove nothing. The backend of these three apps has that change since 2026-12-23 19:02 UTC. **All Full diagrams stay**: the Full backend does not have it yet. After its release, add Full in `targets.mjs`.
+- The row has the cloudId, and the diagram was made on or after 2026-12-24 in Lite, Diagramly or AsyncAPI, or on or after 2026-12-27 in Full. Before [#1724](https://github.com/ZenUml/conf-app/pull/1724) each version got the creation date of its diagram, so on older diagrams equal dates prove nothing. The backend that the first three apps share has that change since 2026-12-23 19:02 UTC, the Full backend since 2026-12-26 21:03 UTC; the first whole UTC day after that counts. Diagrams of any other app stay.
 - Each version has the same `createdAt` as the row. A later version has its own save date, so an edited diagram is not proven.
 - The view records of the diagram (`DiagramAudience`) name no other cloudId.
 
@@ -97,7 +97,7 @@ Handle it by hand from that output. After a deletion, the records that link the 
 | 16,311 from the Connect era (`appId` is a number) | Often. `AppInstance` gives the domain of each `appId`; 430 of its 487 domains match exactly one cloudId in `AtlassianInstance` |
 | 44,150 from Forge | Sometimes. `DiagramAudience` has the cloudId of diagrams that someone viewed: 129 of 1,000 sampled Lite rows and 112 of 1,000 Full rows match exactly one. The others have only content, page and space IDs, which do not name a site |
 
-A later change can fill in `cloudId` from both sources. The tool excludes such a row when the diagram was made before 2026-12-24, but **not** when it was made later: a filled-in cloudId then looks like one from a save. So that change must record which cloudIds it filled in, and this tool must exclude those rows, before it writes any. A diagram gets its cloudId when it is saved again.
+A later change can fill in `cloudId` from both sources. The tool excludes such a row when the diagram was made before the date of its app above, but **not** when it was made later: a filled-in cloudId then looks like one from a save. So that change must record which cloudIds it filled in, and this tool must exclude those rows, before it writes any. A diagram gets its cloudId when it is saved again.
 
 ### AI repair inputs in Diagramly.ai
 

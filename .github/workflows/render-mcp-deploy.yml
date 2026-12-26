@@ -47,7 +47,7 @@ jobs:
       target: ${{ steps.select.outputs.target }}
       deploy: ${{ steps.select.outputs.deploy }}
     steps:
-      - uses: actions/github-script@v7
+      - uses: actions/github-script@v8
         id: select
         env:
           REQUESTED_TARGET: ${{ inputs.target }}
@@ -88,8 +88,8 @@ jobs:
         with:
           ref: ${{ needs.select.outputs.sha }}
           persist-credentials: false
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: '24'
           cache: pnpm
@@ -150,13 +150,13 @@ jobs:
         env:
           RELEASE_HOLD: ${{ vars.RELEASE_HOLD }}
         run: node scripts/ci/release-hold.mjs check render --from-env
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: '24'
           cache: pnpm
       - run: pnpm install --frozen-lockfile --ignore-scripts
-      - uses: actions/download-artifact@v6
+      - uses: actions/download-artifact@v7
         with:
           name: ${{ needs.check.outputs.assets-artifact }}
           path: workers/render-mcp/dist/assets

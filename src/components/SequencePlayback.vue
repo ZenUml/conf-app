@@ -158,7 +158,7 @@ defineExpose({ start, stop, next, prev, go, active, current, stepCount });
  * Step states on the diagram itself (zenuml core DOM, so not scoped).
  * Motion follows the owner's reference (openclaudeui.com motion tokens):
  * ease-out cubic-bezier(.165,.84,.44,1), ease-snap cubic-bezier(.32,.72,0,1),
- * ease-overshoot cubic-bezier(.34,1.3,.64,1); durations 200ms / 300ms.
+ * durations 200ms / 300ms. No overshoot or bounce (owner's choice, and DESIGN.md).
  * Pure CSS, no animation library; reduced motion jumps straight to the end state.
  */
 .zenuml {
@@ -166,7 +166,6 @@ defineExpose({ start, stop, next, prev, go, active, current, stepCount });
   --pb-dur-sheet: 300ms;
   --pb-ease-out: cubic-bezier(.165, .84, .44, 1);
   --pb-ease-snap: cubic-bezier(.32, .72, 0, 1);
-  --pb-ease-overshoot: cubic-bezier(.34, 1.3, .64, 1);
 }
 .zenuml .message[data-playback],
 .zenuml .occurrence[data-playback],
@@ -185,12 +184,12 @@ defineExpose({ start, stop, next, prev, go, active, current, stepCount });
 .zenuml .interaction.right-to-left > .message[data-playback="current"] {
   animation-name: pb-draw-rtl;
 }
-/* Its label pops in with a small overshoot (the reference's "pill elastic pop"). */
+/* Its label highlight fades in, with no scale and no bounce. */
 .zenuml .message[data-playback="current"] .name {
   background: rgba(37, 99, 235, 0.14);
   border-radius: 4px;
   box-shadow: 0 0 0 2px #2563EB;
-  animation: pb-pop var(--pb-dur-sheet) var(--pb-ease-overshoot) both;
+  animation: pb-mark var(--pb-dur-sheet) var(--pb-ease-out) both;
 }
 /* The callee's activation bar grows down from the arrow. */
 .zenuml .occurrence[data-playback="current"] {
@@ -205,9 +204,9 @@ defineExpose({ start, stop, next, prev, go, active, current, stepCount });
   from { clip-path: inset(-8px -8px -8px 100%); opacity: 0.4; }
   to { clip-path: inset(-8px -8px -8px -64px); opacity: 1; }
 }
-@keyframes pb-pop {
-  from { transform: scale(0.9); }
-  to { transform: scale(1); }
+@keyframes pb-mark {
+  from { background-color: rgba(37, 99, 235, 0); box-shadow: 0 0 0 2px rgba(37, 99, 235, 0); }
+  to { background-color: rgba(37, 99, 235, 0.14); box-shadow: 0 0 0 2px #2563EB; }
 }
 @keyframes pb-grow {
   from { transform: scaleY(0); }
@@ -226,7 +225,6 @@ defineExpose({ start, stop, next, prev, go, active, current, stepCount });
 .seq-playback {
   --pb-ease-out: cubic-bezier(.165, .84, .44, 1);
   --pb-ease-snap: cubic-bezier(.32, .72, 0, 1);
-  --pb-ease-overshoot: cubic-bezier(.34, 1.3, .64, 1);
   position: fixed;
   left: 50%;
   bottom: 24px;
@@ -258,7 +256,7 @@ defineExpose({ start, stop, next, prev, go, active, current, stepCount });
 .seq-playback-start:hover { background: #1D4ED8; }
 .seq-playback-bar {
   padding: 4px;
-  animation: seq-bar-in 200ms var(--pb-ease-overshoot) both;
+  animation: seq-bar-in 200ms var(--pb-ease-out) both;
 }
 @keyframes seq-bar-in {
   from { opacity: 0; transform: translateY(8px) scale(0.96); }

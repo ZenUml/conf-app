@@ -134,7 +134,7 @@ on:
     # Atlassian username/password and the TOTP seed leaked into every E2E log
     # when passed via `with:`. Declaring them under `secrets:` means GitHub
     # registers the values for masking and renders them as `***`. Callers pass
-    # them through a job-level `secrets:` block (sourced from repo vars.*),
+    # them through a job-level `secrets:` block (password and otp from repo secrets.*),
     # never `with:`.
     secrets:
       username:

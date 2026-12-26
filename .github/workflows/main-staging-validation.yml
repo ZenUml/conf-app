@@ -103,8 +103,8 @@ jobs:
       artifact-name: auth-state-pre-lite-stg
     secrets:
       username: ${{ vars.ZENUML_STAGE_USERNAME }}
-      password: ${{ vars.ZENUML_STAGE_PASSWORD }}
-      otp: ${{ vars.ATLASSIAN_OTP }}
+      password: ${{ secrets.ZENUML_STAGE_PASSWORD }}
+      otp: ${{ secrets.ATLASSIAN_OTP }}
       artifact-key: ${{ secrets.E2E_ARTIFACT_KEY }}
 
   e2e-auth-full:
@@ -117,8 +117,8 @@ jobs:
       artifact-name: auth-state-pre-full-stg
     secrets:
       username: ${{ vars.ZENUML_STAGE_USERNAME }}
-      password: ${{ vars.ZENUML_STAGE_PASSWORD }}
-      otp: ${{ vars.ATLASSIAN_OTP }}
+      password: ${{ secrets.ZENUML_STAGE_PASSWORD }}
+      otp: ${{ secrets.ATLASSIAN_OTP }}
       artifact-key: ${{ secrets.E2E_ARTIFACT_KEY }}
 
   e2e-auth-diagramly:
@@ -131,8 +131,8 @@ jobs:
       artifact-name: auth-state-pre-diagramly-stg
     secrets:
       username: ${{ vars.ZENUML_STAGE_USERNAME }}
-      password: ${{ vars.ZENUML_STAGE_PASSWORD }}
-      otp: ${{ vars.ATLASSIAN_OTP }}
+      password: ${{ secrets.ZENUML_STAGE_PASSWORD }}
+      otp: ${{ secrets.ATLASSIAN_OTP }}
       artifact-key: ${{ secrets.E2E_ARTIFACT_KEY }}
 
   e2e-auth-asyncapi:
@@ -145,8 +145,8 @@ jobs:
       artifact-name: auth-state-pre-asyncapi-stg
     secrets:
       username: ${{ vars.ZENUML_STAGE_USERNAME }}
-      password: ${{ vars.ZENUML_STAGE_PASSWORD }}
-      otp: ${{ vars.ATLASSIAN_OTP }}
+      password: ${{ secrets.ZENUML_STAGE_PASSWORD }}
+      otp: ${{ secrets.ATLASSIAN_OTP }}
       artifact-key: ${{ secrets.E2E_ARTIFACT_KEY }}
 
   # All staging projects share the same D1 binding. Apply migrations once,
@@ -199,6 +199,8 @@ jobs:
       source-sha: ${{ inputs.source-sha }}
       grep: ${{ needs.parent.outputs.grep }}
     secrets:
+      ZENUML_STAGE_PASSWORD: ${{ secrets.ZENUML_STAGE_PASSWORD }}
+      ATLASSIAN_OTP: ${{ secrets.ATLASSIAN_OTP }}
       E2E_ARTIFACT_KEY: ${{ secrets.E2E_ARTIFACT_KEY }}
 
   staging-full:
@@ -227,6 +229,8 @@ jobs:
       source-sha: ${{ inputs.source-sha }}
       grep: ${{ needs.parent.outputs.grep }}
     secrets:
+      ZENUML_STAGE_PASSWORD: ${{ secrets.ZENUML_STAGE_PASSWORD }}
+      ATLASSIAN_OTP: ${{ secrets.ATLASSIAN_OTP }}
       E2E_ARTIFACT_KEY: ${{ secrets.E2E_ARTIFACT_KEY }}
   # Lite, Diagramly and AsyncAPI use the same backend source at this SHA.
   staging-diagramly:
@@ -269,6 +273,8 @@ jobs:
       source-sha: ${{ inputs.source-sha }}
       grep: ${{ needs.parent.outputs.grep }}
     secrets:
+      ZENUML_STAGE_PASSWORD: ${{ secrets.ZENUML_STAGE_PASSWORD }}
+      ATLASSIAN_OTP: ${{ secrets.ATLASSIAN_OTP }}
       E2E_ARTIFACT_KEY: ${{ secrets.E2E_ARTIFACT_KEY }}
 
   staging-diagramly-e2e:
@@ -283,6 +289,8 @@ jobs:
       source-sha: ${{ inputs.source-sha }}
       grep: ${{ needs.parent.outputs.grep }}
     secrets:
+      ZENUML_STAGE_PASSWORD: ${{ secrets.ZENUML_STAGE_PASSWORD }}
+      ATLASSIAN_OTP: ${{ secrets.ATLASSIAN_OTP }}
       E2E_ARTIFACT_KEY: ${{ secrets.E2E_ARTIFACT_KEY }}
 
   provenance:

@@ -21,8 +21,8 @@ jobs:
     # Creds via `secrets:` (GitHub masks them as ***), not `with:` (echoed in logs).
     secrets:
       username: ${{ vars.ZENUML_PROD_USERNAME }}
-      password: ${{ vars.ZENUML_PROD_PASSWORD }}
-      otp: ${{ vars.ATLASSIAN_OTP }}
+      password: ${{ secrets.ZENUML_PROD_PASSWORD }}
+      otp: ${{ secrets.ATLASSIAN_OTP }}
       artifact-key: ${{ secrets.E2E_ARTIFACT_KEY }}
 
   prod-full:
@@ -45,8 +45,8 @@ jobs:
       timeout-minutes: 12
     secrets:
       username: ${{ vars.ZENUML_PROD_USERNAME }}
-      password: ${{ vars.ZENUML_PROD_PASSWORD }}
-      otp: ${{ vars.ATLASSIAN_OTP }}
+      password: ${{ secrets.ZENUML_PROD_PASSWORD }}
+      otp: ${{ secrets.ATLASSIAN_OTP }}
       artifact-key: ${{ secrets.E2E_ARTIFACT_KEY }}
 
   prod-diagramly:
@@ -61,6 +61,6 @@ jobs:
       timeout-minutes: 12
     secrets:
       username: ${{ vars.ZENUML_PROD_USERNAME }}
-      password: ${{ vars.ZENUML_PROD_PASSWORD }}
-      otp: ${{ vars.ATLASSIAN_OTP }}
+      password: ${{ secrets.ZENUML_PROD_PASSWORD }}
+      otp: ${{ secrets.ATLASSIAN_OTP }}
       artifact-key: ${{ secrets.E2E_ARTIFACT_KEY }}

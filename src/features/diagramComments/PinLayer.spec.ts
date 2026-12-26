@@ -103,6 +103,26 @@ describe('PinLayer: measuring', () => {
     expect(frames).toHaveLength(0)
   })
 
+  it('looks up the element of a resolved thread too, so its card does not call it gone', async () => {
+    const store = createCommentsStore({ ...setup, macroType: 'sequence', diagramVersion: 4 })
+    const pin = { x: 10, y: 20, dv: 3, anchor: { kind: 'zs', key: 'key1', ox: 50, oy: 50 } }
+    store.state.threads = [{ root: { id: '1', pin }, replies: [], resolved: { by: 'me', at: 't' } }] as any
+    const element = document.querySelector('.diagram-viewport')!
+    box.size = { left: 0, top: 0, width: 200, height: 100 }
+    mount(PinLayer, {
+      attachTo: '#zenuml-diagram-comments',
+      props: {
+        store: markRaw(store),
+        anchors: markRaw({ anchorAt: () => null, find: () => ({ element, certain: true }) }),
+        openModal: () => {},
+        openInConfluence: () => {},
+      },
+    })
+    await runFrames(5)
+    expect(store.view.value[0].staleReason).toBeNull()
+    expect(store.state.located['1']).toMatchObject({ certain: true })
+  })
+
   it('keeps watching the macro body after it starts watching the drawing', async () => {
     mountLayer()
     await runFrames(5)

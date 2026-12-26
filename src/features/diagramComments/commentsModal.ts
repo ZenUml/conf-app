@@ -7,13 +7,14 @@
 // Report a bug does: a Forge modal context is no place for a megabyte image.
 import { openModal } from '@/model/globals/forgeGlobal';
 import { captureFeedbackElement } from '@/features/feedback/feedbackCapture';
-import type { CommentsSetup } from './commentsStore';
+import type { CommentsSetup, Located } from './commentsStore';
+import type { PinPosition } from '@/features/diagramLink/linkReveal';
 import { DIAGRAM_COMMENTS_MACRO_MODE } from './constants';
 import { boxOf, drawingBox, type Box, type DiagramSurface } from './pinGeometry';
 
 export type ModalView =
   | { kind: 'thread'; threadId: string }
-  | { kind: 'compose'; pin: { x: number; y: number } | null }
+  | { kind: 'compose'; pin: Pick<PinPosition, 'x' | 'y' | 'anchor'> | null }
   | { kind: 'list' };
 
 /** What the macro hands the modal. */
@@ -21,6 +22,8 @@ export interface CommentsModalContext {
   setup: CommentsSetup;
   view: ModalView;
   token: string;
+  /** Element pins as the macro found them, so the modal draws them where the macro does. */
+  located?: Record<string, Located>;
 }
 
 /** The picture of the diagram window, and where the drawing sits in it (fractions of the picture). */
@@ -98,10 +101,11 @@ export async function openCommentsModal(
   snapshot: (() => Promise<DiagramSnapshot>) | null,
   onClose: () => void,
   open: typeof openModal = openModal,
+  located: Record<string, Located> = {},
 ): Promise<void> {
   const token = crypto.randomUUID();
   const stop = snapshot && typeof BroadcastChannel !== 'undefined' ? serveSnapshot(token, snapshot) : () => {};
-  const context: CommentsModalContext = { setup: JSON.parse(JSON.stringify(setup)), view, token };
+  const context: CommentsModalContext = { setup: JSON.parse(JSON.stringify(setup)), view, token, located: JSON.parse(JSON.stringify(located)) };
   await open({
     resource: 'main',
     size: 'large',

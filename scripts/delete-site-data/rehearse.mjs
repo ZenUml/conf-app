@@ -2,7 +2,7 @@
 import { deepStrictEqual } from 'node:assert/strict';
 import { completedDeletions, runDaily } from './daily.mjs';
 import { deleteSiteData } from './delete.mjs';
-import { currentInstalls, dailyHistory, everything, installHistory, NEIGHBOUR, NOW, openLocal, seed, TARGET } from './fixture.mjs';
+import { currentInstalls, dailyHistory, everything, insert, installHistory, NEIGHBOUR, NOW, openLocal, seed, TARGET } from './fixture.mjs';
 import { report, reportDaily } from './report.mjs';
 
 export async function rehearse() {
@@ -34,6 +34,7 @@ export async function rehearse() {
     console.log(`\n6. Last line of the record\n  ${JSON.stringify(records.at(-1))}`);
 
     await rehearseDaily(env);
+    await rehearseExcluded(env, run);
   } finally {
     await dispose();
   }
@@ -69,4 +70,21 @@ async function rehearseDaily(env) {
   await day('13. Daily run with --execute on the next day', { execute: true });
   deepStrictEqual(await everything(env), others);
   console.log(`\n14. All ${Object.values(others).flat().length} rows and objects of other owners are unchanged`);
+}
+
+async function rehearseExcluded(env, run) {
+  await seed(env);
+  const version = { appId: 'app-lite', contentId: 'example-gone-diagram-0', versionNumber: 3, createdAt: '2026-12-20T00:00:00.000Z', seed: 3 };
+  await insert(env.DB, 'CustomContentVersion', version).run();
+  const contents = async () => {
+    const { CustomContent, CustomContentVersion } = await everything(env);
+    return [CustomContent, CustomContentVersion].map((rows) => rows.filter(({ contentId }) => contentId === version.contentId));
+  };
+  const before = await contents();
+  console.log('\n15. One diagram has a version with a date of its own: count only');
+  report(await run());
+  console.log('\n16. The same with --execute');
+  report(await run({ execute: true }));
+  deepStrictEqual(await contents(), before);
+  console.log('\n17. The excluded diagram and its versions are unchanged');
 }

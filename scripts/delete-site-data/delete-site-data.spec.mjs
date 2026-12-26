@@ -9,7 +9,7 @@ import { liteLicenceInactiveKey } from '../../functions/service/liteLicenceInact
 import { runDaily } from './daily.mjs';
 import { deleteSiteData } from './delete.mjs';
 import { currentInstalls, dailyHistory, everything, installHistory, migratedSchema, NEIGHBOUR, NOW, openLocal, seed, TARGET } from './fixture.mjs';
-import { NOT_DELETED, TARGETS } from './targets.mjs';
+import { EXCLUDED, NOT_DELETED, TARGETS } from './targets.mjs';
 
 let local;
 beforeAll(async () => { local = await openLocal(); }, 60_000);
@@ -62,6 +62,8 @@ describe('what the tool covers', () => {
       const { results } = await local.env.DB.prepare(`EXPLAIN QUERY PLAN SELECT 1 FROM ${name} WHERE ${where}`).bind(...[TARGET, 'example-gone'].slice(0, where.includes('?2') ? 2 : 1)).all();
       expect(results.map(({ detail }) => detail).join('\n'), name).not.toMatch(/\bSCAN\b/);
     }
+    const { results } = await local.env.DB.prepare(`EXPLAIN QUERY PLAN SELECT ${EXCLUDED}`).bind(TARGET).all();
+    expect(results.map(({ detail }) => detail).filter((detail) => /\bSCAN (?!CONSTANT ROW|\()/.test(detail))).toEqual([]);
   });
 });
 

@@ -9,6 +9,11 @@ import { TARGETS } from './targets.mjs';
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
 const MIGRATIONS = join(import.meta.dirname, '../../functions/migrations');
 const DAY = 86_400_000;
+const BACKFILL = '0023_backfill_custom_content_cloud_id.sql';
+/** wrangler keeps this table when it applies migrations. */
+const MIGRATION_LOG = 'CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)';
+/** When migration 0023 ran on the local database. */
+const BACKFILLED_AT = '2026-08-28 12:00:00';
 
 export const NOW = Date.parse('2027-06-01T00:00:00Z');
 export const TARGET = '00000000-0000-4000-8000-00000000000a';
@@ -40,6 +45,7 @@ export async function openLocal() {
   }));
   const { env, dispose } = await getPlatformProxy({ configPath, persist: false });
   await env.DB.batch(migratedSchema().map(({ sql }) => env.DB.prepare(sql)));
+  await env.DB.prepare(MIGRATION_LOG).run();
   return { env, dispose };
 }
 
@@ -50,10 +56,11 @@ export async function openLocal() {
 export function openMemory() {
   const db = new DatabaseSync(':memory:');
   for (const { sql } of migratedSchema()) db.exec(sql);
-  const prepare = (sql, values = []) => ({
-    bind: (...given) => prepare(sql, given),
-    all: async () => ({ results: db.prepare(sql).all(...values) }),
-  });
+  db.exec(MIGRATION_LOG);
+  const prepare = (sql, values = []) => {
+    const all = async () => ({ results: db.prepare(sql).all(...values) });
+    return { bind: (...given) => prepare(sql, given), all, run: all, first: async () => (await all()).results[0] ?? null };
+  };
   const batch = async (statements) => {
     db.exec('BEGIN');
     try {
@@ -97,7 +104,7 @@ const VALUES = {
   title_draft: { status: 'pending' },
 };
 
-function insert(db, table, given) {
+export function insert(db, table, given) {
   const columns = migrated.prepare(`SELECT name, type, "notnull" AS required, dflt_value, pk FROM pragma_table_info('${table}')`).all();
   const row = { ...VALUES[table], ...given };
   const composite = columns.filter(({ pk }) => pk).length > 1;
@@ -116,7 +123,7 @@ function siteRows(env, cloudId, diagrams) {
   const appId = 'app-lite';
   const rows = [];
   const add = (table, given = {}) => rows.push(insert(env.DB, table, { seed: `${site}-1`, ...given }));
-  const createdAt = '2026-01-01T00:00:00.000Z';
+  const createdAt = '2026-10-01T00:00:00.000Z';
   add('AtlassianInstance', { cloudId, clientDomain: `${site}.atlassian.net` });
   add('ForgeInstallation', { installationId: installationOf(cloudId), cloudId, clientDomain: site, appId, createdAt });
   for (let i = 0; i < diagrams; i++) {
@@ -156,6 +163,7 @@ export async function seed(env) {
     await Promise.all((page.keys ?? page.objects).map((item) => env[store].delete(item.name ?? item.key)));
   }
   await env.DB.batch([
+    env.DB.prepare('INSERT INTO d1_migrations (id, name, applied_at) VALUES (1, ?, ?)').bind(BACKFILL, BACKFILLED_AT),
     insert(env.DB, 'ForgeApp', { appId: 'app-lite', seed: 1 }),
     insert(env.DB, 'MacroDashboardFirstIngest', { product: 'lite', seed: 1 }),
     ...siteRows(env, TARGET, 3),

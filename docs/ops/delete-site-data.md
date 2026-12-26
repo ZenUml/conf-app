@@ -21,7 +21,7 @@ It runs on the owner's computer after the daily job that saves the [install list
 |---|---|---|
 | No site is due | Prints how many are waiting and the next date | 0 |
 | A due site was deleted completely | Prints what was deleted, and the data found by domain that was skipped | 0 |
-| A due site was not deleted: count only, refused, failed, or data left | Handled again on the next run | 1 |
+| A due site was not deleted: count only, refused, failed, data left, or diagrams [excluded](#diagrams-it-excludes) | Handled again on the next run | 1 |
 | One of the four lists of today is missing or incomplete | Nothing is counted or deleted; prints the age of the last complete list | 1 |
 | More than 10 sites are due | Nothing is deleted | 1 |
 
@@ -56,11 +56,22 @@ If a run stops, run the same command again. The two tables that identify the sit
 
 Each execution adds lines to `~/.local/share/zenuml/site-deletions.jsonl`: time, SHA-256 of the cloudId, table, row counts, whether data found by domain was skipped, and the final count. The daily run also reads this file to leave out sites that are done. To prove a deletion, hash the cloudId that the customer gives.
 
+## Diagrams it excludes
+
+The tool deletes a diagram, with all its versions, only when its ownership is proven. All of this must be true:
+
+- The row has the cloudId, and the diagram was made more than one day after migration 0023 (`d1_migrations.applied_at`). That migration filled in cloudIds, and nothing marks the rows it filled, so an older row does not show that its cloudId comes from a save.
+- Each version has the same `createdAt` as the row. Versions saved since 2026-12 have their own save date, so a diagram edited since then is not proven.
+- The view records of the diagram (`DiagramAudience`) name no other cloudId.
+
+All other diagrams stay, with all their versions. The count and `--execute` print `EXCLUDED` with the number and the reasons, and the record has the number. The site is then not reported as finished: it stays due, a new run does not help, and it counts toward the limit of 10. **Its data stays longer than the 90 days that the policy promises, until a person decides about it.**
+
 ## What it does not find
 
 | Data | Why |
 |---|---|
 | `CustomContent` rows with an empty `cloudId`, and their versions | No column names the site; see below |
+| Versions whose `CustomContent` row does not have the cloudId | Versions have no cloudId of their own. The run does not count them |
 | `AppInstance` | It is the only link from those rows to a domain |
 | `AnalyticsDailyEventSummary` | Domain only, and no index on it; nothing was added since 2026-05-16. It needs an index on `clientDomain` first |
 | `AnalyticsEventFact` | No index on `cloudId`; rows are deleted after 45 days |
@@ -79,7 +90,7 @@ Each execution adds lines to `~/.local/share/zenuml/site-deletions.jsonl`: time,
 | 16,311 from the Connect era (`appId` is a number) | Often. `AppInstance` gives the domain of each `appId`; 430 of its 487 domains match exactly one cloudId in `AtlassianInstance` |
 | 44,150 from Forge | Sometimes. `DiagramAudience` has the cloudId of diagrams that someone viewed: 129 of 1,000 sampled Lite rows and 112 of 1,000 Full rows match exactly one. The others have only content, page and space IDs, which do not name a site |
 
-A later change can fill in `cloudId` from both sources; this tool then deletes the rows without a change. A diagram gets its cloudId when it is saved again.
+A later change can fill in `cloudId` from both sources. The tool still excludes those rows, until that change also records where the cloudId comes from. A diagram gets its cloudId when it is saved again.
 
 ### AI repair inputs in Diagramly.ai
 

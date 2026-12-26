@@ -16,6 +16,29 @@ const PRODUCTS = ['lite', 'full', 'diagramly', 'asyncapi'];
 const FULL_APP_ID = 'd9e4002b-120b-426b-834b-402a4a5adce7';
 const REQUESTS = 'SELECT id FROM FullscreenRecoveryRequest WHERE cloudId = ?1';
 
+/** Why a diagram stays, by code. Only a diagram whose ownership is proven is deleted; a missing or unclear record is no proof. */
+export const UNPROVEN = {
+  'audience-differs': 'the view records do not confirm the owner',
+  'cloudid-not-from-save': 'the cloudId may come from migration 0023, not from a save',
+  'version-date-differs': 'a version does not have the creation date of the diagram',
+};
+const BACKFILL = "SELECT unixepoch(applied_at, '+1 day') FROM d1_migrations WHERE name = '0023_backfill_custom_content_cloud_id.sql'";
+/** The code for a CustomContent row `c`, or NULL when the ownership of the row and all its versions is proven. */
+const REASON = `CASE
+  WHEN EXISTS (SELECT 1 FROM DiagramAudience a WHERE a.customContentId = c.contentId AND a.forgeAppId = c.appId AND a.cloudId <> c.cloudId) THEN 'audience-differs'
+  WHEN (unixepoch(c.createdAt) > (${BACKFILL})) IS NOT TRUE THEN 'cloudid-not-from-save'
+  WHEN EXISTS (SELECT 1 FROM CustomContentVersion v WHERE v.contentId = c.contentId AND v.appId = c.appId AND v.createdAt <> c.createdAt) THEN 'version-date-differs'
+END`;
+const proven = (columns) => `(SELECT ${columns} FROM CustomContent c WHERE c.cloudId = ?1 AND ${REASON} IS NULL)`;
+
+/** `{ code: { diagrams, versions } }` as JSON: the diagrams of `?1` that stay, and their versions. */
+export const EXCLUDED = `(SELECT json_group_object(reason, json_object('diagrams', diagrams, 'versions', versions)) FROM (
+  SELECT reason, count(*) AS diagrams, sum(versions) AS versions FROM (
+    SELECT ${REASON} AS reason, (SELECT count(*) FROM CustomContentVersion v WHERE v.contentId = c.contentId AND v.appId = c.appId) AS versions
+    FROM CustomContent c WHERE c.cloudId = ?1
+  ) WHERE reason IS NOT NULL GROUP BY reason
+))`;
+
 export const TARGETS = [
   objects('r2', 'EVENT_BUCKET', 'page snapshots', (id) => `page-snapshots/${id}/`),
   ...PRODUCTS.map((product) => objects('r2', 'MACRO_COUNT_SNAPSHOT_BUCKET', `macro counts (${product})`, (id) => `macro-count/v1/${product}/${id}/`)),
@@ -35,8 +58,9 @@ export const TARGETS = [
   byDomain(table('AnalyticsDailyCsat', ON_DOMAIN)),
   byDomain(table('MacroIconRequest', ON_DOMAIN)),
 
-  table('CustomContentVersion', '(contentId, appId) IN (SELECT contentId, appId FROM CustomContent WHERE cloudId = ?1)'),
-  table('CustomContent'),
+  // Each DELETE checks the proof again, so a record that appears after the count still counts.
+  table('CustomContentVersion', `(contentId, appId) IN ${proven('contentId, appId')}`),
+  table('CustomContent', `rowid IN ${proven('rowid')}`),
   table('DiagramAudience', 'cloudId = ?1', 'cloudId, forgeAppId, customContentId, accountId'),
   table('title_draft', 'cloud_id = ?1'),
   table('PreparedDiagram'),

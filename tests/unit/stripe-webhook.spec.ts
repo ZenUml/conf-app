@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { onRequest, parseClientReference } from '../../functions/api/stripe-webhook'
+import { onRequest, parseClientReference, realSpaceKey } from '../../functions/api/stripe-webhook'
 import { licenseKey } from '../../functions/api/space-license'
 import { enterpriseBundleCheckout } from '../../src/utils/paywall/enterpriseBundleCheckout'
 
@@ -153,6 +153,30 @@ describe('onRequest — client_reference_id activation fallback (flow)', () => {
     expect(Object.keys(kv.store)).toContain(licenseKey('cloud-resolved', '~712020abc'))
   })
 
+  it('activates a personal space with "." and "@" in its key from a server-created session', async () => {
+    global.fetch = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ cloudId: 'cloud-resolved' }), { status: 200 })
+    ) as unknown as typeof fetch
+
+    const kv = makeKV()
+    const spaceKey = '~first.last@example.com'
+    const { clientReferenceId } = enterpriseBundleCheckout('example-tenant', spaceKey, { surface: 'plan_usage' })
+    const request = await makeRequest({
+      id: 'cs_test_personal_session',
+      customer_email: 'buyer@example.com',
+      metadata: { clientDomain: 'example-tenant', bundleSpaceKey: spaceKey, source: 'bundle_checkout_session' },
+      client_reference_id: clientReferenceId,
+    })
+
+    const response = await onRequest({
+      request,
+      env: { STRIPE_WEBHOOK_SECRET: SECRET, SPACE_LICENSE_KV: kv as unknown as KVNamespace },
+    } as any)
+
+    expect(response.status).toBe(200)
+    expect(Object.keys(kv.store)).toContain(licenseKey('cloud-resolved', spaceKey))
+  })
+
   it('returns 500 (not 400) when tenant_info resolution fails, so Stripe retries the event', async () => {
     global.fetch = vi.fn().mockResolvedValue(new Response('not found', { status: 404 })) as unknown as typeof fetch
 
@@ -213,5 +237,27 @@ describe('onRequest — client_reference_id activation fallback (flow)', () => {
     const body = await response.json() as Record<string, unknown>
     expect(body.cloudId).toBe('cloud-from-metadata')
     expect(global.fetch).not.toHaveBeenCalled()
+  })
+})
+
+describe('realSpaceKey (server-created Checkout Session)', () => {
+  // The first argument is what parseClientReference returns.
+  const refKey = (spaceKey: string) =>
+    parseClientReference(enterpriseBundleCheckout('example-tenant', spaceKey, { surface: 'plan_usage' }).clientReferenceId)!.spaceKey
+
+  it.each(['~abc123', '~first.last@example.com', 'ENG'])('uses the real key %s when it matches the ref', (key) => {
+    expect(realSpaceKey(refKey(key), key)).toBe(key)
+  })
+
+  it('reads a leading "_" as "~" when the session has only the sanitised key', () => {
+    expect(realSpaceKey(refKey('~abc123'), '_abc123')).toBe('~abc123')
+  })
+
+  it('keeps the ref key when metadata is absent', () => {
+    expect(realSpaceKey('ENG', undefined)).toBe('ENG')
+  })
+
+  it('ignores metadata that does not match the ref', () => {
+    expect(realSpaceKey('ENG', 'OTHER')).toBe('ENG')
   })
 })

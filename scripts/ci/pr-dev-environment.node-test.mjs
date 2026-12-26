@@ -7,8 +7,8 @@ import yaml from 'js-yaml';
 // itself is tested in pr-basic-scope.node-test.mjs.
 const { jobs } = yaml.load(await readFile(new URL('../../.github/workflows/pr-dev-environment.yml', import.meta.url), 'utf8'));
 
-function runs(job, { action = 'synchronize', head = 'o/r', scope = 'success', output = '', cancelled = false }) {
-  const github = { event: { action, pull_request: { head: { repo: { full_name: head } } } }, repository: 'o/r' };
+function runs(job, { action = 'synchronize', head = 'o/r', scope = 'success', output = '', cancelled = false, author = 'person', actor = 'person' }) {
+  const github = { actor, event: { action, pull_request: { user: { login: author }, head: { repo: { full_name: head } } } }, repository: 'o/r' };
   const needs = { scope: { result: scope, outputs: { 'dev-environment': output } } };
   const expression = jobs[job].if.replace(/^\$\{\{|\}\}$/g, '').replace('needs.scope.outputs.dev-environment', "needs.scope.outputs['dev-environment']");
   return Function('github', 'needs', 'cancelled', `return Boolean(${expression})`)(github, needs, () => cancelled);
@@ -30,6 +30,28 @@ test('fork and closed PRs never deploy, and closing always cleans up', () => {
   assert.equal(runs('scope', {}), true);
   assert.equal(jobs.cleanup.needs, undefined, 'cleanup must not depend on the scope');
   assert.equal(runs('cleanup', { action: 'closed' }), true);
+});
+
+// Dependabot runs get no Actions secrets, so every Forge call says `Not logged in`
+// (runs 51255784273, 50907144714, 50813028488).
+const dependabot = 'dependabot[bot]';
+
+test('a Dependabot PR gets no environment, whoever pushed to it', () => {
+  assert.equal(runs('deploy', { output: 'true', author: dependabot, actor: dependabot }), false);
+  assert.equal(runs('deploy', { output: 'true', author: dependabot }), false);
+  assert.equal(runs('scope', { author: dependabot, actor: dependabot }), true, 'scope says why');
+});
+
+test('a Dependabot PR says why it has no environment', () => {
+  const step = jobs.scope.steps.find(step => step.name === 'Explain: no environment for Dependabot PRs');
+  assert.equal(step.if, "github.event.pull_request.user.login == 'dependabot[bot]'");
+  assert.match(step.run, /::notice title=No PR dev environment::/);
+  assert.match(step.run, /GITHUB_STEP_SUMMARY/);
+});
+
+test('cleanup skips only the runs that have no secrets', () => {
+  assert.equal(runs('cleanup', { action: 'closed', author: dependabot, actor: dependabot }), false);
+  assert.equal(runs('cleanup', { action: 'closed', author: dependabot }), true, 'a person closing it has secrets');
 });
 
 test('the scope job reuses the PR checks classifier on the merge commit, without credentials', () => {

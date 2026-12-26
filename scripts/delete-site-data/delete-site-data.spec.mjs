@@ -6,8 +6,9 @@ import { buildPageSnapshotKey } from '../../functions/forge-page-capture';
 import { latestPointerKey, metricsKvKey } from '../../functions/metrics-cache/snapshot/common';
 import { insertHintAutoKey } from '../../functions/service/insertHintAuto';
 import { liteLicenceInactiveKey } from '../../functions/service/liteLicenceInactive';
+import { runDaily } from './daily.mjs';
 import { deleteSiteData } from './delete.mjs';
-import { currentInstalls, everything, installHistory, migratedSchema, NEIGHBOUR, NOW, openLocal, seed, TARGET } from './fixture.mjs';
+import { currentInstalls, dailyHistory, everything, installHistory, migratedSchema, NEIGHBOUR, NOW, openLocal, seed, TARGET } from './fixture.mjs';
 import { NOT_DELETED, TARGETS } from './targets.mjs';
 
 let local;
@@ -85,6 +86,16 @@ describe('deleting one site', () => {
     expect(total(remaining)).toBe(0);
     expect(await everything(local.env)).toEqual(others);
     expect(total((await run({ cloudId: NEIGHBOUR })).counts)).toBeGreaterThan(0);
+  });
+
+  it('does the same from the daily run, which finds the site itself', async () => {
+    const others = await everything(local.env, TARGET);
+    const history = dailyHistory((_product, daysAgo) => daysAgo > 80);
+    const { due, ok } = await runDaily({
+      env: local.env, readInstalls: async () => currentInstalls(), history, now: NOW, completed: new Map(), record: () => {}, execute: true,
+    });
+    expect({ due, ok }).toEqual({ due: [TARGET], ok: true });
+    expect(await everything(local.env)).toEqual(others);
   });
 
   it('completes on a second run after an interruption at any batch', async () => {

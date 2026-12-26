@@ -1,0 +1,13 @@
+2026-12-26T21:46:06.2576071Z Browser cache hit = true
+2026-12-26T21:46:26.6596559Z ##[warning]apt did not finish; retrying without the primary Ubuntu mirror
+2026-12-26T21:46:38.5255312Z Fetched 11.0 MB in 7s (1574 kB/s)
+2026-12-26T21:46:41.0780963Z Need to get 115 MB of archives.
+2026-12-26T21:47:13.3065843Z Fetched 115 MB in 32s (3559 kB/s)
+2026-12-26T21:47:28.4320424Z Installer exit 0 after 82 seconds
+2026-12-26T21:47:40.6907556Z   ✓   1 [webkit] › mermaid-engines/blank-lines.spec.ts:74:11 › viewer build › message: empty line keeps its height (6.6s)
+2026-12-26T21:48:12.9914810Z   ✓  24 [chromium] › mermaid-engines/blank-lines.spec.ts:74:11 › viewer build › message: empty line keeps its height (982ms)
+2026-12-26T21:48:37.2713189Z   ✓  51 [firefox] › mermaid-engines/incomplete-module.spec.ts:62:7 › a cut-off entry is a failed load, not an empty module (1.1s)
+2026-12-26T21:48:37.6649647Z   ✓  52 [firefox] › mermaid-engines/incomplete-module.spec.ts:62:7 › a cut-off shared chunk is a failed load, not an empty module (375ms)
+2026-12-26T21:48:38.1202672Z   ✓  53 [firefox] › mermaid-engines/incomplete-module.spec.ts:62:7 › a cut-off layout chunk is a failed load, not an empty module (432ms)
+2026-12-26T21:48:38.5962794Z   ✓  54 [firefox] › mermaid-engines/incomplete-module.spec.ts:77:5 › a complete download still draws (461ms)
+2026-12-26T21:48:39.3138191Z   54 passed (1.2m)

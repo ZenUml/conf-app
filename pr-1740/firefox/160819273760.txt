@@ -1,0 +1,13 @@
+2026-12-26T21:43:25.3370359Z Cache not found for input keys: proof-52012928063-Linux-pw-chromium-webkit-firefox-fd0e85263443ec2fa1e60c62282198ec5873619442de649a2e1fac9c0f39261d
+2026-12-26T21:43:52.7638808Z Fetched 14.9 MB in 1s (11.4 MB/s)
+2026-12-26T21:43:54.7645179Z Need to get 115 MB of archives.
+2026-12-26T21:43:56.4196788Z Fetched 115 MB in 2s (69.0 MB/s)
+2026-12-26T21:44:16.5866927Z Installer exit 0 after 36 seconds
+2026-12-26T21:44:30.2840028Z   ✓   1 [webkit] › mermaid-engines/blank-lines.spec.ts:74:11 › viewer build › message: empty line keeps its height (8.8s)
+2026-12-26T21:44:56.8015168Z   ✓  24 [chromium] › mermaid-engines/blank-lines.spec.ts:74:11 › viewer build › message: empty line keeps its height (710ms)
+2026-12-26T21:45:15.8876225Z   ✓  51 [firefox] › mermaid-engines/incomplete-module.spec.ts:62:7 › a cut-off entry is a failed load, not an empty module (715ms)
+2026-12-26T21:45:16.2375450Z   ✓  52 [firefox] › mermaid-engines/incomplete-module.spec.ts:62:7 › a cut-off shared chunk is a failed load, not an empty module (335ms)
+2026-12-26T21:45:16.5902656Z   ✓  53 [firefox] › mermaid-engines/incomplete-module.spec.ts:62:7 › a cut-off layout chunk is a failed load, not an empty module (343ms)
+2026-12-26T21:45:16.9305058Z   ✓  54 [firefox] › mermaid-engines/incomplete-module.spec.ts:77:5 › a complete download still draws (331ms)
+2026-12-26T21:45:17.4060357Z   54 passed (59.8s)
+2026-12-26T21:45:25.1176828Z Cache saved with key: proof-52012928063-Linux-pw-chromium-webkit-firefox-fd0e85263443ec2fa1e60c62282198ec5873619442de649a2e1fac9c0f39261d

@@ -1,0 +1,5 @@
+2026-12-26T21:46:05.5730627Z Browser cache hit = true
+2026-12-26T21:46:05.6772288Z 10.255.255.1 azure.archive.ubuntu.com
+2026-12-26T21:46:05.6858314Z 10.255.255.1 archive.ubuntu.com
+2026-12-26T21:46:25.7453141Z ##[warning]apt did not finish; retrying without the primary Ubuntu mirror
+2026-12-26T21:47:55.7774196Z Installer exit 124 after 110 seconds

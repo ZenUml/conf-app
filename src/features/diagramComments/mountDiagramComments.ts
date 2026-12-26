@@ -72,7 +72,7 @@ export async function startDiagramComments(forgeContext: Record<string, any>, ga
     document.body.appendChild(container);
     createApp(PinLayer, {
       store: comments,
-      anchors: elementAnchorsFor(macroType, document.body, () => store.state.diagram.code),
+      anchors: elementAnchorsFor(macroType, document.body, () => store.state.diagram.code ?? ''),
       openModal: openModalView,
       openInConfluence: (id: string | null) => openInConfluence(setup.pageUrl, id),
     }).mount(container);

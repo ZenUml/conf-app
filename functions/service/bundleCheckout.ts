@@ -122,7 +122,10 @@ export function headers(nonce?: string): Record<string, string> {
   const script = nonce ? ` script-src 'nonce-${nonce}';` : '';
   return {
     'content-type': 'text/html; charset=utf-8',
-    'cache-control': 'no-store',
+    // no-transform stops Cloudflare Email Address Obfuscation. It replaces the
+    // support address with "[email protected]", and our CSP blocks the script
+    // that shows the address again (seen on staging, 2026-12-26).
+    'cache-control': 'no-store, no-transform',
     'x-robots-tag': 'noindex',
     'x-content-type-options': 'nosniff',
     'referrer-policy': 'no-referrer',

@@ -49,7 +49,7 @@ describe('GET /bundle-checkout (handoff page)', () => {
     expect(csp).toContain("default-src 'none'");
     expect(csp).toContain("script-src 'nonce-n0nce'");
     expect(await res.text()).toContain('<script nonce="n0nce">');
-    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(res.headers.get('cache-control')).toBe('no-store, no-transform');
     expect(res.headers.get('x-robots-tag')).toBe('noindex');
     expect(res.headers.get('referrer-policy')).toBe('no-referrer');
   });

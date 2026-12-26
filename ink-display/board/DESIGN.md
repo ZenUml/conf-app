@@ -170,6 +170,52 @@ for not observed, or outlined with a dash when unknown.
 
 Real customer names never go in the repo: tests and fixtures use fictional names.
 
+## Missing and outdated data
+
+The side tab `STALE` is seen only by someone reading the board, covers only the age of the last successful
+read, and is not drawn for a section that was never read. `health.py` checks every section on the screen
+from the cache, after each refresh of the server loop (30 s):
+
+| Kind | Meaning |
+|---|---|
+| missing | the section was never read, or a value the board draws is unknown (credit `--`, unknown install counts, empty daily points, unreadable feed) |
+| stale | no successful read for 3× the interval, credit not derived from a current read, AWS cost read over a day old, token sample over 30 minutes old, owner-action feed outdated |
+
+Zero is a value, and `Not seen` after a successful activity read is a result, so neither is a finding.
+Today's cost alone is not checked, because billing often has no rows for it yet.
+
+The server writes `~/.local/share/remarkable-board/health.json` (`checked_at`, `ok`, `findings` with
+`since`), logs `board health ALERT …` once and `board health RECOVERED …` when it clears, and serves the
+file at `GET /r/<token>/health.json`. `python check_health.py` prints the same findings from the cache and
+exits 1 when there is one; it works when the server is stopped.
+
+### Notification
+
+Optional. In `~/.local/share/remarkable-board/config.json` set `health_notify_command` to an argv list, then
+restart the server (the file is read once at start):
+
+```json
+{"health_notify_command": ["/absolute/path/to/your-sender", "--any-option"]}
+```
+
+The command runs without a shell, so `~`, variables and pipes are not expanded, and the launchd `PATH` is short:
+use absolute paths. It receives one `ALERT section.field: kind, detail` line per finding on stdin and must
+exit 0 within 60 s. Its output is discarded. Without the key, nothing is run and no state is kept.
+
+| Rule | Value |
+|---|---|
+| Sent after the finding was observed without a break for | 30 min |
+| Break that starts the 30 min again (Mac asleep, server stopped) | over 10 min |
+| Same section and field sent again, also after it cleared | not within 24 h |
+| Next try after a failed or timed-out run (all findings) | 30 min |
+| `tokens.samples` stale, 22:00 to 09:00 local | not sent; the 30 min start at 09:00 |
+| Recovery | not sent |
+
+State is in `~/.local/share/remarkable-board/health-notify.json` and survives restarts. No new token sample all
+night is normal, so only a gap that is still there after 09:30, or that starts in the day, is sent. A missing
+sample time and every other finding count around the clock. `health.json` and the log are the same day and night.
+The command is not run while the server is stopped or the Mac is asleep.
+
 ## Section data (the contract between sources and layout)
 
 ```jsonc

@@ -29,6 +29,9 @@
 #   - Alongside PR validation, not instead of it: E2E still runs on the shared
 #     `pr` slot (pr-validation.yml). This workflow takes no staging or PR-slot lock.
 #   - Same-repository PRs only: fork PRs get no secrets.
+#   - No runs Dependabot triggers: they get no Actions secrets either. The `scope`
+#     job says so and `deploy` is skipped. No secret is added for Dependabot.
+#     A person's push to a Dependabot PR has secrets and gets an environment.
 #   - Only PRs that can change the app: the app allows 25 Forge environments in
 #     total. The `scope` job (scripts/ci/pr-basic-scope.mjs) skips the deploy when
 #     every changed file is outside what this workflow deploys, e.g. functions/,
@@ -81,6 +84,12 @@ jobs:
           fetch-depth: 2
       - id: scope
         run: node scripts/ci/pr-basic-scope.mjs
+      - name: 'Explain: no environment for Dependabot PRs'
+        if: github.actor == 'dependabot[bot]'
+        run: |
+          reason='Runs that Dependabot triggers get no Forge environment: they have no access to the Forge secrets. Nothing was deployed.'
+          echo "::notice title=No PR dev environment::$reason"
+          printf '## PR dev environment not built\n%s\n' "$reason" >> "$GITHUB_STEP_SUMMARY"
 
   # Not a workflow path filter: that would also stop the close event, and an
   # environment built by an earlier push would stay. A skipped job reports
@@ -92,6 +101,7 @@ jobs:
       !cancelled()
       && github.event.action != 'closed'
       && github.event.pull_request.head.repo.full_name == github.repository
+      && github.actor != 'dependabot[bot]'
       && needs.scope.outputs.dev-environment != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -199,8 +209,10 @@ jobs:
 
   cleanup:
     name: 'Clean up: PR dev environment'
+    # Not for a close by Dependabot itself: no secrets. The sweeper covers it.
     if: >-
       github.event.action == 'closed'
+      && github.actor != 'dependabot[bot]'
       && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 15

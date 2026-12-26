@@ -69,6 +69,8 @@ The backend recognises a development key by this shape, so no registration is ne
 
 **A PR gets no environment when every changed file is outside what this workflow deploys** (`outsideForgeApp` in `scripts/ci/pr-basic-scope.mjs`): `ink-display/`, `docs/`, `.claude/`, `.github/`, `functions/`, `tests/` and `scripts/`, except the few files there that the build or this deploy reads. `functions/` is skipped because the workflow publishes no Cloudflare Pages. The app allows 25 Forge environments in total; on 2026-12-26, 8 of the 16 open PR environments held an app identical to `main`. The `Decide` job reads the file list from the merge commit; a mixed PR, an empty diff or an unreadable list still gets an environment. An environment built by an earlier push stays until the PR closes. To add a path to the list, first build Lite with and without it from the same commit and check that `dist/` is identical. Root and `public/` Markdown is not on the list: `public/*.md` ships in `dist/`.
 
+**Runs that Dependabot triggers get no environment.** They have no access to Actions secrets, so every Forge call fails with `Not logged in`. The `Decide` job says so in a notice and the deploy is skipped. A person's push to a Dependabot PR has the secrets and gets an environment.
+
 **At the limit** the deploy job stays green, adds a `No PR dev environment` warning and a job summary, and deploys nothing (`scripts/ci/pr-dev-env-create.mjs`). Free a slot by closing a finished PR, then re-run the job.
 
 It is Forge-only: the app calls the existing `conf-stg-lite` backend. It runs alongside PR validation and takes no staging or PR-slot lock; E2E still runs on the `pr` slot.

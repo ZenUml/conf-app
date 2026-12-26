@@ -1,4 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+// Load React while the timers are real. React's scheduler keeps the setImmediate
+// it sees when first loaded, and vitest caches it for the whole worker
+// (isolate: false): first loaded under the fake timers below, React never
+// renders again in any later spec file of that worker.
+import 'react-dom/client';
 
 // The sequence-family Publish handler registered by forgeIndex.ts on the
 // EventBus 'save' event. These tests drive that real handler and read the
@@ -126,7 +131,11 @@ const publishEvent = () =>
     | Record<string, unknown>
     | undefined;
 
-describe('forgeIndex Publish handler — per-step publish timing', () => {
+// The first import of forgeIndex in a file loads a module graph of over 200
+// files and takes 4.5-8 s on an idle 4-core machine (later ones 0.2 s), and test
+// order is shuffled, so any case can be the one that pays it. At the 5 s default
+// that case timed out, and its unfinished Publish then failed the next one.
+describe('forgeIndex Publish handler — per-step publish timing', { timeout: 30_000 }, () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     vi.resetModules();

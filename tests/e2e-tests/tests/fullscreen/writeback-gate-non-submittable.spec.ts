@@ -51,6 +51,7 @@ async function insertAndPublishMacroPage(page: Page): Promise<string> {
   await page.waitForTimeout(1500);
   await dismissPaywallGate(page, modalContentFrame(page, 'edit'));
   await dismissStarterGalleryIfPresent(page, modalContentFrame(page, 'edit'));
+  await editorPage.switchToMacroTab('Sequence');
   await fillEditorTitle(page, `Gate170 ${Date.now()}`);
   await clickEditorPublish(page);
   await expectModalClosed(page, 'edit');

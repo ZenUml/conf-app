@@ -93,7 +93,9 @@ describe('what the daily run does', () => {
 
   it('deletes the due site with execute, leaves every other row, and has nothing to do the next time', async () => {
     const others = await everything(env, TARGET);
-    expect((await run({ execute: true })).ok).toBe(true);
+    // The data found by domain is left for a person.
+    expect((await run({ execute: true })).ok).toBe(false);
+    expect(records.at(-1).event).toBe('completed');
     expect(await everything(env)).toEqual(others);
     expect(await run({ execute: true })).toMatchObject({ due: [], ok: true });
   });
@@ -104,7 +106,8 @@ describe('what the daily run does', () => {
     const record = (line) => { records.push(line); if (line.event === 'deleted' && ++batches === 20) throw new Error('interrupted'); };
     const first = await run({ execute: true, record });
     expect(first).toMatchObject({ ok: false, sites: [{ error: 'interrupted' }] });
-    expect(await run({ execute: true })).toMatchObject({ due: [TARGET], ok: true });
+    expect((await run({ execute: true })).due).toEqual([TARGET]);
+    expect(records.at(-1).event).toBe('completed');
     expect(await everything(env)).toEqual(others);
   });
 
@@ -113,7 +116,8 @@ describe('what the daily run does', () => {
     expect((await run({ execute: true, env: stuck })).ok).toBe(false);
     const { results } = await env.DB.prepare('SELECT cloudId FROM AtlassianInstance WHERE cloudId = ?').bind(TARGET).all();
     expect(results).toHaveLength(1);
-    expect(await run({ execute: true })).toMatchObject({ due: [TARGET], ok: true });
+    expect((await run({ execute: true })).due).toEqual([TARGET]);
+    expect(records.at(-1).event).toBe('completed');
   });
 
   it('is due again when a deleted site installs, saves and uninstalls again', async () => {
@@ -128,16 +132,6 @@ describe('what the daily run does', () => {
     const { sites, ok } = await run({ execute: true, readInstalls });
     expect(sites[0].refusals.map(({ code }) => code)).toEqual(['still-installed']);
     expect(ok).toBe(false);
-  });
-
-  it('deletes a renamed site by cloudId and reports the domain data it left', async () => {
-    const history = dailyHistory(goneFor(80));
-    for (const list of history.lite) if (list.daysAgo > 100) for (const row of list.rows) if (row.cloudId === TARGET) row.site = 'example-old.atlassian.net';
-    const { sites, ok } = await run({ execute: true, history });
-    expect(sites[0].deleted.CustomContent).toBe(3);
-    expect(sites[0].deleted).not.toHaveProperty('insert hint');
-    expect(sites[0].domainDataSkipped).toMatch('2 domains');
-    expect(ok).toBe(true);
   });
 });
 

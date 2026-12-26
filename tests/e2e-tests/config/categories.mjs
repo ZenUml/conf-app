@@ -754,7 +754,7 @@ export const CATEGORIES = [
   },
   {
     "id": "sequence-create",
-    "description": "Sequence \u2014 Create flow. Verifies sequence-create:0 \u2014 macro is findable in the element browser; sequence-create:1 \u2014 modal opens at fullscreen viewport (header 70px); sequence-create:2 \u2014 Sequence tab selected by default with sample code; sequence-create:3 \u2014 Mermaid tab switches editor mode; sequence-create:4 \u2014 PlantUML tab switches editor mode; dirty draft persistence after header close and reopen.",
+    "description": "Sequence \u2014 Create flow. Verifies sequence-create:0 \u2014 macro is findable in the element browser; sequence-create:1 \u2014 modal opens at fullscreen viewport (header 70px); sequence-create:2 \u2014 Mermaid tab selected by default with sample code; sequence-create:2b \u2014 remembered Sequence tab is selected with sample code; sequence-create:3 \u2014 Mermaid tab switches editor mode; sequence-create:4 \u2014 PlantUML tab switches editor mode; dirty draft persistence after header close and reopen.",
     "variants": [
       "lite",
       "full",
@@ -767,7 +767,8 @@ export const CATEGORIES = [
       "fullscreen/sequence-create.spec.ts",
       "sequence-create:0 \u2014 macro is findable in the element browser",
       "sequence-create:1 \u2014 modal opens at fullscreen viewport (header 70px)",
-      "sequence-create:2 \u2014 Sequence tab selected by default with sample code",
+      "sequence-create:2 \u2014 Mermaid tab selected by default with sample code",
+      "sequence-create:2b \u2014 remembered Sequence tab is selected with sample code",
       "sequence-create:3 \u2014 Mermaid tab switches editor mode",
       "sequence-create:4 \u2014 PlantUML tab switches editor mode",
       "sequence-create:5 \u2014 Publish stays disabled while the title is empty (AI title unavailable)",

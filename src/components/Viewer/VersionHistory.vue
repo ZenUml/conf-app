@@ -484,7 +484,7 @@ onBeforeUnmount(() => {
 main, aside { display: flex; flex-direction: column; min-width: 0; }
 main { flex: 1; container-type: inline-size; }
 aside { flex: 0 0 min(400px, 40%); border-left: 1px solid var(--border); }
-header { display: flex; align-items: center; gap: 8px; padding: 0 16px 0 24px; flex: 0 0 56px; border-bottom: 1px solid var(--border); color: var(--secondary); }
+header { display: flex; align-items: center; gap: 8px; padding: 0 16px 0 24px; flex: 0 0 56px; border-block: 1px solid var(--border); color: var(--secondary); }
 header > svg, header button svg { height: 18px; width: 18px; }
 header h2 { margin: 0; flex: 1; font: inherit; font-weight: 600; }
 .top { padding: 0 12px; gap: 6px; white-space: nowrap; color: #172b4d; }

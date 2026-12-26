@@ -1307,6 +1307,8 @@
 
 **ZenUML 历史预览（Core 4.15.3）**：预览由 `renderToSvg` 绘制，`ref` 框显示标题（4.13.1 显示源码 `ref("…",A,B)`），空的 `else`／`finally` 不再叠在片段标题上，注释里的列表按行显示，均与页面一致；部分图的预览尺寸会变。[VersionDiagram.zenumlCore.spec.ts](src/components/Viewer/VersionDiagram.zenumlCore.spec.ts#L1) 用真实 Core 固定 `ref` 标题。
 
+**弹窗分隔线**：两个入口的[版本栏](src/components/Viewer/VersionHistory.vue#L487)与 Forge 应用标题之间都有一条贯穿整行的 1px 横线，侧栏收起时仍保持全宽。2026-12-26 在 Lite Storybook（1440×900、1728×1117）和 Lite Forge Tunnel（1536×731）验证了两个入口的侧栏展开和收起状态。Staging 未验证。
+
 **代码证据**：[src/components/Viewer/GenericViewer.vue](src/components/Viewer/GenericViewer.vue)；[src/forgeIndex.ts](src/forgeIndex.ts)；[src/components/Viewer/VersionHistory.vue](src/components/Viewer/VersionHistory.vue)；[src/utils/versionHistory.ts](src/utils/versionHistory.ts)。
 
 ## 跨 Feature 的共同边界

@@ -71,8 +71,7 @@ async function loadDiagram(): Promise<ViewerLoadDiagramResult> {
     console.log('loadDiagram - customContent', loaded.customContent, 'recoveredFromOrphan?', loaded.recoveredFromOrphanId);
     doc = loaded.customContent?.value;
     attribution = attributionFromCustomContent(loaded.customContent);
-    // Which version this reader sees: a diagram comment records it, so a pin
-    // placed before the diagram was edited shows as possibly moved (#1047).
+    // Which version this reader sees, for a feedback report.
     if (loaded.customContent) {
       rememberLoadedCustomContentVersion(customContentId, loaded.customContent.version?.number);
       rememberLoadedCustomContentVersion(loaded.customContent.id, loaded.customContent.version?.number);

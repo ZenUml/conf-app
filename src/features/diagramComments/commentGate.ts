@@ -2,7 +2,7 @@
 // flag and before any other comments code, in this order:
 //
 //   host page id?  no  -> nothing
-//   diagram known (attribution)?  waits; an unsynced macro never asks Confluence
+//   diagram and its version known (attribution)?  waits; an unsynced macro never asks Confluence
 //   GET operations  fails -> one diagram_comment_load_failed (failure_reason "permissions"), read-only
 //   may comment?  no  -> read-only: pins, cards and the list, no way to write
 //
@@ -27,13 +27,14 @@ export interface CommentGate {
 
 const READ_ONLY: CommentPermissions = { comment: false, edit: false };
 
-/** Resolves when the viewer knows which custom content it shows. */
+/** Resolves when the viewer knows which custom content it shows, and which version of it. */
 function whenAttributed(): Promise<DiagramAttribution> {
   return new Promise(resolve => {
     const stop = watch(
       () => store.state.diagramAttribution,
       attribution => {
-        if (!attribution) return;
+        // A cache entry may predate `version`; without it no pin can be judged.
+        if (!attribution?.version) return;
         queueMicrotask(() => stop());
         resolve(attribution);
       },

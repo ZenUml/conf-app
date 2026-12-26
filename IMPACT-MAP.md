@@ -1332,6 +1332,7 @@
 - Resolve：用 Confluence 自己的解决状态。`PUT /wiki/api/v2/footer-comments/{id}` 带 `{resolved}`；读取时看 `resolutionStatus`、`resolutionLastModifierId`、`resolutionLastModifiedAt`。在 Confluence 里解决的线程，查看器重载后钉也消失；在查看器里解决的，Confluence 里同样显示已解决。
 - 移动后的位置：存在页面属性 `zenuml-diagram-comments`（`{threads: {<rootCommentId>: {pin?}}}`），不存解决状态。写入用属性版本号：409 时重读、只合并自己的那一条、重试，最多 5 次；不覆盖整张表；不存在的评论的条目在下一次写入时删掉（写入前重读页面评论，读失败就不删）。
 - 过期：图的版本比 `dv` 新（或精排布局状态不同）时钉变成琥珀色虚线并在卡片里提示；有页面编辑权限的读者可以 Move pin（作者没有编辑权限时也不能）。
+- 图的版本只有一个来源：查看器发布的 attribution（`version`，和正文来自同一次 custom content 响应，随内容缓存一起存）。评论跟随它：缓存首屏换成新内容后，旧钉随之变琥珀色。版本还不知道时（本改动之前写入的缓存条目，等重验证返回）评论不启动，钉不会先画成当前；重验证失败时本次加载没有评论。验证：`forgeIndex.commentPinVersion.spec.ts`（扣住内容请求复现顺序）；真实 Confluence 验证（2026-12-26，whimet6）：30 次热缓存刷新和强制延迟中读到结果的刷新，结束时旧钉仍为绿色的都是 0 次，含 Embed。
 - 小宏：放不下 360 × 240 的卡片时打开 `diagram-comments-modal`；宏小于 480 × 320 时钉缩成 16px 圆点。新评论框打开时立即保留选中的钉位。首次读取评论尚未返回时也可提交，迟到的读取不会覆盖刚发表的线程（`CommentsModal.spec.ts`）。
 - 读取：只用 v2（经 Forge bridge 调 v1 `/wiki/rest/api/content/*` 返回 410，直接 REST 却是 200）。`GET /wiki/api/v2/{pages|blogposts}/{id}/footer-comments?limit=100` 读顶层评论，跟随 `_links.next` 读完全部（超过 100 条也显示所有钉）；回复只为本图的线程读 `GET /wiki/api/v2/footer-comments/{id}/children`（每个线程多一次请求），只读一层：在 Confluence 里对回复的回复留在 Confluence。
 - 提及：新线程默认 @ 图的创建者（可删除）；创建者是 app 账号或就是读者本人时不 @。

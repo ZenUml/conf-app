@@ -30,6 +30,10 @@ enableAutoUnmount(afterEach)
 beforeEach(() => {
   vi.mocked(isAiChatEnabled).mockResolvedValue(true)
   vi.mocked(trackAnalyticsEvent).mockClear()
+  // The store is shared: a test that left a new diagram behind would make the
+  // next mount pick the type. Tests about a new diagram set these themselves.
+  store.state.diagram.isNew = false
+  store.state.diagram.typeRequested = false
 })
 
 describe('Header', () => {
@@ -168,11 +172,77 @@ describe('Header', () => {
       return mount(Header, { global: { plugins: [store] } });
     }
 
-    afterEach(() => localStorage.removeItem('zenuml-preferred-diagram-type'));
+    // Every marker and preference: earlier tests leave starter markers behind,
+    // and a Sequence one decides the type of a new diagram.
+    beforeEach(() => localStorage.clear());
+    afterEach(() => localStorage.clear());
+
+    it('opens in Mermaid when nothing is remembered', () => {
+      mountWith({ id: '', isNew: true, typeRequested: false, diagramType: DiagramType.Sequence });
+      expect(store.state.diagram.diagramType).toBe(DiagramType.Mermaid);
+      // A default is not a choice: it must not become the remembered type.
+      expect(localStorage.getItem('zenuml-preferred-diagram-type')).toBeNull();
+    });
+
+    it.each([DiagramType.Sequence, DiagramType.Mermaid, DiagramType.PlantUml, DiagramType.Markdown])('opens in the remembered %s', (type) => {
+      localStorage.setItem('zenuml-preferred-diagram-type', type);
+      mountWith({ id: '', isNew: true, typeRequested: false, diagramType: DiagramType.Sequence });
+      expect(store.state.diagram.diagramType).toBe(type);
+    });
+
+    it('opens a new diagram in PlantUML after its tab was chosen', async () => {
+      const first = mountWith({ id: '', isNew: true, typeRequested: false, diagramType: DiagramType.Sequence });
+      await first.get('[role="tab"][aria-label="PlantUML"]').trigger('click');
+      first.unmount();
+      mountWith({ id: '', isNew: true, typeRequested: false, diagramType: DiagramType.Sequence });
+      expect(store.state.diagram.diagramType).toBe(DiagramType.PlantUml);
+    });
+
+    it.each(['', 'nonsense', 'SEQUENCE', 'graph', 'OpenAPI', 'unknown', '{"type":'])('opens in Mermaid when the remembered value is %j', (value) => {
+      localStorage.setItem('zenuml-preferred-diagram-type', value);
+      markStarterGalleryAutoOpened('site-1', DiagramType.Sequence);
+      mountWith({ id: '', isNew: true, typeRequested: false, diagramType: DiagramType.Sequence });
+      expect(store.state.diagram.diagramType).toBe(DiagramType.Mermaid);
+    });
+
+    it('keeps Sequence for a user whose only trace is the Sequence starter marker', () => {
+      markStarterGalleryAutoOpened('site-1', DiagramType.Sequence);
+      mountWith({ id: '', isNew: true, typeRequested: false, diagramType: DiagramType.Sequence });
+      expect(store.state.diagram.diagramType).toBe(DiagramType.Sequence);
+    });
+
+    it('opens in Mermaid once the starter window was shown for Mermaid too', () => {
+      // A new user opens in Mermaid by default, then asks for a Sequence diagram
+      // once through the picker: that request must not become the new default.
+      markStarterGalleryAutoOpened('site-1', DiagramType.Mermaid);
+      markStarterGalleryAutoOpened('site-1', DiagramType.Sequence);
+      mountWith({ id: '', isNew: true, typeRequested: false, diagramType: DiagramType.Sequence });
+      expect(store.state.diagram.diagramType).toBe(DiagramType.Mermaid);
+    });
+
+    it('prefers the remembered type over the Sequence starter marker', () => {
+      markStarterGalleryAutoOpened('site-1', DiagramType.Sequence);
+      localStorage.setItem('zenuml-preferred-diagram-type', DiagramType.PlantUml);
+      mountWith({ id: '', isNew: true, typeRequested: false, diagramType: DiagramType.Sequence });
+      expect(store.state.diagram.diagramType).toBe(DiagramType.PlantUml);
+    });
+
+    it.each([DiagramType.Sequence, DiagramType.PlantUml, DiagramType.Markdown])('keeps the saved %s type of an existing diagram', (type) => {
+      localStorage.setItem('zenuml-preferred-diagram-type', DiagramType.Mermaid);
+      mountWith({ id: 'cc-1', isNew: false, typeRequested: false, diagramType: type });
+      expect(store.state.diagram.diagramType).toBe(type);
+    });
+
+    it('keeps the type of a saved diagram whose stored body still says isNew', () => {
+      // The byline activation (ActivationPrepared.ts) and the title draft
+      // (addDraft.ts) store isNew: true in the custom content.
+      mountWith({ id: 'cc-1', isNew: true, typeRequested: false, diagramType: DiagramType.Sequence });
+      expect(store.state.diagram.diagramType).toBe(DiagramType.Sequence);
+    });
 
     it('still applies to a new diagram nobody asked a type for', async () => {
       localStorage.setItem('zenuml-preferred-diagram-type', DiagramType.Mermaid);
-      const w = mountWith({ isNew: true, typeRequested: false, diagramType: DiagramType.Sequence });
+      const w = mountWith({ id: '', isNew: true, typeRequested: false, diagramType: DiagramType.Sequence });
       await w.vm.$nextTick();
 
       expect(store.state.diagram.diagramType).toBe(DiagramType.Mermaid);
@@ -188,7 +258,7 @@ describe('Header', () => {
       // view from 2026-08-31 (v2026.08.302214-lite).
       vi.mocked(isAiChatEnabled).mockReturnValue(new Promise(() => {}));
       localStorage.setItem('zenuml-preferred-diagram-type', DiagramType.Mermaid);
-      mountWith({ isNew: true, typeRequested: false, diagramType: DiagramType.Sequence });
+      mountWith({ id: '', isNew: true, typeRequested: false, diagramType: DiagramType.Sequence });
 
       expect(store.state.diagram.diagramType).toBe(DiagramType.Mermaid);
     });
@@ -202,6 +272,7 @@ describe('Header', () => {
       });
       try {
         const w = mountWith({ id: '', isNew: true, typeRequested: false, diagramType: DiagramType.Sequence, title: 'T' });
+        expect(store.state.diagram.diagramType).toBe(DiagramType.Mermaid);
         await flushPromises();
 
         // The draft-restore handler is registered at the end of mounted().
@@ -234,7 +305,7 @@ describe('Header', () => {
       // Flowchart opened a Sequence editor for anyone whose last diagram was a
       // sequence — which is most people.
       localStorage.setItem('zenuml-preferred-diagram-type', DiagramType.Sequence);
-      const w = mountWith({ isNew: true, typeRequested: true, diagramType: DiagramType.Mermaid });
+      const w = mountWith({ id: '', isNew: true, typeRequested: true, diagramType: DiagramType.Mermaid });
       await w.vm.$nextTick();
 
       expect(store.state.diagram.diagramType).toBe(DiagramType.Mermaid);
@@ -523,7 +594,9 @@ describe('Header — starter-template gallery auto-open (onboarding funnel)', ()
   // macro insert produces.
   it('auto-opens when the new macro still holds the untouched seed example (real forgeIndex.ts shape)', async () => {
     store.state.diagram.isNew = true
+    store.state.diagram.typeRequested = false
     store.state.diagram.code = Example.Sequence
+    store.state.diagram.mermaidCode = Example.Mermaid
     const wrapper = mount(Header, { global: { plugins: [store] } })
     await wrapper.vm.$nextTick()
     await flushPromises()
@@ -531,9 +604,16 @@ describe('Header — starter-template gallery auto-open (onboarding funnel)', ()
 
     expect(wrapper.find('[data-testid="template-gallery"]').exists()).toBe(true)
     expect(trackAnalyticsEvent).toHaveBeenCalledWith('editor_starter_shown', expect.objectContaining({
-      macro_type: DiagramType.Sequence,
+      macro_type: DiagramType.Mermaid,
       trigger: 'auto_first_open',
     }))
+    wrapper.unmount()
+
+    // The window's own marker must not change what the next new diagram opens in.
+    const second = mount(Header, { global: { plugins: [store] } })
+    await flushPromises()
+    expect(store.state.diagram.diagramType).toBe(DiagramType.Mermaid)
+    expect(second.find('[data-testid="template-gallery"]').exists()).toBe(false)
   })
 
   it('does not auto-open when editing an existing macro', async () => {

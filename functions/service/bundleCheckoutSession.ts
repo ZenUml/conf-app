@@ -21,7 +21,7 @@ export interface BundleCheckoutSessionConfig {
   secretKey: string;
   /** The Bundle's recurring yearly price (price_...). */
   priceId: string;
-  /** Where Stripe returns the buyer after payment. */
+  /** Where Stripe returns the buyer after payment. `ref` and `space` are added. */
   successUrl: string;
   fetch?: typeof fetch;
 }
@@ -30,6 +30,17 @@ export interface BundleCheckoutSessionInput {
   clientReferenceId: string;
   clientDomain: string;
   spaceKey: string;
+}
+
+/**
+ * The success URL plus the site and space just bought, so the page after
+ * payment can link back to that space. Joined as text: a URL object would
+ * encode the braces of Stripe's {CHECKOUT_SESSION_ID} and Stripe would then
+ * leave it unreplaced.
+ */
+function successUrlFor(successUrl: string, input: BundleCheckoutSessionInput): string {
+  const bought = new URLSearchParams({ ref: input.clientReferenceId, space: input.spaceKey });
+  return `${successUrl}${successUrl.includes('?') ? '&' : '?'}${bought.toString()}`;
 }
 
 /** Form body for POST /v1/checkout/sessions. Exported for tests. */
@@ -46,7 +57,7 @@ export function checkoutSessionForm(config: BundleCheckoutSessionConfig, input: 
     form.set(`${prefix}[bundleSpaceKey]`, input.spaceKey);
     form.set(`${prefix}[source]`, 'bundle_checkout_session');
   }
-  form.set('success_url', config.successUrl);
+  form.set('success_url', successUrlFor(config.successUrl, input));
   form.set('allow_promotion_codes', 'true');
   form.set('automatic_tax[enabled]', 'true');
   form.set('tax_id_collection[enabled]', 'true');

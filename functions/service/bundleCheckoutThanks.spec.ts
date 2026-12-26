@@ -43,6 +43,41 @@ describe('GET /bundle-checkout/thanks', () => {
     expect(html).not.toContain('CHECKOUT_SESSION_ID');
   });
 
+  const LINE = 'Go back to Confluence and reload the page';
+
+  it.each([
+    ['ENG', 'ENG', 'https://example-tenant.atlassian.net/wiki/spaces/ENG'],
+    ['MY_SPACE', 'MY_SPACE', 'https://example-tenant.atlassian.net/wiki/spaces/MY_SPACE'],
+    ['~712020abc', '_712020abc', 'https://example-tenant.atlassian.net/wiki/spaces/~712020abc'],
+    ['~first.last@example.com', '_first_last_example_com', 'https://example-tenant.atlassian.net/wiki/spaces/~first.last%40example.com'],
+  ])('links the first step back to the space %s', async (space, refKey, href) => {
+    const query = new URLSearchParams({ session_id: SESSION, ref: `example-tenant__${refKey}`, space });
+    const html = await handleBundleCheckoutThanks(thanks(`?${query}`)).text();
+    expect(html).toContain(`<strong><a href="${href}">${LINE}</a></strong>`);
+  });
+
+  it.each([
+    ['no ref or space', {}],
+    ['no space', { ref: 'example-tenant__ENG' }],
+    ['no ref', { space: 'ENG' }],
+    ['another space than the ref', { ref: 'example-tenant__ENG', space: 'OTHER' }],
+    ['a site that is a full address', { ref: 'https://evil.example__ENG', space: 'ENG' }],
+    ['a site with a dot', { ref: 'evil.example__ENG', space: 'ENG' }],
+    ['a site with a slash', { ref: 'evil/x__ENG', space: 'ENG' }],
+    ['a site with an @', { ref: 'a@evil__ENG', space: 'ENG' }],
+    ['a space with a path', { ref: 'example-tenant__a_b', space: 'a/b' }],
+    ['a space that is only dots', { ref: 'example-tenant____', space: '..' }],
+    ['a space with markup', { ref: 'example-tenant__a__img_src_x_', space: 'a"<img src=x>' }],
+  ])('keeps the first step as plain text for %s', async (_name, params) => {
+    const res = handleBundleCheckoutThanks(thanks(`?${new URLSearchParams(params as Record<string, string>)}`));
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html).toContain(`<strong>${LINE}</strong>`);
+    expect(html).not.toContain('https://');
+    expect(html).not.toContain('evil');
+    expect(html).not.toContain('<img');
+  });
+
   it('does not claim a verified payment, because the page checks none', async () => {
     const html = await handleBundleCheckoutThanks(thanks(`?session_id=${SESSION}`)).text();
     expect(html).not.toMatch(/payment (?:was |is )?(?:successful|received|verified|complete)/i);

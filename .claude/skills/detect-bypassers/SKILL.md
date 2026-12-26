@@ -57,13 +57,19 @@ space that emits `zero` reads is the canonical false positive — those reads ar
 ## Escalation for unconfirmed candidates
 
 `macro_viewed` distinct is a lower bound (only counts *viewed* macros). To settle
-an ambiguous space, count its custom content in prod D1 — authoritative-ish
-(D1 is a mirror, so also a lower bound), server-side, un-blockable:
+an ambiguous space, count its custom content in prod D1. This command prints the
+statement for one site; it does not connect to D1. Send it with `wrangler d1 execute
+conf-zenuml-prod --config wrangler-prod.toml --remote --command "<statement>"`:
 
 ```bash
-wrangler d1 execute conf-zenuml-prod --config wrangler-prod.toml --remote \
-  --command "SELECT spaceId, COUNT(*) FROM CustomContent GROUP BY spaceId"
+python3 scripts/site-proof/site_proof.py count-by-space --cloud-id <cloudId> --app-id <appId>
 ```
+
+A space number is unique only inside one site, so never count by `spaceId` alone.
+`diagrams` is proven to be of the site and is a lower bound (D1 is a mirror).
+`withheld` may be of this site or another one: it does not confirm a space, and
+`diagrams` below 100 with `withheld` above 0 means unknown, not "under the limit".
+Rows without a cloudId are in neither number.
 
 Caveat: D1 keys on numeric `spaceId`, Mixpanel on `space_key` — resolve the
 mapping before trusting a match.

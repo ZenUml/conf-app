@@ -22,16 +22,16 @@ For product integration locate current `src/utils/magic/artifact.ts` (validation
 
 Use existing verified D1 and Mixpanel access. Check the selected environment's authoritative configuration; `wrangler-prod.toml` applies to production. For ordinary Mixpanel queries resolve `.claude/skills/mixpanel/scripts/mp_query.py` from the repository root to an absolute path, following local AGENTS.md overrides; keep its API Secret local and never print it. The CLI does not replace Mixpanel management functions. Keep secrets/private payloads out of console output. Access failure is unavailable, not empty activity. Apply project disclosure rules before changing authentication/provider.
 
-Inspect schemas before adapting this known parameter-bound pattern:
+This command prints the selection statement for one site and app; it does not connect to D1. Run it from the repository root and send the statement with your D1 access:
 
-```sql
-SELECT cc.*, v1.createdAt AS v1CreatedAt
-FROM CustomContent cc
-LEFT JOIN CustomContentVersion v1
-  ON v1.contentId=cc.contentId AND v1.appId=cc.appId AND v1.versionNumber=1
-WHERE cc.cloudId=? AND cc.appId=? AND cc.status='current'
-ORDER BY cc.createdAt DESC, cc.contentId DESC;
+```sh
+python3 scripts/site-proof/site_proof.py newest-diagrams --cloud-id <cloudId> --app-id <appId>
 ```
+
+A content ID is unique only inside one site, and `CustomContent.cloudId` of an older row is not proof. The statement returns only rows that are proven to be of the site. `withheld` is on every row: the number of other rows that name the site, by reason (`scripts/site-proof/reasons.json`). Report it with the selection. A result with only `withheld` means that nothing is proven, not that the site has no diagrams. Do not read a withheld row with your own SQL.
+
+- `cloudid-unproven` rows were made before 2026-08-30 or have no valid date. A dated one is older than every returned row, so it cannot be a newer diagram.
+- Any other reason can hide a newer diagram. Treat it as a newer candidate with unresolved evidence.
 
 The verified storage shape parses as `JSON.parse(JSON.parse(body).raw.value)`; extract `mermaidCode` unchanged. Mermaid can use the Lite `zenuml-content-sequence` custom-content key; its name does not establish DSL type. Check metadata/model `diagramType` and the current Mermaid/Pi parser, including supported frontmatter/comments. Page through enough results to establish the newest eligible creation. ID tie-breaking cannot prove which identical-timestamp creation came first.
 
@@ -45,7 +45,7 @@ Save selection, exact source bytes, parsed semantic model, original renders and 
 
 ## Staging
 
-Fresh preflight follows repair: exact D1 source/hash/identity, selected installation evidence, page/macro mapping, existing Refined content and scoped queue. Changed source requires new generation/review. Conflicting evidence stops the write. Existing Refined/queue content is a separate replacement decision, never automatic overwrite.
+Fresh preflight follows repair: exact D1 source/hash/identity (the selection command with `--content-id <id>`; no returned row stops the write), selected installation evidence, page/macro mapping, existing Refined content and scoped queue. Changed source requires new generation/review. Conflicting evidence stops the write. Existing Refined/queue content is a separate replacement decision, never automatic overwrite.
 
 Compare actual deployed validator/sanitizer/binder/runtime files with local preparation code; branch/SHA/build label alone is insufficient. Use verified current exports (`validateMagicArtifact`, `readMermaidFlowchartModel`, `attachPreparedSvgHighlights` in the precedent). Check artifact shape against code; current fields: `sourceHash`, `svg`, `rulesVersion: magic-v1`, `outcome: validated`, `generatedAt`.
 
@@ -71,7 +71,7 @@ Create private `handoff.json`; paths may be relative to it:
 }
 ```
 
-Snapshot is one exact current D1 row with body/status/type/diagramType/version and identity. Review has `status` (`ACCEPTED` or `ACCEPTED_WITH_DISCLOSED_TRADEOFFS`), `sourceHash`, `svgHash`. Compatibility has `sourceHash`, `reviewedSvgHash`, prepared `svgHash`, `displayValidation: PASS`, `highlightBinding: PASS`, `paintGeometryTextAttributesPreserved: true`, produced from actual deployed-code checks. Receipt declarations never replace those checks.
+Snapshot is one exact current D1 row, returned by the selection command, with body/status/type/diagramType/version and identity. Review has `status` (`ACCEPTED` or `ACCEPTED_WITH_DISCLOSED_TRADEOFFS`), `sourceHash`, `svgHash`. Compatibility has `sourceHash`, `reviewedSvgHash`, prepared `svgHash`, `displayValidation: PASS`, `highlightBinding: PASS`, `paintGeometryTextAttributesPreserved: true`, produced from actual deployed-code checks. Receipt declarations never replace those checks.
 
 ```sh
 python3 <skill-dir>/scripts/stage_request.py freeze --handoff <run-dir>/handoff.json --out <run-dir>/frozen-stage-request.json --client-domain example-tenant --product-type lite --environment PRODUCTION

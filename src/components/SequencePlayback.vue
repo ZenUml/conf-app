@@ -191,11 +191,7 @@ defineExpose({ start, stop, next, prev, go, active, current, stepCount });
   box-shadow: 0 0 0 2px #2563EB;
   animation: pb-mark var(--pb-dur-sheet) var(--pb-ease-out) both;
 }
-/* The callee's activation bar grows down from the arrow. */
-.zenuml .occurrence[data-playback="current"] {
-  transform-origin: top center;
-  animation: pb-grow var(--pb-dur-sheet) var(--pb-ease-out) both;
-}
+/* The callee's activation bar appears in place: no entry animation (DESIGN.md). */
 @keyframes pb-draw-ltr {
   from { clip-path: inset(-8px 100% -8px -64px); opacity: 0.4; }
   to { clip-path: inset(-8px -8px -8px -64px); opacity: 1; }
@@ -207,10 +203,6 @@ defineExpose({ start, stop, next, prev, go, active, current, stepCount });
 @keyframes pb-mark {
   from { background-color: rgba(37, 99, 235, 0); box-shadow: 0 0 0 2px rgba(37, 99, 235, 0); }
   to { background-color: rgba(37, 99, 235, 0.14); box-shadow: 0 0 0 2px #2563EB; }
-}
-@keyframes pb-grow {
-  from { transform: scaleY(0); }
-  to { transform: scaleY(1); }
 }
 @media (prefers-reduced-motion: reduce) {
   .zenuml [data-playback],
@@ -256,16 +248,11 @@ defineExpose({ start, stop, next, prev, go, active, current, stepCount });
 .seq-playback-start:hover { background: #1D4ED8; }
 .seq-playback-bar {
   padding: 4px;
-  animation: seq-bar-in 200ms var(--pb-ease-out) both;
-}
-@keyframes seq-bar-in {
-  from { opacity: 0; transform: translateY(8px) scale(0.96); }
-  to { opacity: 1; transform: none; }
+  /* Appears in place: no entry animation (DESIGN.md). */
 }
 .seq-playback-btn:active:not(:disabled),
 .seq-playback-start:active { transform: scale(0.94); transition: transform 120ms var(--pb-ease-snap); }
 @media (prefers-reduced-motion: reduce) {
-  .seq-playback-bar { animation: none; }
   .seq-playback-btn:active:not(:disabled), .seq-playback-start:active { transform: none; }
 }
 .seq-playback-btn {

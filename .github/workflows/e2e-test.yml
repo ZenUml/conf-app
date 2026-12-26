@@ -450,7 +450,7 @@ jobs:
           key: ${{ runner.os }}-pw-${{ hashFiles('tests/e2e-tests/pnpm-lock.yaml') }}
       - name: Install Playwright browsers
         if: inputs.runner == 'ubuntu-24.04' && steps.pw-cache.outputs.cache-hit != 'true'
-        run: cd tests/e2e-tests && pnpm exec playwright install --with-deps chromium
+        run: cd tests/e2e-tests && pnpm exec playwright install chromium
       - name: Download shared auth state
         # From the `auth` job — or from the caller's own e2e-auth.yml run when
         # `auth-artifact` names it: drops auth-state-<domain>.json into

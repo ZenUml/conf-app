@@ -99,7 +99,7 @@ jobs:
           ARGS=()
           if [ "$BACKEND_SHA_ONLY" = true ]; then ARGS+=(--sha-only); fi
           node "$VERIFY_SCRIPT" --sha "$TARGET_SHA" --variant "$VARIANT" --url "$BACKEND" "${ARGS[@]}"
-      - run: cd tests/e2e-tests && pnpm install --ignore-workspace --frozen-lockfile && pnpm exec playwright install --with-deps chromium
+      - run: cd tests/e2e-tests && pnpm install --ignore-workspace --frozen-lockfile && pnpm exec playwright install chromium
       - uses: actions/download-artifact@v7
         with:
           name: auth-regression-${{ inputs.variant }}

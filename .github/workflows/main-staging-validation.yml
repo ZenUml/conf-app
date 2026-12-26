@@ -105,6 +105,7 @@ jobs:
       username: ${{ vars.ZENUML_STAGE_USERNAME }}
       password: ${{ secrets.ZENUML_STAGE_PASSWORD }}
       otp: ${{ secrets.ATLASSIAN_OTP }}
+      artifact-key: ${{ secrets.E2E_ARTIFACT_KEY }}
 
   e2e-auth-full:
     needs: parent
@@ -118,6 +119,7 @@ jobs:
       username: ${{ vars.ZENUML_STAGE_USERNAME }}
       password: ${{ secrets.ZENUML_STAGE_PASSWORD }}
       otp: ${{ secrets.ATLASSIAN_OTP }}
+      artifact-key: ${{ secrets.E2E_ARTIFACT_KEY }}
 
   e2e-auth-diagramly:
     needs: parent
@@ -131,6 +133,7 @@ jobs:
       username: ${{ vars.ZENUML_STAGE_USERNAME }}
       password: ${{ secrets.ZENUML_STAGE_PASSWORD }}
       otp: ${{ secrets.ATLASSIAN_OTP }}
+      artifact-key: ${{ secrets.E2E_ARTIFACT_KEY }}
 
   e2e-auth-asyncapi:
     needs: parent
@@ -144,6 +147,7 @@ jobs:
       username: ${{ vars.ZENUML_STAGE_USERNAME }}
       password: ${{ secrets.ZENUML_STAGE_PASSWORD }}
       otp: ${{ secrets.ATLASSIAN_OTP }}
+      artifact-key: ${{ secrets.E2E_ARTIFACT_KEY }}
 
   # All staging projects share the same D1 binding. Apply migrations once,
   # then each variant publishes its backend and deploys Forge independently.
@@ -197,6 +201,7 @@ jobs:
     secrets:
       ZENUML_STAGE_PASSWORD: ${{ secrets.ZENUML_STAGE_PASSWORD }}
       ATLASSIAN_OTP: ${{ secrets.ATLASSIAN_OTP }}
+      E2E_ARTIFACT_KEY: ${{ secrets.E2E_ARTIFACT_KEY }}
 
   staging-full:
     needs: [parent, migrations]
@@ -226,6 +231,7 @@ jobs:
     secrets:
       ZENUML_STAGE_PASSWORD: ${{ secrets.ZENUML_STAGE_PASSWORD }}
       ATLASSIAN_OTP: ${{ secrets.ATLASSIAN_OTP }}
+      E2E_ARTIFACT_KEY: ${{ secrets.E2E_ARTIFACT_KEY }}
   # Lite, Diagramly and AsyncAPI use the same backend source at this SHA.
   staging-diagramly:
     needs: [parent, migrations]
@@ -269,6 +275,7 @@ jobs:
     secrets:
       ZENUML_STAGE_PASSWORD: ${{ secrets.ZENUML_STAGE_PASSWORD }}
       ATLASSIAN_OTP: ${{ secrets.ATLASSIAN_OTP }}
+      E2E_ARTIFACT_KEY: ${{ secrets.E2E_ARTIFACT_KEY }}
 
   staging-diagramly-e2e:
     if: ${{ !cancelled() && needs.staging-diagramly.result == 'success' && needs.e2e-auth-diagramly.result == 'success' && needs.parent.result == 'success' && needs.parent.outputs.run == 'true' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) }}
@@ -284,6 +291,7 @@ jobs:
     secrets:
       ZENUML_STAGE_PASSWORD: ${{ secrets.ZENUML_STAGE_PASSWORD }}
       ATLASSIAN_OTP: ${{ secrets.ATLASSIAN_OTP }}
+      E2E_ARTIFACT_KEY: ${{ secrets.E2E_ARTIFACT_KEY }}
 
   provenance:
     name: Record variant validation results

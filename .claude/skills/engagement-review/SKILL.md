@@ -24,9 +24,10 @@ This skill holds the method and the judgment rules. Mechanics live in other skil
 
 | Need | Where | If missing |
 |---|---|---|
-| Site segmentation and baseline compare | `site_trend.py` in the global **conf-app** skill (`~/.claude/skills/conf-app/scripts/`) | Not in remote containers. Say so and stop step 1; do not hand-derive segments |
-| JQL, sampling, event names | **mixpanel** skill (`mp_query.py`, `mp_schema.py`, `mp_quota.py`) | — |
-| Create funnel query | `research/2026-11-17-create-funnel-query.js` on private `origin/main` | — |
+| Site segmentation and baseline compare | `site_trend.py` in the global **conf-app** skill (`~/.claude/skills/conf-app/scripts/`), on the Mixpanel Raw Export with a local day cache | Not in remote containers. Say so and stop step 1; do not hand-derive segments |
+| New-author funnel by entry | `author_funnel.py` in the same directory | As above, for step 3 |
+| Spaces under enforcement against the other spaces | `space_saves.py` in the same directory, then `research/2026-11-17-direction-a-scripts/enforced.py` with `research/2026-11-17-direction-a-space-counts.json` (private `origin/main`) | Skip the comparison and say so. The space groups are the saved counts of 2026-11-17; nothing refreshes them |
+| Any other event count | **mixpanel** skill: `mp_query.py count` or `raw`, `mp_schema.py` for names and sampling | JQL answers HTTP 403 since December 2026. The `.js` queries of earlier review pages (`lately.js`, `firstcreate.js`, `adopt.js`, `offer.js`) were not ported: they document the filters, they do not run. Export the events and count locally, or leave the number out and say so |
 | Replays | Mixpanel MCP `Get-User-Replays-Data` | Headless: skip step 4 and say so |
 | Owner's new idea | **search-conversation-history** skill | — |
 | PR E2E scope | **pr-labeling** skill | — |
@@ -36,9 +37,9 @@ Read private files with `git -C private fetch origin main` and `git show origin/
 
 ## Steps
 
-1. **Segment by site.** `site_trend.py --end <Sunday> --exclude <largest site> --out <scratch> --compare <previous baseline>`. Take the largest site's name from the previous baseline, not from memory. Report segment counts against the baseline, fleet authors and viewers without the largest site, and the largest site on its own.
+1. **Segment by site.** `site_trend.py --end <Sunday> --exclude <largest site> --out <scratch> --compare <previous baseline>`. Run it in the background: it exports for several minutes, and an interrupted run continues from its cache. Never run two exports at the same time (429). Take the largest site's name from the previous baseline, not from memory. Weeks marked `*` in the output have viewer counts that are too low (10% user cohort, December 2026); do not compare them or scale them up. Report segment counts against the baseline, fleet authors and viewers without the largest site, and the largest site on its own.
 2. **Read shipped changes.** List the changes released since the last review (release tags, `gh pr list --state merged`). For each with a plausible effect: before/after on the affected sites, a matched control group, and a placebo window. List other changes released in the same week before reading any before/after.
-3. **New-author funnel by entry.** Split first-time create starts by `creation_origin` before blaming a diagram type or the editor. A byline tile click is a look, not a create attempt.
+3. **New-author funnel by entry.** `author_funnel.py --end <Sunday>`. Split first-time create starts by `creation_origin` before blaming a diagram type or the editor. A byline tile click is a look, not a create attempt.
 4. **Replays of real attempts only.** A real attempt is ≥2 minutes or ≥10 inputs. Before promising replay evidence for a surface, check its recording rate in `src/utils/window.ts` (while the October replay budget is active, the inline viewer records 0%).
 5. **Owner picks directions.** End the readout with numbered `[AI]` options; multi-select allowed. An idea the owner brings: search conversation history first, then a read-only assessment session. Do not build it before that assessment.
 6. **One named session per direction.** Name `eng-<letter>-<topic>`. Each writes its own page `research/<date>-direction-<letter>-<topic>.md`. The review page keeps a directions table (letter, question, session, page, state). The hub session only verifies and relays.
@@ -50,7 +51,7 @@ Read private files with `git -C private fetch origin main` and `git show origin/
 
 - Never read the net fleet trend. Growth and decline cancel out; segment first.
 - A growing site counts only after it holds 8+ weeks (B-window saves ≥67% of the earlier B window). A two-week review tracks; it does not judge.
-- Many feature events are sampled from 2026-10-12. Extrapolate with `1 / sample_rate` inside the query; distinct-user counts of sampled events are floors.
+- Many feature events are sampled from 2026-10-12. Extrapolate with `1 / sample_rate` per event; distinct-user counts of sampled events are floors.
 - A week with almost no events is a missing-data gap until the code says otherwise. Before reading it as a behaviour change, check `sampleRateFor()` in `src/utils/analytics/eventSampling.ts` and the event's history in that file (`git log -G'<event>' -- src/utils/analytics/eventSampling.ts`). An event in `OCTOBER_STOP_EVENTS` gets rate 0: the browser drops it and stamps nothing. Map each change to its first release with `git tag --contains <commit>`.
 - Known gap: `viewport_control_used` (Fullscreen, viewer and editor zoom) was stopped from 2026-10-12 (commit `8655d99f7`, first Lite `v2026.10.121121-lite`) to 2026-11-18 (commit `3d3367751`, first Lite `v2026.11.190129-lite`, the same release as wheel zoom). The few rows inside the gap come from builds older than the stop, and from `v2026.10.271752-full`, which sent everything from 2026-11-01 to about 11-04 because its budget window still ended with October. For zoom before and after comparisons, use September as the "before" period, not October or early November.
 - A late-December week low in every segment is the holiday period, not an effect.

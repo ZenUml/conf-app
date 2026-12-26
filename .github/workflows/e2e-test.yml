@@ -146,9 +146,12 @@ on:
       otp:
         required: true
         description: 'TOTP secret used by tests/e2e-tests/utils/otp.js'
+      artifact-key:
+        required: true
+        description: 'Seals login state and reports before upload (docs/ops/e2e-artifacts.md)'
 
 # Auth is DEDUPLICATED. A single `auth` job (e2e-auth.yml) logs in once and
-# uploads the Playwright storageState as an artifact; every shard downloads it,
+# uploads the Playwright storageState as a sealed artifact; every shard opens it,
 # so auth.setup.ts's `fs.existsSync(AUTH_STATE_PATH)` skip fires and the shards
 # never log in. This removes the per-shard Atlassian OTP login — the dominant
 # E2E flake (a TOTP retry balloons a shard's auth bootstrap by ~3min) — and
@@ -354,6 +357,7 @@ jobs:
       username: ${{ secrets.username }}
       password: ${{ secrets.password }}
       otp: ${{ secrets.otp }}
+      artifact-key: ${{ secrets.artifact-key }}
 
   test:
     name: shard ${{ matrix.shard }}/${{ strategy.job-total }}
@@ -432,6 +436,20 @@ jobs:
         with:
           node-version: ${{ inputs.node-version }}
           cache: pnpm
+      # The tool comes from the commit that this workflow file comes from, not
+      # from the tested commit, which can be older.
+      - name: Check out the artifact tool
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          path: .e2e-tools
+          persist-credentials: false
+          sparse-checkout: scripts/ci/e2e-artifact.mjs
+          sparse-checkout-cone-mode: false
+      - name: Require the artifact key
+        run: node .e2e-tools/scripts/ci/e2e-artifact.mjs require-key
+        env:
+          E2E_ARTIFACT_KEY: ${{ secrets.artifact-key }}
       # tests/e2e-tests is a standalone package (not in pnpm-workspace.yaml)
       # with only @playwright/test, otpauth, and dotenv as dependencies. It does
       # not import any code from the main workspace, so installing the main
@@ -453,9 +471,10 @@ jobs:
         run: cd tests/e2e-tests && pnpm exec playwright install --with-deps chromium
       - name: Download shared auth state
         # From the `auth` job — or from the caller's own e2e-auth.yml run when
-        # `auth-artifact` names it: drops auth-state-<domain>.json into
-        # tests/e2e-tests/ so auth.setup.ts's fs.existsSync skip fires and this
-        # shard does NOT log in. continue-on-error → if the artifact is absent
+        # `auth-artifact` names it. The next step opens it as
+        # tests/e2e-tests/auth-state-<domain>.json so auth.setup.ts's
+        # fs.existsSync skip fires and this shard does NOT log in. continue-on-error →
+        # if the artifact is absent
         # the shard falls through to its own login (the pre-existing behavior).
         continue-on-error: true
         uses: actions/download-artifact@v7
@@ -463,7 +482,12 @@ jobs:
           name: ${{ inputs.auth-artifact || format('auth-state-{0}', inputs.artifact-suffix) }}
           run-id: ${{ inputs.auth-artifact && inputs.source-run-id || '' }}
           github-token: ${{ inputs.auth-artifact && inputs.source-run-id && github.token || '' }}
-          path: ./tests/e2e-tests/
+          path: sealed-auth
+      # A state that is not sealed stops the shard; it is never used.
+      - name: Open shared auth state
+        run: node .e2e-tools/scripts/ci/e2e-artifact.mjs open-state --out tests/e2e-tests sealed-auth
+        env:
+          E2E_ARTIFACT_KEY: ${{ secrets.artifact-key }}
       - name: Download concrete plan
         if: inputs.planned
         uses: actions/download-artifact@v7
@@ -491,8 +515,16 @@ jobs:
           ARGS=()
           [ -z "$RETRIES" ] || ARGS+=(--retries "$RETRIES")
           node ../../scripts/test-selection/run.mjs --plan test-plan.json --shard "$PLAN_SHARD" "${ARGS[@]}"
-      - name: Upload concrete shard evidence
+      - name: Check shard evidence for login state
+        id: checked-evidence
         if: always() && inputs.planned
+        run: node .e2e-tools/scripts/ci/e2e-artifact.mjs check --state tests/e2e-tests tests/e2e-tests/test-evidence.json
+        env:
+          ZENUML_STAGE_PASSWORD: ${{ secrets.password }}
+          ATLASSIAN_OTP: ${{ secrets.otp }}
+          E2E_ARTIFACT_KEY: ${{ secrets.artifact-key }}
+      - name: Upload concrete shard evidence
+        if: always() && inputs.planned && steps.checked-evidence.outcome == 'success'
         uses: actions/upload-artifact@v6
         with:
           name: test-evidence-${{ inputs.artifact-suffix }}-shard-${{ matrix.shard }}
@@ -587,21 +619,32 @@ jobs:
           ZENUML_STAGE_USERNAME: ${{ secrets.username }}
           ZENUML_STAGE_PASSWORD: ${{ secrets.password }}
           ATLASSIAN_OTP: ${{ secrets.otp }}
+      # To read a sealed report: docs/ops/e2e-artifacts.md
+      - name: Seal reports
+        id: sealed-reports
+        if: always()
+        run: |
+          node .e2e-tools/scripts/ci/e2e-artifact.mjs seal --optional --out "sealed-reports/blob-report-shard-$SHARD.enc" tests/e2e-tests/blob-report
+          node .e2e-tools/scripts/ci/e2e-artifact.mjs seal --optional --out "sealed-screenshots/screenshots-shard-$SHARD.enc" tests/e2e-tests/screenshots
+          node .e2e-tools/scripts/ci/e2e-artifact.mjs check --optional sealed-reports/ sealed-screenshots/
+        env:
+          SHARD: ${{ matrix.shard }}
+          E2E_ARTIFACT_KEY: ${{ secrets.artifact-key }}
       - name: Upload test results
         # `blob` (see playwright.config.ts's CI reporter list) writes here
         # instead of playwright-report/. Each shard's blob is merged into one
         # browsable HTML report by the merge-reports job below.
-        if: always()
+        if: always() && steps.sealed-reports.outcome == 'success'
         uses: actions/upload-artifact@v6
         with:
           name: blob-report-${{ inputs.artifact-suffix }}-shard-${{ matrix.shard }}
-          path: ./tests/e2e-tests/blob-report/
+          path: sealed-reports/
       - name: Upload screenshots
-        if: always()
+        if: always() && steps.sealed-reports.outcome == 'success'
         uses: actions/upload-artifact@v6
         with:
           name: screenshots-${{ inputs.artifact-suffix }}-shard-${{ matrix.shard }}
-          path: ./tests/e2e-tests/screenshots/
+          path: sealed-screenshots/
           # Tests only write screenshots on failure; suppress the "no files
           # found" warning that fires on every green run.
           if-no-files-found: ignore
@@ -696,14 +739,24 @@ jobs:
         with:
           node-version: ${{ inputs.node-version }}
           cache: pnpm
+      # The tool comes from the commit that this workflow file comes from, not
+      # from the tested commit, which can be older.
+      - name: Check out the artifact tool
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          path: .e2e-tools
+          persist-credentials: false
+          sparse-checkout: scripts/ci/e2e-artifact.mjs
+          sparse-checkout-cone-mode: false
       - name: Install E2E test dependencies
         run: cd tests/e2e-tests && pnpm install --ignore-workspace
         env:
           NODE_OPTIONS: "--max-old-space-size=8192"
       - name: Download every shard's blob report
         # `merge-multiple: true` flattens all matching artifacts into one
-        # directory (each shard's report-*.zip lands side by side), which is
-        # what `playwright merge-reports` expects as its input directory.
+        # directory. The next step opens each shard's report-*.zip into the
+        # single directory that `playwright merge-reports` expects.
         # Zero matches is a REAL case, not a bug: if `auth` fails, `test` is
         # skipped and no shard ever uploads a blob. Tolerate it here and let the
         # merge step below decide there is nothing to do.
@@ -711,8 +764,14 @@ jobs:
         uses: actions/download-artifact@v7
         with:
           pattern: blob-report-${{ inputs.artifact-suffix }}-shard-*
-          path: ./tests/e2e-tests/all-blob-reports
+          path: sealed-blob-reports
           merge-multiple: true
+      - name: Open every shard's blob report
+        run: |
+          [ -d sealed-blob-reports ] || exit 0
+          find sealed-blob-reports -name '*.enc' -print0 | xargs -0 -r node .e2e-tools/scripts/ci/e2e-artifact.mjs open --out tests/e2e-tests/all-blob-reports
+        env:
+          E2E_ARTIFACT_KEY: ${{ secrets.artifact-key }}
       - name: Merge into one HTML report
         # `merge-reports` exits non-zero on an empty input directory. That is
         # the auth-failed / every-shard-reaped case, where the run is already
@@ -725,10 +784,18 @@ jobs:
             exit 0
           fi
           pnpm exec playwright merge-reports --reporter=html ./all-blob-reports
+      - name: Seal the merged report
+        id: sealed-report
+        run: |
+          node .e2e-tools/scripts/ci/e2e-artifact.mjs seal --optional --out sealed-report/playwright-report.enc tests/e2e-tests/playwright-report
+          node .e2e-tools/scripts/ci/e2e-artifact.mjs check --optional sealed-report/
+        env:
+          E2E_ARTIFACT_KEY: ${{ secrets.artifact-key }}
       - name: Upload merged report
+        if: steps.sealed-report.outcome == 'success'
         uses: actions/upload-artifact@v6
         with:
           name: playwright-report-${{ inputs.artifact-suffix }}
-          path: ./tests/e2e-tests/playwright-report/
+          path: sealed-report/
           # Nothing to upload when the merge was skipped for want of input.
           if-no-files-found: ignore

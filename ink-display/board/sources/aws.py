@@ -2,7 +2,12 @@
 
 The amp-runner profile owns this board's AWS account and may read Cost Explorer
 (ce:GetCostAndUsage only). Absent billing observations are unknown, never zero. Console credits
-live outside Git, with their original observation timestamp. On-Demand prices come from the public files
+live outside Git, with their original observation timestamp.
+
+Credit left is an estimate: that console snapshot less the credits Cost Explorer shows applied from the
+snapshot's UTC date on, and less what the day before it posted after the console was read (see
+late_credits). The snapshot alone is never shown.
+The method cannot see a new or an expired grant; only a new console snapshot corrects that. On-Demand prices come from the public files
 behind the AWS EC2 pricing page: the profile may not call the Pricing API.
 Only CI runners (a conf-ci-pool or diagramly-ci-pool tag key) are listed; running ones show uptime from LaunchTime.
 Up to MAX_SERVERS runners are returned, running first; the footer counts shown of total.
@@ -29,6 +34,7 @@ COST_SECONDS = 3600
 PRICE_HOST = "https://b0.p.awsstatic.com"
 LOCATIONS = "/locations/1.0/aws/current/locations.json"
 ON_DEMAND = "/pricing/2.0/meteredUnitMaps/ec2/USD/current/ec2-ondemand-without-sec-sel/{}/Linux/index.json"
+CREDIT_LOOKBACK = timedelta(days=90)  # credits before the snapshot, to find what it had not yet counted
 PRICE_SECONDS = 86400
 PRICE_KEEP_SECONDS = 7 * 86400  # when reads fail, an older price is unknown
 POOL_TAGS = {"conf-ci-pool", "diagramly-ci-pool"}  # CI runners; other instances stay off the board
@@ -84,19 +90,52 @@ def on_demand_rates(get, home, region, now):
     return rates
 
 
-def cost_rows(runner, start, end, granularity):
-    """Unblended USD before credits, {period start: amount}. Follows NextPageToken."""
+def cost_pages(runner, start, end, granularity, *scope):
+    """ResultsByTime rows of one Cost Explorer read. Follows NextPageToken; a period can span two pages."""
     args = ["ce", "get-cost-and-usage", "--region", "us-east-1", "--time-period", f"Start={start},End={end}",
-            "--granularity", granularity, "--metrics", "UnblendedCost",
-            "--filter", json.dumps({"Not": {"Dimensions": {"Key": "RECORD_TYPE", "Values": ["Credit"]}}})]
-    rows, token = {}, None
+            "--granularity", granularity, "--metrics", "UnblendedCost", *scope]
+    token = None
     while True:
         result = runner(*args, *(["--next-page-token", token] if token else []))
-        rows.update({r["TimePeriod"]["Start"]: float(r["Total"]["UnblendedCost"]["Amount"])
-                     for r in result["ResultsByTime"]})
+        yield from result["ResultsByTime"]
         token = result.get("NextPageToken")
         if not token:
-            return rows
+            return
+
+
+def hourly_rows(runner, start, end):
+    """Unblended USD before credits, {hour start: amount}."""
+    not_credit = json.dumps({"Not": {"Dimensions": {"Key": "RECORD_TYPE", "Values": ["Credit"]}}})
+    return {r["TimePeriod"]["Start"]: float(r["Total"]["UnblendedCost"]["Amount"])
+            for r in cost_pages(runner, start, end, "HOURLY", "--filter", not_credit)}
+
+
+def daily_rows(runner, start, end):
+    """UTC days from one read grouped by record type: (USD before credits, USD of credits applied).
+
+    One grouped read gives both, so the credit estimate costs no extra request."""
+    cost, credit = {}, {}
+    for row in cost_pages(runner, start, end, "DAILY", "--group-by", "Type=DIMENSION,Key=RECORD_TYPE"):
+        day = row["TimePeriod"]["Start"]
+        cost.setdefault(day, 0.0)
+        credit.setdefault(day, 0.0)
+        for group in row["Groups"]:
+            amount = float(group["Metrics"]["UnblendedCost"]["Amount"])
+            if group["Keys"] == ["Credit"]:
+                credit[day] -= amount  # Cost Explorer reports credits as negative amounts
+            else:
+                cost[day] += amount
+    return cost, credit
+
+
+def late_credits(applied, counted):
+    """Credits of the day before the snapshot that were posted after the console was read.
+
+    `counted` is what the snapshot shows as used (total less remaining). Cost Explorer can show more for the
+    days before the snapshot; up to that last day's amount, the difference arrived late. A larger difference
+    comes from credits the snapshot does not list, so nothing is taken."""
+    excess = applied["before"] - counted
+    return excess if 0 < excess <= applied["last_day"] else 0.0
 
 
 def melbourne_costs(hours, utc_days, now, window):
@@ -126,42 +165,57 @@ def melbourne_costs(hours, utc_days, now, window):
             "month_approx": approx}
 
 
-def live_costs(runner, now):
+def live_costs(runner, now, since=None):
     """Live Cost Explorer read, or None when the read is denied or empty. Two paid requests ($0.01 each).
 
     Needs only ce:GetCostAndUsage. Hourly data gives Melbourne days; until it is available the read falls
-    back to UTC days, which is all daily granularity offers. A failure leaves the dated snapshot in place."""
+    back to UTC days, which is all daily granularity offers. A failure leaves the dated snapshot in place.
+    With `since` (a date), the read also sums the credits applied from that UTC day on and before it."""
     stamp = lambda t: t.strftime("%Y-%m-%dT%H:%M:%SZ")
     now_utc = now.astimezone(timezone.utc)
     end = now_utc.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
     window = end - timedelta(days=14) + timedelta(hours=1)  # stay inside the 14-day limit
     first = min(now.astimezone(MELBOURNE).date().replace(day=1), now_utc.date() - timedelta(days=14))
     try:
-        utc_days = cost_rows(runner, first, now_utc.date() + timedelta(days=1), "DAILY")
+        utc_days, credit_days = daily_rows(runner, min(first, since - CREDIT_LOOKBACK if since else first),
+                                         now_utc.date() + timedelta(days=1))
     except (subprocess.SubprocessError, KeyError, ValueError, TypeError):
         return None
+    if not utc_days:
+        return None
+    applied = {}
+    if since:
+        cut = since.isoformat()
+        applied = {"credits_applied": {
+            "since": cut, "amount": sum(v for d, v in credit_days.items() if d >= cut),
+            "before": sum(v for d, v in credit_days.items() if d < cut),
+            "last_day": credit_days.get((since - timedelta(days=1)).isoformat(), 0.0)}}
     try:
         hours = {datetime.fromisoformat(k.replace("Z", "+00:00")): v
-                 for k, v in cost_rows(runner, stamp(window), stamp(end), "HOURLY").items()}
+                 for k, v in hourly_rows(runner, stamp(window), stamp(end)).items()}
         hourly = melbourne_costs(hours, utc_days, now, window) if hours else None
         if hourly:
-            return hourly
+            return {**hourly, **applied}
     except (subprocess.SubprocessError, KeyError, ValueError, TypeError):
         pass  # hourly granularity not enabled
-    return {"checked_at": now.isoformat(), "basis": "utc", "daily": utc_days} if utc_days else None
+    return {"checked_at": now.isoformat(), "basis": "utc", "daily": utc_days, **applied}
 
 
-def cached_costs(runner, home, now):
-    """Reuse a live read for an hour: each request costs $0.01 and Cost Explorer updates a few times a day."""
+def cached_costs(runner, home, now, since=None):
+    """Reuse a live read for an hour: each request costs $0.01 and Cost Explorer updates a few times a day.
+
+    A read made for another credit start date is not reused. A failed read returns the last one, marked stale."""
     path = home / "cache/aws-costs.json"
     cached = snapshot(path)
-    if cached and 0 <= (now - datetime.fromisoformat(cached["checked_at"])).total_seconds() < COST_SECONDS:
+    covers = not since or (cached.get("credits_applied") or {}).get("since") == since.isoformat()
+    if cached and covers and 0 <= (now - datetime.fromisoformat(cached["checked_at"])).total_seconds() < COST_SECONDS:
         return cached
-    live = live_costs(runner, now)
+    live = live_costs(runner, now, since)
     if live:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(live))
-    return live or cached or None
+        return live
+    return {**cached, "stale": True} if cached else None
 
 
 def fetch(runner=run, home=HOME, now=None, get=get_json):
@@ -218,17 +272,22 @@ def fetch(runner=run, home=HOME, now=None, get=get_json):
     billing = snapshot(home / "aws-billing.json")
     if billing and datetime.fromisoformat(billing["checked_at"]) > now:
         billing = {}
-    live = cached_costs(runner, home, now)
+    credits = billing.get("credits")
+    checked = billing.get("checked_at")
+    since = datetime.fromisoformat(checked).astimezone(timezone.utc).date() if credits else None
+    live = cached_costs(runner, home, now, since)
     if live:  # a successful Cost Explorer read supersedes the hand-written snapshot
         billing = {**billing, "costs": live}
-    credits = billing.get("credits")
-    # Sum every credit type, not Activate alone. Remaining is the console's estimate.
-    remaining = sum(c["remaining"] for c in credits) if credits else None
+    # Sum every credit type, not Activate alone.
     total = sum(c["total"] for c in credits) if credits else None
-    checked = billing.get("checked_at")
-    credit_label = "EST CREDIT LEFT"
-    if checked and (now - datetime.fromisoformat(checked)).total_seconds() > 86400:
-        credit_label = "CREDIT STALE"
+    remaining = None
+    applied = (live or {}).get("credits_applied") or {}
+    if since and applied.get("since") == since.isoformat():
+        base = sum(c["remaining"] for c in credits)
+        left = base - applied["amount"] - late_credits(applied, total - base)
+        remaining = left if left >= 0 else None  # below zero: a grant the snapshot does not hold
+    fresh = remaining is not None and not live.get("stale")
+    credit_label = "EST CREDIT LEFT" if fresh else "EST CREDIT STALE"
     observed = datetime.fromisoformat(checked).astimezone().strftime("%d %b %H:%M") if checked else "—"
     # Unblended USD before credits, per Melbourne day when hourly data exists, else per UTC day.
     # Missing days stay unknown.
@@ -247,9 +306,9 @@ def fetch(runner=run, home=HOME, now=None, get=get_json):
         month = sum(v for k, v in by_day.items() if k.startswith(month_prefix))
     yesterday = by_day.get((today - timedelta(days=1)).isoformat())
     cost_label = datetime.fromisoformat(cost_at).astimezone().strftime("%d %b %H:%M") if cost_at else None
-    footer = f"EC2 {now:%d %b %H:%M} / credit est {observed} / {min(MAX_SERVERS, len(rows))} of {len(rows)} VMs / USD, VM quotes only"
+    footer = f"EC2 {now:%d %b %H:%M} / credit est {observed} less applied / {min(MAX_SERVERS, len(rows))} of {len(rows)} VMs / USD, VM quotes only"
     if cost_label:
-        footer = (f"{'STALE ' if cost_stale else ''}cost read {cost_label} / {'Melbourne days' if melbourne else 'UTC days'}{', month start UTC' if costs.get('month_approx') else ''} / before credits / credit est {observed} / "
+        footer = (f"{'STALE ' if cost_stale else ''}cost read {cost_label} / {'Melbourne days' if melbourne else 'UTC days'}{', month start UTC' if costs.get('month_approx') else ''} / before credits / credit est {observed} less applied / "
                   f"{min(MAX_SERVERS, len(rows))} of {len(rows)} VMs")
     return {"today": money(by_day.get(today.isoformat())), "yesterday": money(yesterday), "month": money(month),
             "month_label": now.strftime("%b").upper(),

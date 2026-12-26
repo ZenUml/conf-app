@@ -135,5 +135,57 @@ class Output(unittest.TestCase):
             self.run_main(counts(rest=[1000] * 7 + [0]), "--post", env={"SLACK_USAGE_RADAR_WEBHOOK": "x"})
 
 
+class Fetch(unittest.TestCase):
+    """A stalled or dropped Raw Export is retried; the 2026-12-21 run died on the first timeout."""
+
+    class Resp:
+        def __init__(self, lines):
+            self.lines = [(line + "\n").encode() for line in lines]
+
+        def __iter__(self):
+            return iter(self.lines)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    def fetch(self, *outcomes):
+        def urlopen(req, timeout):
+            self.assertEqual(timeout, ur.READ_TIMEOUT)
+            outcome = next(it)
+            if isinstance(outcome, BaseException):
+                raise outcome
+            return self.Resp(outcome)
+
+        it = iter(outcomes)
+        with mock.patch.object(ur.urllib.request, "urlopen", side_effect=urlopen) as opened, \
+                mock.patch.object(ur.radar, "auth_header", return_value="Basic x"), \
+                mock.patch.object(ur.time, "sleep") as slept, mock.patch("sys.stderr"):
+            try:
+                return ur.count(ur.fetch(WEEK, WEEK)), opened.call_count, slept.call_count
+            except RuntimeError as e:
+                return e, opened.call_count, slept.call_count
+
+    def test_timeout_then_success_is_retried(self):
+        c, calls, sleeps = self.fetch(TimeoutError("The read operation timed out"),
+                                      [event("macro_viewed", "a", "u1", WEEK)])
+        self.assertEqual(c["viewers"], {"a": {WEEK: 1}})
+        self.assertEqual((calls, sleeps), (2, 1))
+
+    def test_dropped_connection_is_retried(self):
+        c, calls, _ = self.fetch(ConnectionResetError(), ur.urllib.error.URLError("reset"),
+                                 [event("macro_viewed", "a", "u1", WEEK)])
+        self.assertEqual(c["viewers"], {"a": {WEEK: 1}})
+        self.assertEqual(calls, 3)
+
+    def test_gives_up_after_four_timeouts(self):
+        e, calls, sleeps = self.fetch(*[TimeoutError("timed out")] * 4)
+        self.assertIsInstance(e, RuntimeError)
+        self.assertIn("TimeoutError", str(e))
+        self.assertEqual((calls, sleeps), (4, 3))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -53,7 +53,8 @@ describe('GET /bundle-checkout/thanks', () => {
     const csp = res.headers.get('content-security-policy') ?? '';
     expect(csp).toContain("default-src 'none'");
     expect(csp).not.toContain('script-src');
-    expect(res.headers.get('cache-control')).toBe('no-store');
+    // no-transform keeps the support address readable behind Cloudflare.
+    expect(res.headers.get('cache-control')).toBe('no-store, no-transform');
     expect(res.headers.get('x-robots-tag')).toBe('noindex');
     expect(res.headers.get('referrer-policy')).toBe('no-referrer');
     expect(await res.text()).not.toContain('<script');

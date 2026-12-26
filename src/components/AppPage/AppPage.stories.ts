@@ -172,7 +172,7 @@ export const EmptySite: Story = {
   },
 }
 
-/** Figma 03: Full. No usage block; the site total is the subtitle. */
+/** Figma 03: Full. No usage block and no diagram count, even when the usage endpoint would answer. */
 export const Full: Story = {
   name: 'Full',
   args: { productType: 'full' },
@@ -180,7 +180,7 @@ export const Full: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     await expect(await canvas.findByText('ZenUML')).toBeVisible()
-    await expect(await canvas.findByText('1,284 diagrams on this site')).toBeVisible()
+    await expect(await canvas.findByText('Your diagrams on this site')).toBeVisible()
     await expect(canvas.queryByTestId('app-page-usage')).toBeNull()
     await expect(canvas.queryByTestId('app-page-view-locations')).toBeNull()
   },

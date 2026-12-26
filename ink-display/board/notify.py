@@ -4,6 +4,9 @@ A finding, identified by section and field, is sent once it has been observed wi
 and not again within REPEAT, also if it clears and comes back. Recovery sends nothing. The command is an argv
 list run without a shell; it gets the ALERT lines on stdin. A failed or timed-out run is logged and tried
 again after RETRY. The state file keeps all of this across restarts.
+
+A token sample that only got old overnight is normal: from QUIET_FROM to QUIET_UNTIL (local time) that finding
+is not sent, and its SUSTAIN starts when the quiet hours end. A gap that goes on into the day is sent.
 """
 from __future__ import annotations
 
@@ -21,6 +24,7 @@ REPEAT = timedelta(hours=24)
 RETRY = timedelta(minutes=30)
 GAP = timedelta(minutes=10)  # not observed for longer (Mac asleep, server stopped): SUSTAIN starts again
 TIMEOUT_SECONDS = 60
+QUIET_FROM, QUIET_UNTIL = 22, 9  # local hours
 
 
 def run_command(argv: list[str], text: str, timeout: float = TIMEOUT_SECONDS) -> None:
@@ -31,6 +35,12 @@ def run_command(argv: list[str], text: str, timeout: float = TIMEOUT_SECONDS) ->
 
 def valid_command(command) -> bool:
     return isinstance(command, list) and bool(command) and all(isinstance(a, str) and a for a in command)
+
+
+def _quiet(finding: dict, now: datetime) -> bool:
+    """Only an old token sample is expected at night; every other finding counts around the clock."""
+    return ((finding["section"], finding["field"], finding["kind"]) == ("tokens", "samples", "stale")
+            and (now.hour >= QUIET_FROM or now.hour < QUIET_UNTIL))
 
 
 def _when(value) -> datetime | None:
@@ -70,7 +80,7 @@ class Notifier:
                 key = f"{finding['section']}.{finding['field']}"
                 entry = old.get(key, {})
                 last, first = _when(entry.get("last_seen")), _when(entry.get("first_seen"))
-                if first is None or last is None or now - last > GAP:
+                if first is None or last is None or now - last > GAP or _quiet(finding, now):
                     first = now
                 sent = _when(entry.get("notified_at"))
                 entries[key] = {"first_seen": first.isoformat(), "last_seen": now.isoformat(),

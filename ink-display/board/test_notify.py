@@ -9,6 +9,7 @@ import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import health
 import notify
 from server import BoardState
 from sources import FETCHERS
@@ -105,6 +106,53 @@ class LastingTest(Case):
     def test_an_unreadable_state_file_starts_again(self):
         self.state.write_text("[1]")
         self.watch(self.notifier(), [GCP], T0, 31)
+        self.assertEqual(len(self.sent), 1)
+
+
+class NightTokenSampleTest(Case):
+    """No new token sample all night is normal. The same gap in the daytime is not."""
+
+    def samples(self, last_sample: datetime, at: datetime) -> list[dict]:
+        """The real findings for a board whose token samples stopped at last_sample."""
+        data = healthy(at)
+        for cell in data["tokens"]["cells"]:
+            cell["sampled_at"] = last_sample.timestamp()
+        store = Store(self.dir / "cache")
+        for name, value in data.items():
+            store.save(name, value, at)
+        return health.evaluate(store, FETCHERS, at)
+
+    def run_gap(self, last_sample: datetime, until: datetime):
+        notifier = self.notifier()
+        at = last_sample
+        while at <= until:
+            with contextlib.redirect_stdout(io.StringIO()):
+                notifier.observe(self.samples(last_sample, at), at)
+                notifier.join()
+            at += timedelta(minutes=5)
+
+    def test_a_sample_that_stays_old_overnight_sends_nothing(self):
+        self.run_gap(datetime(2026, 11, 6, 21, 30), datetime(2026, 11, 7, 9, 0))
+        self.assertEqual(len(self.sent), 0, "an overnight gap was sent")
+
+    def test_a_daytime_gap_is_sent_after_the_usual_thirty_minutes(self):
+        self.run_gap(datetime(2026, 11, 6, 13, 0), datetime(2026, 11, 6, 13, 55))
+        self.assertEqual(self.sent, [])
+        self.run_gap(datetime(2026, 11, 6, 13, 0), datetime(2026, 11, 6, 14, 10))
+        self.assertEqual(len(self.sent), 1)
+        self.assertIn("ALERT tokens.samples: stale", self.sent[0][1])
+
+    def test_a_gap_that_outlasts_the_night_is_sent_in_the_morning(self):
+        self.run_gap(datetime(2026, 11, 6, 21, 30), datetime(2026, 11, 7, 9, 40))
+        self.assertEqual(len(self.sent), 1)
+
+    def test_a_missing_sample_time_is_still_sent_at_night(self):
+        missing = {"section": "tokens", "field": "samples", "kind": "missing", "detail": "no sample time"}
+        self.watch(self.notifier(), [missing], datetime(2026, 11, 7, 1, 0), 31)
+        self.assertEqual(len(self.sent), 1)
+
+    def test_other_findings_are_still_sent_at_night(self):
+        self.watch(self.notifier(), [GCP], datetime(2026, 11, 7, 1, 0), 31)
         self.assertEqual(len(self.sent), 1)
 
 

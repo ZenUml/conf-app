@@ -208,11 +208,13 @@ exit 0 within 60 s. Its output is discarded. Without the key, nothing is run and
 | Break that starts the 30 min again (Mac asleep, server stopped) | over 10 min |
 | Same section and field sent again, also after it cleared | not within 24 h |
 | Next try after a failed or timed-out run (all findings) | 30 min |
+| `tokens.samples` stale, 22:00 to 09:00 local | not sent; the 30 min start at 09:00 |
 | Recovery | not sent |
 
-State is in `~/.local/share/remarkable-board/health-notify.json` and survives restarts. A token sample that stays
-old all night lasts longer than 30 min, so it is sent (at most once a day). The command is not run while the
-server is stopped or the Mac is asleep.
+State is in `~/.local/share/remarkable-board/health-notify.json` and survives restarts. No new token sample all
+night is normal, so only a gap that is still there after 09:30, or that starts in the day, is sent. A missing
+sample time and every other finding count around the clock. `health.json` and the log are the same day and night.
+The command is not run while the server is stopped or the Mac is asleep.
 
 ## Section data (the contract between sources and layout)
 

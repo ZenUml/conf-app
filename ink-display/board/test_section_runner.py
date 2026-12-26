@@ -29,6 +29,23 @@ print(section_runner.run_section("mixpanel", out=out, fetch=fetch))
 """
 
 
+# Two AWS reads with a fake AWS command that only answers Cost Explorer; prints the billed requests sent.
+COST_CHILD = """
+import sys
+from pathlib import Path
+import section_runner
+from sources import aws
+
+sent = []
+aws.run = lambda *args: sent.append(args) or {}
+aws.fetch = lambda runner, home: runner("ce", "get-cost-and-usage")
+for _ in range(2):
+    print(section_runner.run_section("aws", out=Path(sys.argv[1]), cost_explorer=True))
+    (Path(sys.argv[1]) / "cache/aws.json").unlink(missing_ok=True)
+print(len(sent))
+"""
+
+
 class RunSectionTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -75,6 +92,12 @@ class RunSectionTest(unittest.TestCase):
     def test_a_failed_section_waits(self):
         self.assertTrue(self.finish(self.child(30)).startswith("failed:"))
         self.assertEqual(self.finish(self.child(1)), "paused")  # a failed Mixpanel call pauses the group
+
+    def test_cost_explorer_is_asked_once_in_six_hours(self):
+        done = subprocess.run([sys.executable, "-c", COST_CHILD, str(self.out)], cwd=BOARD, capture_output=True,
+                              text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(done.stdout.split(), ["ok", "failed:SubprocessError", "1"])
 
 
 if __name__ == "__main__":

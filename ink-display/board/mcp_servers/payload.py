@@ -13,6 +13,7 @@ import re
 from datetime import datetime
 from pathlib import Path
 
+from sources.waiting import inbox_stale
 from store import Store
 
 SECTIONS = ("tokens", "waiting", "figmamcp", "diagramly", "sites", "revenue", "aws", "gcp", "mixpanel")
@@ -25,7 +26,8 @@ SALE_TYPES = {"New", "Renewal", "Upgrade", "Downgrade", "Refund"}
 STATUSES = {"lower_bound", "not_observed", "unknown"}
 MONEY = r"-?\$\d{1,3}(,\d{3})*(\.\d\d)?"
 SEATS = r"\d{1,3}(,\d{3})*|\d+ users?|"  # a bare number (sites) or "10 users" (revenue)
-PLACE = r"[A-Za-z .,'()-]{0,40}( / [A-Za-z .,'()-]{1,40})?"
+WORD = r"(?:[^\W\d_]|[ .,'()&-])"  # a letter in any script, or name punctuation
+PLACE = rf"{WORD}{{0,40}}( / {WORD}{{1,40}})?"
 DAY = r"\d{1,2} [A-Z][a-z]{2}"
 WINDOW = r"\d\d [A-Z]{3}–\d\d [A-Z]{3}"
 
@@ -144,12 +146,19 @@ def last_result(name: str, out: Path) -> str | None:
     return None
 
 
+def _bad_feed(data: dict, now: datetime) -> bool:
+    """The waiting feed is written elsewhere: a new cache of an old or broken feed is stale, as on the board."""
+    return bool(data.get("unavailable") or data.get("evidence_expired") or inbox_stale(data.get("generated_at"), now))
+
+
 def get(name: str, out: Path, now: datetime) -> dict:
     store = Store(out / "cache")
     record = store.record(name)
-    data = None
+    data, stale = None, store.stale(name, now)
     if record is not None:
-        data = REDACT.get(name, lambda value: value)(store.load(name))
+        data = store.load(name)
+        stale = stale or (name == "waiting" and _bad_feed(data, now))
+        data = REDACT.get(name, lambda value: value)(data)
     return {"available": record is not None, "data": data,
             "fetched_at": record[0].isoformat() if record else None,
-            "stale": store.stale(name, now), "last_result": last_result(name, out)}
+            "stale": stale, "last_result": last_result(name, out)}

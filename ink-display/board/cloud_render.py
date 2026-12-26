@@ -24,7 +24,6 @@ from __future__ import annotations
 import argparse
 import http.client
 import json
-import os
 import signal
 import subprocess
 import time
@@ -32,16 +31,11 @@ import traceback
 from datetime import datetime
 from pathlib import Path
 
-os.environ["TZ"] = "Australia/Melbourne"  # the board draws local times
-time.tzset()
-os.environ["PATH"] = f"{Path.home()}/.local/bin{os.pathsep}{os.environ.get('PATH', '')}"
-os.umask(0o077)
+from PIL import ImageFont
 
-from PIL import ImageFont  # noqa: E402
-
-import layout  # noqa: E402
-from section_runner import CALLS, OUT, count, fetchers, refresh, run_lock, this_minute, write_atomic  # noqa: E402
-from store import INTERVALS  # noqa: E402
+from section_runner import CALLS, OUT, count, fetchers, refresh, run_lock, this_minute, write_atomic  # sets TZ first
+import layout
+from store import INTERVALS
 
 FONTS = Path.home() / ".local/share/ink-board-cloud/fonts"
 _cjk: dict = {}

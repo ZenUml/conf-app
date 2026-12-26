@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from mcp_servers import payload
 from store import Store
@@ -32,7 +33,7 @@ SITES = {"funnel": {"now": [2, 1, None, 0, 0], "before": [1, 1, 1, 0, 0]},
          "install_error": "LITE: northwind refused", "activity_errors": {"lite": "Basic abc"},
          "rows": [{"product": "LITE", "name": "northwind", "place": "APAC / AU", "seats": "25",
                    "steps": [True, True, None, None, False], "recent": True},
-                  {"product": "FULL", "name": "contoso trial", "place": "EMEA / DE", "seats": "1,200",
+                  {"product": "FULL", "name": "contoso trial", "place": "EMEA / Côte d'Ivoire", "seats": "1,200",
                    "steps": [None, None, None, None, None], "recent": False, "kept": True,
                    "confirmed_at": "2026-11-05T10:00:00+11:00"},
                   {"product": "Northwind", "name": "northwind paid", "place": "/home/someone", "seats": "Contoso",
@@ -86,6 +87,13 @@ class PayloadTest(unittest.TestCase):
         self.assertEqual([row["customer"] for row in data["rows"]], ["客户甲", "客户乙", "客户甲"])
         self.assertEqual(data["rows"][2]["kind"], None)
 
+    def test_waiting_is_stale_when_the_board_would_mark_it(self):
+        self.assertFalse(self.get("waiting")["stale"])
+        store = Store(self.out / "cache")
+        for change in ({"generated_at": "2026-11-02T09:00:00+11:00"}, {"evidence_expired": True}, {"unavailable": True}):
+            store.save("waiting", {**WAITING, **change}, NOW)  # the cache is new, the feed behind it is not good
+            self.assertTrue(self.get("waiting")["stale"], change)
+
     def test_an_unavailable_feed_stays_unavailable(self):
         Store(self.out / "cache").save("waiting", {"unavailable": True, "checked_at": "2026-11-06T12:00"}, NOW)
         self.assertIs(self.get("waiting")["data"]["unavailable"], True)
@@ -100,7 +108,7 @@ class PayloadTest(unittest.TestCase):
         self.assertIs(data["partial"], True)
         self.assertEqual([(r["name"], r["event"]) for r in data["rows"]],
                          [("站点甲", "install"), ("站点乙", "trial"), ("站点甲", "paid")])
-        self.assertEqual(data["rows"][0]["place"], "APAC / AU")
+        self.assertEqual([r["place"] for r in data["rows"][:2]], ["APAC / AU", "EMEA / Côte d'Ivoire"])
         self.assertEqual([r["seats"] for r in data["rows"][:2]], ["25", "1,200"])  # the sites reader writes a bare number
         self.assertEqual(data["rows"][1]["confirmed_at"], SITES["rows"][1]["confirmed_at"])
         self.assertEqual((data["rows"][2]["product"], data["rows"][2]["seats"], data["rows"][2]["steps"]),
@@ -148,7 +156,10 @@ class ProtocolTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out, home = Path(tmp) / "out", Path(tmp) / "home"
             home.mkdir()
-            write_cache(out, datetime.now())
+            now = datetime.now(ZoneInfo("Australia/Melbourne"))  # the renderer writes Melbourne time, on any host
+            write_cache(out, now.replace(tzinfo=None))
+            fresh = {**WAITING, "generated_at": now.isoformat(timespec="seconds")}
+            Store(out / "cache").save("waiting", fresh, now.replace(tzinfo=None))
 
             async def call(name):
                 server = StdioServerParameters(command=sys.executable, args=[str(SERVE), name],

@@ -16,8 +16,14 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from sources import atlassian_cloud, aws, diagramly, figmamcp, gcp, mixpanel, mpapi, tokens_cloud, waiting
-from store import INTERVALS, Store
+# for every reader of the sources: the board's local times in the cache, user-installed CLIs, owner-only files
+os.environ["TZ"] = "Australia/Melbourne"
+time.tzset()
+os.environ["PATH"] = f"{Path.home()}/.local/bin{os.pathsep}{os.environ.get('PATH', '')}"
+os.umask(0o077)
+
+from sources import atlassian_cloud, aws, diagramly, figmamcp, gcp, mixpanel, mpapi, tokens_cloud, waiting  # noqa: E402
+from store import INTERVALS, Store  # noqa: E402
 
 BOARD_HOME = Path.home() / ".local/share/remarkable-board"
 OUT = atlassian_cloud.OUT

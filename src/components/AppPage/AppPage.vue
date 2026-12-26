@@ -215,7 +215,7 @@ let stopObserving: () => void = () => {}
 onMounted(() => {
   // Full has no per-space limit; the same endpoint still gives it a site
   // total for the subtitle, and a failure there just keeps the generic text.
-  const usageRead = getPlanUsage(clientDomain).then(
+  const usageRead = getPlanUsage().then(
     (u) => { usage.value = u; return u },
     () => { usageError.value = true; return null },
   )

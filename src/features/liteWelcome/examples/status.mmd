@@ -1,0 +1,26 @@
+---
+config:
+  theme: base
+  themeCSS: |
+    .nodeLabel { font-weight: 500; }
+    .edgeLabel p { font-size: 15px; color: #44546f; }
+  themeVariables:
+    fontFamily: 'system-ui, sans-serif'
+    fontSize: '18px'
+    primaryColor: '#E9F2FF'
+    primaryBorderColor: '#85B8FF'
+    primaryTextColor: '#164780'
+    lineColor: '#62748E'
+    textColor: '#344563'
+    edgeLabelBackground: '#F4F8FD'
+---
+stateDiagram-v2
+  direction LR
+  Unpaid --> Paid: Pay
+  Unpaid --> Canceled: Cancel
+  Paid --> Shipped: Ship
+  Shipped --> Delivered: Deliver
+  classDef success fill:#DCFFF1,stroke:#6CC3A1,color:#11634B
+  classDef exception fill:#FFF7D6,stroke:#E7B44A,color:#7F5F01
+  class Delivered success
+  class Canceled exception

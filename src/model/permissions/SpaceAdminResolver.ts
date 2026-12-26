@@ -1,3 +1,4 @@
+import { fetchUsersByAccountId } from './fetchUsersByAccountId';
 import type { ISpace } from '@/model/ILocationContext';
 import type { SpaceAdmin } from '@/model/SpaceAdmin';
 
@@ -23,12 +24,6 @@ interface SpaceRoleAssignment {
     id?: string;
   };
   roleId?: string;
-}
-
-interface ConfluenceUserSummary {
-  accountId: string;
-  displayName?: string;
-  publicName?: string;
 }
 
 type Principal = { type: 'user' | 'group' | 'role'; id: string };
@@ -68,7 +63,7 @@ export default class SpaceAdminResolver {
       ))
     );
     const userIds = [...new Set(resolvedUserIds.flat())];
-    const usersById = await this.fetchUsersByAccountId(userIds);
+    const usersById = await fetchUsersByAccountId(this.requestAdapter, userIds);
 
     const admins = userIds.map((userId) => ({
       type: 'user' as const,
@@ -171,15 +166,5 @@ export default class SpaceAdminResolver {
         .map((member) => member.accountId)
         .filter((accountId): accountId is string => Boolean(accountId))
     )];
-  }
-
-  private async fetchUsersByAccountId(accountIds: string[]): Promise<Map<string, ConfluenceUserSummary>> {
-    if (!accountIds.length) {
-      return new Map();
-    }
-
-    const response = await this.requestAdapter.request('/api/v2/users-bulk', 'POST', { accountIds });
-    const users = response?.results || [];
-    return new Map(users.map((user: ConfluenceUserSummary) => [user.accountId, user]));
   }
 }

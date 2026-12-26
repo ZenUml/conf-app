@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { DiagramType } from '@/model/Diagram/Diagram'
-import { changeLabel, compare, restorePatch, snapshot, summary, undoPatch, type Snapshot } from './document'
+import { undoPatch, discardPatch, changeLabel, compare, sameSnapshot, snapshot, summary, type Snapshot } from './document'
 
 const saved: Snapshot = {
   diagramType: DiagramType.Mermaid, title: 'Orders', code: 'A', mermaidCode: 'a\nb\nc\nd\ne',
@@ -9,28 +9,13 @@ const saved: Snapshot = {
 const edits = { ...saved, code: 'B', mermaidCode: 'x\nb\ny\nc\nd', plantUmlCode: '', markdownCode: '## Hi' }
 
 describe('document changes since the last save', () => {
-  it.each([
-    ['a\nb\nc\nd\ne', 'A\nb\nx\ny\nz\nw\nd\nE', 1, 'A\nb\nc\nd\nE'],
-    ['a\nb\nc', 'A\nb\nnew\nmore\nc', 1, 'A\nb\nc'],
-    ['a\nb\nc\nd\ne', 'A\nb\ne', 1, 'A\nb\nc\nd\ne'],
-    ['a\nb\nc', 'A\nb', 1, 'A\nb\nc'],
-    ['a\nb\nc', 'x\na\nb\nC', 0, 'a\nb\nC'],
-    ['a\r\nb\r\nc\r\nd\r\ne', 'a  \r\nb\r\nX\r\nd\nE\n', 1, 'a  \r\nb\r\nc\r\nd\nE\n'],
-    ['a\nb\nc\nd', 'A\nb\n\nc\nd', 1, 'A\nb\nc\nd'],
-  ] as const)('restores only the chosen source block in %j → %j', (before, after, index, expected) => {
-    const baseline = { ...saved, markdownCode: before }
-    const current = { ...saved, markdownCode: after }
-    const tab = compare(baseline, current).tabs[0]
-    expect(undoPatch(baseline, current, tab, index)).toEqual({ markdownCode: expected })
-    expect(undoPatch(baseline, current, tab, 99)).toBeNull()
+  it('ignores the displayed type with and without simultaneous edits', () => {
+    const switched = { ...saved, diagramType: DiagramType.Sequence }
+    expect(compare(saved, switched)).toEqual({ count: 0, tabs: [] })
+    expect(sameSnapshot(saved, switched)).toBe(true)
+    expect(compare(saved, { ...edits, diagramType: DiagramType.PlantUml })).toEqual(compare(saved, edits))
   })
 
-  it('keeps title and displayed type independent even when their rows are adjacent', () => {
-    const current = { ...saved, title: 'Changed', diagramType: DiagramType.Sequence }
-    const tab = compare(saved, current).tabs[0]
-    expect(undoPatch(saved, current, tab, 0)).toEqual({ title: saved.title })
-    expect(undoPatch(saved, current, tab, 1)).toEqual({ diagramType: saved.diagramType })
-  })
   it.each([
     ['openapi: 3.0.3\ninfo:\n  title: Orders\n  version: 1\npaths: {}', 'Orders'],
     ['{"openapi":"3.0.3","info":{"title":"Orders"}}', 'Orders'],
@@ -39,16 +24,14 @@ describe('document changes since the last save', () => {
     const api = { ...saved, diagramType: DiagramType.OpenApi, code, title }
     const current = { ...api, code: code.replace('Orders', 'Products'), title: 'Products', mermaidCode: 'unrelated' }
     expect(compare(api, current)).toMatchObject({
-      count: 1, changedSources: 1, changedProperties: [],
+      count: 1, title: undefined,
       tabs: [{ key: DiagramType.OpenApi, label: 'OpenAPI', before: code, after: current.code }],
     })
-    expect(restorePatch(api, 'all')).toEqual({ code, title })
-    expect(compare(api, { ...current, ...restorePatch(api, 'all') }).count).toBe(0)
   })
 
   it('can review a standalone title change on a spec without info.title', () => {
     const api = { ...saved, diagramType: DiagramType.OpenApi, code: 'paths: {}' }
-    expect(compare(api, { ...api, title: 'Changed' })).toMatchObject({ count: 1, changedProperties: ['title'] })
+    expect(compare(api, { ...api, title: 'Changed' })).toMatchObject({ count: 1, tabs: [], title: { before: saved.title, after: 'Changed' } })
   })
 
   it('counts continuous edits once per buffer, including removed and inserted sections', () => {
@@ -59,18 +42,14 @@ describe('document changes since the last save', () => {
     expect(summary(result)).toBe('6 changes in 4 tabs')
     expect(compare(saved, { ...saved, mermaidCode: 'a\ny\nz\nd\ne' }).count).toBe(1)
     expect(summary(compare(saved, { ...saved, code: 'B' }))).toBe('1 change')
-    expect(compare(saved, { ...edits, ...restorePatch(saved, 'all') }).count).toBe(0)
   })
 
-  it('compares shared fields only once and restores only the selected scope', () => {
+  it('counts the title once across all four sources without adding a type tab', () => {
     const current = { ...edits, title: 'New', diagramType: DiagramType.Sequence, id: 'cc', metadata: 'preserved' }
     const result = compare(saved, current)
-    expect(result.count).toBe(8)
-    expect(result.tabs.at(-1)).toMatchObject({ key: 'properties', count: 2 })
-    const partial = { ...current, ...restorePatch(saved, DiagramType.Mermaid) }
-    expect(partial).toEqual({ ...current, mermaidCode: saved.mermaidCode })
-    expect(compare(saved, partial).count).toBe(5)
-    expect({ ...current, ...restorePatch(saved, 'properties') }).toEqual({ ...edits, id: 'cc', metadata: 'preserved' })
+    expect(result.count).toBe(7)
+    expect(result.title).toEqual({ before: saved.title, after: 'New' })
+    expect(result.tabs).toHaveLength(4)
     expect(snapshot(current)).not.toHaveProperty('metadata')
     expect(snapshot(current)).not.toHaveProperty('id')
   })
@@ -82,20 +61,55 @@ describe('document changes since the last save', () => {
     }
   })
 
-  it('keeps an explicit empty Markdown draft distinct from a never opened tab', () => {
+  it('does not report a new empty Markdown buffer as a content edit', () => {
     const original = { ...saved, markdownCode: undefined }
-    const tab = compare(original, { ...saved, markdownCode: '' }).tabs[0]
-    expect(tab).toMatchObject({ count: 1, before: 'Not initialized', after: 'Empty document' })
-    expect(restorePatch(original, DiagramType.Markdown)).toHaveProperty('markdownCode', undefined)
-    expect(undoPatch(original, { ...saved, markdownCode: '' }, tab, 0)).toHaveProperty('markdownCode', undefined)
+    expect(compare(original, { ...saved, markdownCode: '' }).count).toBe(0)
+    expect(compare(saved, { ...saved, markdownCode: '' }).count).toBe(1)
   })
 
   it('keeps sources available without a misleading total for large comparisons', () => {
     const code = 'a\n'.repeat(8100)
     const result = compare(saved, { ...edits, code })
     expect(result.tabs[0]).toMatchObject({ aligned: null, count: null, before: 'A', after: code.slice(0, -1) })
-    expect(undoPatch(saved, { ...edits, code }, result.tabs[0], 0)).toBeNull()
     expect(result.count).toBeNull()
     expect(changeLabel(result.count)).toBe('Changes detected')
+  })
+})
+
+describe('applying a reviewed selection', () => {
+  it('batches independently selected replacements, additions and deletions without touching the other buffers', () => {
+    const selection = new Map([
+      [DiagramType.Sequence, new Set([0])],
+      [DiagramType.Mermaid, new Set([0, 5])],
+    ] as const)
+    const patch = undoPatch(saved, edits, compare(saved, edits), selection)
+    expect(patch).toEqual({ code: 'A', mermaidCode: 'a\nb\ny\nc\nd\ne' })
+    selection.set(DiagramType.Mermaid, new Set([2]))
+    expect(undoPatch(saved, edits, compare(saved, edits), selection).mermaidCode).toBe('x\nb\nc\nd')
+  })
+
+  it('preserves indentation, trailing spaces, mixed separators and an intentional final blank line', () => {
+    const current = { ...saved, mermaidCode: 'X\r\nb\n  C  \r\nd\r\ne\r\n\r\n' }
+    const patch = undoPatch(saved, current, compare(saved, current), new Map([[DiagramType.Mermaid, new Set([0])]]))
+    expect(patch.mermaidCode).toBe('a\r\nb\n  C  \r\nd\r\ne\r\n\r\n')
+  })
+
+  it('restores an absent Markdown buffer exactly and never resets the editor type', () => {
+    const baseline = { ...saved, markdownCode: undefined }
+    const current = { ...edits, diagramType: DiagramType.Markdown, title: 'New' }
+    const result = compare(baseline, current)
+    expect(undoPatch(baseline, current, result, new Map([[DiagramType.Markdown, new Set([0])]])))
+      .toStrictEqual({ markdownCode: undefined })
+    expect(discardPatch(baseline, result, DiagramType.Sequence)).toStrictEqual({ code: 'A' })
+    expect(discardPatch(baseline, result, 'all')).not.toHaveProperty('diagramType')
+    expect(compare(baseline, { ...current, ...discardPatch(baseline, result, 'all') }).count).toBe(0)
+  })
+
+  it('mirrors info.title without serializing a partially restored JSON spec', () => {
+    const code = '{\n  "info": {"title":"Orders"},\n  "paths": {},\n  "tags": []\n}'
+    const api = { ...saved, diagramType: DiagramType.OpenApi, code }
+    const current = { ...api, code: code.replace('Orders', 'Sales').replace('[]', '[ ]'), title: 'Sales' }
+    const patch = undoPatch(api, current, compare(api, current), new Map([[DiagramType.OpenApi, new Set([1])]]))
+    expect(patch).toEqual({ code: code.replace('[]', '[ ]'), title: 'Orders' })
   })
 })

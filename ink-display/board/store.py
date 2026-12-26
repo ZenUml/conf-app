@@ -18,7 +18,7 @@ INTERVALS = {"tokens": 300, "revenue": 3600, "gcp": 300, "aws": 300, "waiting": 
 STALE_FACTOR = 3
 PARTIAL_RETRY_SECONDS = 3600  # data saved with "partial": true (a source got only part) is fetched again sooner
 RETRY_SECONDS = 60  # a failing fetcher is not retried more often than this
-COOLDOWN_GROUPS = {"figmamcp": "mixpanel", "diagramly": "mixpanel", "mixpanel": "mixpanel"}  # sites catches its own Mixpanel failure
+COOLDOWN_GROUPS = {"figmamcp": "mixpanel", "diagramly": "mixpanel", "mixpanel": "mixpanel"}
 COOLDOWN_SECONDS = 15 * 60
 COOLDOWN_MAX_SECONDS = 60 * 60
 DEFAULT_DIR = Path.home() / ".local/share/remarkable-board/cache"
@@ -46,7 +46,28 @@ class Store:
 
     def load(self, name: str):
         record = self._read(name)
-        return record[1] if record else None
+        if record is None:
+            return None
+        data = record[1]
+        if name != "sites" or not isinstance(data, dict) or data.get("forge_marketplace_only"):
+            return data
+        # A pre-upgrade cache may contain activity from a past Mixpanel read.
+        funnel = data.get("funnel") or {}
+        cohorts = data.get("cohorts") or {}
+        verified = {}
+        for window in ("now", "before"):
+            legacy = funnel.get(window) or [None]
+            metrics = cohorts.get(window) or {}
+            installed = metrics.get("installed", legacy[0]) if not data.get("install_error") else None
+            verified[window] = [installed, None, None, None, metrics.get("commercial")]
+        rows = []
+        for row in data.get("rows") or []:
+            kind = row.get("kind")
+            site = row.get("name", "")
+            licence_event = kind in ("trial", "paid") or site.endswith((" trial", " paid"))
+            rows.append({**row, "name": f"{site} {kind}" if kind in ("trial", "paid") else site,
+                         "steps": [None if licence_event else True, None, None, None, None]})
+        return {**data, "funnel": verified, "rows": rows}
 
     def record(self, name: str):
         """(fetched_at, data) of the cached section, or None."""
@@ -66,6 +87,9 @@ class Store:
         record = self._read(name)
         if record is None:
             return True
+        if (name == "sites" and isinstance(record[1], dict)
+                and ("funnel" in record[1] or "cohorts" in record[1]) and not record[1].get("activity_feed_checked")):
+            return True  # replace the retired cache schema on the first refresh
         age = (now - record[0]).total_seconds()
         partial = isinstance(record[1], dict) and record[1].get("partial")
         return age >= (min(INTERVALS[name], PARTIAL_RETRY_SECONDS) if partial else INTERVALS[name])

@@ -77,6 +77,27 @@ describe('Editor', () => {
     expect(view.state.doc.toString()).toBe('Client')
   })
 
+  it('keeps undo history separate for each editor tab', async () => {
+    store.commit('updateCode2', 'first')
+    store.commit('updateMermaidCode', 'saved')
+    const wrapper = shallowMount(Editor, { global: { plugins: [store] } })
+    const view = (wrapper.vm as any).cmView
+    view.dispatch({ changes: { from: 5, insert: ' edit' } })
+    store.commit('updateDiagramType', DiagramType.Mermaid)
+    await nextTick()
+    expect(undo(view)).toBe(false)
+    view.dispatch({ changes: { from: 5, insert: ' edit' } })
+    store.commit('updateDiagramType', DiagramType.Sequence)
+    await nextTick()
+    expect(undo(view)).toBe(true)
+    expect(store.state.diagram.code).toBe('first')
+    store.commit('updateDiagramType', DiagramType.Mermaid)
+    await nextTick()
+    expect(view.state.doc.toString()).toBe('saved edit')
+    expect(undo(view)).toBe(true)
+    expect(view.state.doc.toString()).toBe('saved')
+  })
+
   it('isolates undo on tab switches and forgets only discarded buffers', async () => {
     store.commit('updateCode2', 'first')
     store.commit('updateMermaidCode', 'saved')
@@ -101,6 +122,23 @@ describe('Editor', () => {
     await nextTick()
     expect(undo(view)).toBe(false)
     expect(view.state.doc.toString()).toBe('saved')
+  })
+
+  it('updates the visible source after review without recreating a missing buffer', async () => {
+    store.commit('updateDiagramType', DiagramType.Markdown)
+    store.commit('updateMarkdownCode', '# Draft')
+    const wrapper = shallowMount(Editor, { global: { plugins: [store] } })
+    const view = (wrapper.vm as any).cmView
+
+    store.commit('restoreReviewedChanges', { markdownCode: undefined })
+    await nextTick()
+    expect(view.state.doc.toString()).toBe('')
+    expect(undo(view)).toBe(false)
+    expect(store.state.diagram.markdownCode).toBeUndefined()
+    expect(store.state.diagram.diagramType).toBe(DiagramType.Markdown)
+
+    view.dispatch({ changes: { from: 0, insert: '# New edit' } })
+    expect(store.state.diagram.markdownCode).toBe('# New edit')
   })
 
   it('should render correctly', () => {

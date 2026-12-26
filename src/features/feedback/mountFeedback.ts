@@ -45,6 +45,8 @@ export function installFeedbackHost(forgeContext: Record<string, any>): void {
  * Then the small gate chunk reads the reader's permissions; a reader who cannot
  * comment, or whose permission read failed, reads only (F26): pins, cards and
  * the list, no Comment button, reply box, Resolve or Move pin.
+ * The page url is followed only past the gate: a comment's back-link clicked in
+ * this tab does not reload the macro (F1).
  * Not in the Confluence page editor (`extension.isEditing`): the page there is
  * an unsaved edit, and a back-link would point at the editor.
  */
@@ -54,6 +56,8 @@ async function offerDiagramComments(forgeContext: Record<string, any>): Promise<
   const { passCommentGate } = await import('@/features/diagramComments/commentGate')
   const gate = await passCommentGate(forgeContext)
   if (!gate) return null
+  const { followDiagramLinks } = await import('@/features/diagramLink/linkReveal')
+  void followDiagramLinks(forgeContext)
   const { startDiagramComments } = await import('@/features/diagramComments/mountDiagramComments')
   return startDiagramComments(forgeContext, gate)
 }

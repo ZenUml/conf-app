@@ -1001,3 +1001,160 @@ test.describe('PlantUML Export', () => {
     expectRealDiagram(await downloadedPngSize(download), 'annotated PlantUML export');
   });
 });
+
+// ─── Sequence capture fidelity ───
+
+// The PNG must look like the page. A unit test cannot rasterise, so this one
+// captures the real renderer output in a browser and reads pixels where the page
+// draws each element. It also fails if a @zenuml/core upgrade starts painting
+// these elements with a class captureBlob does not carry over.
+test('a Sequence PNG matches the page for self-calls, groups and REF', async ({ page }) => {
+  // The stock fixture has a group and a REF; turn one of its messages into a self-call.
+  await page.route('**/custom-content-by-id-v1-diagram-sequence.json*', async (route) => {
+    const response = await route.fetch();
+    const body = (await response.text()).replaceAll('PurchaseService.createPO(order)', 'validate(order)');
+    await route.fulfill({ response, body });
+  });
+  await waitForViewerReady(page);
+  await expect(page.locator('.message.self svg.arrow > path')).toHaveCount(1);
+
+  const pixels = await page.evaluate(async () => {
+    const SCALE = 4;
+    const modulePath = '/src/model/captureBlob.ts';
+    const { captureBlob } = await import(/* @vite-ignore */ modulePath);
+    const root = document.querySelector<HTMLElement>('.screen-capture-content')!;
+    const origin = root.getBoundingClientRect();
+    const read = async (backgroundColor?: string) => {
+      const image = await createImageBitmap(await captureBlob(root, { skipFonts: true, pixelRatio: SCALE, backgroundColor }));
+      const context = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
+      context.drawImage(image, 0, 0);
+      /** Darkest red channel and lowest alpha in a CSS-pixel box of the page. */
+      return (x: number, y: number, width: number, height: number) => {
+        const { data } = context.getImageData(
+          Math.round((x - origin.left) * SCALE), Math.round((y - origin.top) * SCALE),
+          Math.round(width * SCALE), Math.round(height * SCALE),
+        );
+        let darkest = 255;
+        let alpha = 255;
+        for (let i = 0; i < data.length; i += 4) {
+          darkest = Math.min(darkest, data[i]);
+          alpha = Math.min(alpha, data[i + 3]);
+        }
+        return { darkest, alpha };
+      };
+    };
+    const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+    const loop = box('.message.self svg.arrow > path');
+    const group = box('.zenuml .stroke-skin-group');
+    const refLabel = box('.fragment-ref .polygon-content');
+    const frame = box('.zenuml .frame');
+    const onWhite = await read('white');
+    const onTransparent = await read();
+    return {
+      loopInside: onWhite(loop.left + 16, loop.top + 4, 8, 5).darkest,
+      loopRightEdge: onWhite(loop.right - 2, loop.top + 5, 4, 3).darkest,
+      groupLeftEdge: onWhite(group.left - 2, group.top + 20, 4, 40).darkest,
+      refLabelCorner: onWhite(refLabel.left + 2, refLabel.top + 1, 3, 3).darkest,
+      frameOnWhite: onWhite(frame.left + 4, frame.bottom - 12, 4, 4),
+      frameOnTransparent: onTransparent(frame.left + 4, frame.bottom - 12, 4, 4),
+    };
+  });
+
+  expect.soft(pixels.loopInside, 'inside of the self-call loop').toBeGreaterThan(240);
+  expect.soft(pixels.loopRightEdge, 'line of the self-call loop').toBeLessThan(120);
+  expect.soft(pixels.groupLeftEdge, 'dashed outline of the group').toBeLessThan(180);
+  expect.soft(pixels.refLabelCorner, 'background of the REF label').toBeGreaterThan(240);
+  expect.soft(pixels.frameOnWhite).toEqual({ darkest: 255, alpha: 255 });
+  expect.soft(pixels.frameOnTransparent.alpha, 'frame on a transparent background').toBe(0);
+});
+
+// Export PNG on a Confluence page opens its own host, where the diagram element has
+// `overflow: auto` and its content can be 1px taller than its box. The page shows no
+// scrollbar for that, but the PNG had a grey bar down its right side.
+test('a Sequence PNG has no scrollbar when the diagram overflows its box', async ({ page }) => {
+  await waitForViewerReady(page);
+  const changed = await page.evaluate(async () => {
+    const modulePath = '/src/model/captureBlob.ts';
+    const { captureBlob } = await import(/* @vite-ignore */ modulePath);
+    const root = document.querySelector<HTMLElement>('.screen-capture-content')!;
+    const diagram = root.querySelector<HTMLElement>('.zenuml.sequence-diagram')!;
+    /** The strip at the right edge of the diagram, where a scrollbar is drawn. */
+    const strip = async () => {
+      const image = await createImageBitmap(await captureBlob(root, { skipFonts: true, pixelRatio: 1, backgroundColor: 'white' }));
+      const context = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
+      context.drawImage(image, 0, 0);
+      const origin = root.getBoundingClientRect();
+      const box = diagram.getBoundingClientRect();
+      return context.getImageData(Math.round(box.right - origin.left) - 16, Math.round(box.top - origin.top), 16, Math.round(box.height) - 4).data;
+    };
+    const height = diagram.getBoundingClientRect().height;
+    diagram.style.height = `${height}px`;
+    diagram.style.overflow = 'hidden';
+    const without = await strip();
+    diagram.style.overflow = 'auto';
+    const filler = document.createElement('div');
+    filler.style.cssText = `position: absolute; left: 0; top: 0; width: 1px; height: ${diagram.clientHeight + 1}px;`;
+    diagram.appendChild(filler);
+    const overflows = diagram.scrollHeight > diagram.clientHeight;
+    const withOverflow = await strip();
+    let pixels = 0;
+    for (let i = 0; i < without.length; i += 4) if (Math.abs(without[i] - withOverflow[i]) > 40) pixels += 1;
+    return { overflows, sampled: without.length / 4, pixels };
+  });
+  expect(changed.overflows).toBe(true);
+  expect(changed.sampled).toBeGreaterThan(1000);
+  expect(changed.pixels, 'pixels a scrollbar changed').toBe(0);
+});
+
+// A dark theme paints light text and lines. On an opaque background the PNG must keep
+// the theme's own dark frame, and the preview must show the image that is downloaded.
+for (const [theme, frame] of [['theme-clean-dark', 31], ['theme-neon', 0]] as const) {
+  test(`${theme}: preview and download agree on White and on Transparent`, async ({ page }) => {
+    await page.addInitScript((value) => localStorage.setItem(`${location.hostname}-zenuml-conf-theme`, value), theme);
+    for (const background of ['white', 'transparent']) {
+      await waitForViewerReady(page);
+      await openExportModal(page);
+      await page.getByLabel('Image background', { exact: true }).selectOption(background);
+      await expect(page.getByText('Preparing preview…')).toHaveCount(0);
+      const preview = await page.locator('img[alt="Diagram preview"]').getAttribute('src');
+      const [download] = await Promise.all([page.waitForEvent('download'), exportButton(page).click()]);
+      const file = `data:image/png;base64,${readFileSync((await download.path())!).toString('base64')}`;
+      // Magenta shows through wherever the transparent image is transparent.
+      const result = await page.evaluate(async ({ urls, fill }) => {
+        const [shown, saved] = await Promise.all(urls.map(async (url) => {
+          const image = await createImageBitmap(await (await fetch(url)).blob());
+          const context = new OffscreenCanvas(240, 240).getContext('2d')!;
+          context.fillStyle = fill;
+          context.fillRect(0, 0, 240, 240);
+          context.drawImage(image, 0, 0, 240, 240);
+          return context.getImageData(0, 0, 240, 240).data;
+        }));
+        let difference = 0;
+        for (let i = 0; i < saved.length; i += 1) difference += Math.abs(saved[i] - shown[i]);
+        const corner = (232 * 240 + 228) * 4;
+        return { difference: difference / saved.length, frame: [...saved.slice(corner, corner + 4)] };
+      }, { urls: [preview!, file], fill: background === 'white' ? '#ffffff' : '#ff00ff' });
+      expect.soft(result.difference, `${background}: preview against download`).toBeLessThan(3);
+      expect.soft(result.frame, `${background}: diagram frame`).toEqual(background === 'white' ? [frame, frame, frame, 255] : [255, 0, 255, 255]);
+    }
+  });
+}
+
+for (const sandbox of ['seq-fullscreen', 'mermaid-fullscreen']) {
+  test(`${sandbox}: changing the background of a light diagram does not capture again`, async ({ page }) => {
+    await waitForViewerReady(page, sandbox);
+    await openExportModal(page);
+    await page.evaluate(() => {
+      const target = window as unknown as { previewCaptures: number };
+      target.previewCaptures = 0;
+      new MutationObserver(() => {
+        if (document.querySelector('.workspace-stage')?.textContent?.includes('Preparing preview')) target.previewCaptures += 1;
+      }).observe(document.querySelector('.workspace-stage')!, { childList: true, subtree: true });
+    });
+    for (const background of ['transparent', 'warm', 'cool', 'white']) {
+      await page.getByLabel('Image background', { exact: true }).selectOption(background);
+      await page.waitForTimeout(150);
+    }
+    expect(await page.evaluate(() => (window as unknown as { previewCaptures: number }).previewCaptures)).toBe(0);
+  });
+}

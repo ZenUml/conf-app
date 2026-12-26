@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { defineComponent } from 'vue';
 import { bootstrapForgeViewer, publishLoadedDiagram } from '@/utils/viewerBootstrap';
 import { DiagramType, NULL_DIAGRAM } from '@/model/Diagram/Diagram';
+import type { DiagramAttribution } from '@/model/DiagramAttribution';
 import store from '@/model/store2';
 import globals from '@/model/globals';
 import { mountRoot } from '@/mount-root';
@@ -57,12 +58,12 @@ vi.mock('@/utils/renderCache/contentCacheStore', async () => {
   const actual = await vi.importActual<typeof import('@/utils/renderCache/contentCacheStore')>(
     '@/utils/renderCache/contentCacheStore',
   );
-  let map = new Map<string, { doc: string; hash: string }>();
+  let map = new Map<string, ReturnType<typeof actual.getCachedContent>>();
   return {
     hashContent: actual.hashContent,
     getCachedContent: vi.fn((id: string) => map.get(id)),
-    putCachedContent: vi.fn((id: string, doc: string) => {
-      map.set(id, { doc, hash: actual.hashContent(doc) });
+    putCachedContent: vi.fn((id: string, doc: string, attribution?: DiagramAttribution) => {
+      map.set(id, { doc, hash: actual.hashContent(doc), attribution });
       return true;
     }),
     _resetForTesting: vi.fn(() => {
@@ -377,6 +378,26 @@ describe('viewerBootstrap content SWR', () => {
     expect(mountRoot).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the authors with the cached doc, so the footer row is there before the fetch', async () => {
+    const cached = { customContentId: CC_ID, createdByAccountId: 'sam' };
+    const fresh = { ...cached, lastUpdatedByAccountId: 'maya' };
+    const open = (loadDiagram: () => Promise<any>) =>
+      bootstrapForgeViewer({ macroKind: 'openapi', content: Component, loadDiagram, resolveContentId: () => CC_ID });
+
+    await open(async () => ({ doc: cachedDiagram, attribution: cached }));
+    store.state.diagramAttribution = null;
+    const fetch = deferred<object>();
+    await open(() => fetch.promise);
+    expect(store.state.diagramAttribution).toEqual(cached);
+    fetch.resolve({ doc: cachedDiagram, attribution: fresh });
+    await flushMicrotasks();
+    expect(store.state.diagramAttribution).toEqual(fresh);
+
+    await open(async () => ({ doc: undefined, loadError: { httpStatus: 500 } }));
+    await flushMicrotasks();
+    expect(store.state.diagramAttribution).toEqual(fresh);
+  });
+
   // Board must not be served from a cached Diagram-era body, but disabling the
   // cache for Board also skipped the putCachedContent write, so the entry went
   // stale for the Diagram mode too. Validate the CACHED doc instead and fall
@@ -488,7 +509,7 @@ describe('viewerBootstrap content SWR', () => {
     expect(backupAfterRender).not.toHaveBeenCalled(); // stale cached pixels are not the fresh source
     reportOpenApiRender(freshDiagram.code);
     expect(backupAfterRender).toHaveBeenCalledWith(freshDiagram);
-    expect(putCachedContent).toHaveBeenCalledWith(CC_ID, JSON.stringify(freshDiagram));
+    expect(putCachedContent).toHaveBeenCalledWith(CC_ID, JSON.stringify(freshDiagram), null);
   });
 
   it('background revalidate does not republish when the content is unchanged', async () => {
@@ -648,7 +669,7 @@ describe('viewerBootstrap content SWR', () => {
     });
 
     expect(getTimings().content_source).toBe('fetch');
-    expect(putCachedContent).toHaveBeenCalledWith(CC_ID, JSON.stringify(loaded));
+    expect(putCachedContent).toHaveBeenCalledWith(CC_ID, JSON.stringify(loaded), null);
   });
 
   it('a cache hit that fails to JSON.parse falls back to a live fetch instead of throwing', async () => {

@@ -240,6 +240,21 @@ describe("trackAnalyticsEvent", () => {
     vi.mocked(Date.now).mockRestore();
   });
 
+  it('removes SDK URL fields from welcome events even on a page banner without affecting other events', async () => {
+    vi.stubEnv('PRODUCT_TYPE', 'lite');
+    vi.mocked(forgeGlobal).forgeContext = { moduleKey: 'zenuml-page-banner', extension: {} } as any;
+    await _awaitableTrackAnalyticsEvent('welcome_dismissed', { feature_area: 'lite_welcome', surface: 'welcome_dialog', welcome_close_method: 'host_close' });
+    const hook = vi.mocked(mixpanel.init).mock.calls[0][1]?.hooks?.before_send_events;
+    vi.unstubAllEnvs();
+    expect(hook).toBeTypeOf('function');
+    const addresses = { $current_url: 'secret', $referrer: 'secret', $referring_domain: 'secret',
+      $initial_referrer: 'secret', $initial_referring_domain: 'secret', $pathname: 'secret', $host: 'secret' };
+    for (const event of ['welcome_dismissed', 'welcome_shown', 'welcome_tab_changed', 'welcome_gallery_clicked', 'welcome_gallery_viewed', 'welcome_example_opened']) {
+      expect(hook!({ event, properties: { ...addresses, product_type: 'lite' } })?.properties).toEqual({ product_type: 'lite' });
+    }
+    expect(hook!({ event: 'other', properties: { ...addresses } })?.properties).toEqual(addresses);
+  });
+
   it('records the mounted title-draft iframe at 100% without a Forge flag wait', async () => {
     vi.mocked(forgeGlobal).forgeContext = {
       localId: 'modal-abc', moduleKey: 'zenuml-page-banner',
@@ -1333,6 +1348,13 @@ describe("trackAnalyticsEvent", () => {
     } as const;
 
     beforeEach(() => {
+      // jsdom queues a 0 ms storage-event timer for every localStorage write
+      // that changes a value, and tracking caches the account id on first use.
+      // Cache it here, before the clock is faked, so only product timers count
+      // and test order cannot matter. The clear() makes a wrong key fail every
+      // run instead of only when a test of this group happens to run first.
+      localStorage.clear();
+      localStorage.setItem("zenumlAccountId:example.atlassian.net", "user-123");
       vi.useFakeTimers();
       macroContext();
     });
@@ -1439,10 +1461,6 @@ describe("trackAnalyticsEvent", () => {
           .mocked(mixpanel.track)
           .mock.calls.some(([name]) => name === "analytics_init_degraded"),
       ).toBe(false);
-      // jsdom queues a 0 ms storage-event timer when the account id is cached
-      // for the first time in a file; flush it so only a product timer can
-      // remain. Whether an earlier test cached the id used to decide this test.
-      await vi.advanceTimersByTimeAsync(0);
       // No dangling timer keeps the iframe or the test alive.
       expect(vi.getTimerCount()).toBe(0);
     });
@@ -2228,7 +2246,7 @@ describe("trackAnalyticsEvent — Clarity replay super-properties", () => {
   ])("registers %j as %j", async (result, expected) => {
     vi.mocked(startClarityReplay).mockResolvedValue(result as any);
     await _awaitableTrackAnalyticsEvent("macro_viewed", { feature_area: "macro", surface: "viewer" });
-    await vi.waitFor(() => expect(mixpanel.register).toHaveBeenCalledWith(expected));
+    await vi.waitFor(() => expect(mixpanel.register).toHaveBeenCalledWith(expected, { persistent: false }));
   });
 
   it("reports the run a host asked for, not the earlier skipped_surface answer", async () => {
@@ -2239,9 +2257,9 @@ describe("trackAnalyticsEvent — Clarity replay super-properties", () => {
       .mockResolvedValue({ outcome: "started", sessionId: "s2" } as any);
     await _awaitableTrackAnalyticsEvent("insert_hint_shown", { feature_area: "insert_hint", surface: "page_banner" } as any);
     await vi.waitFor(() =>
-      expect(mixpanel.register).toHaveBeenCalledWith({ clarity_replay_outcome: "started", clarity_session_id: "s2" }),
+      expect(mixpanel.register).toHaveBeenCalledWith({ clarity_replay_outcome: "started", clarity_session_id: "s2" }, { persistent: false }),
     );
-    expect(mixpanel.register).not.toHaveBeenCalledWith({ clarity_replay_outcome: "skipped_surface" });
+    expect(mixpanel.register).not.toHaveBeenCalledWith({ clarity_replay_outcome: "skipped_surface" }, { persistent: false });
   });
 
   it("registers the player link of a started recording", async () => {
@@ -2253,7 +2271,7 @@ describe("trackAnalyticsEvent — Clarity replay super-properties", () => {
         clarity_replay_outcome: "started",
         clarity_session_id: "s9",
         clarity_replay_url: url,
-      }),
+      }, { persistent: false }),
     );
   });
 
@@ -2264,13 +2282,14 @@ describe("trackAnalyticsEvent — Clarity replay super-properties", () => {
     await _awaitableTrackAnalyticsEvent("macro_viewed", { feature_area: "macro", surface: "viewer" });
     await vi.waitFor(() => expect(mixpanel.unregister).toHaveBeenCalledWith("clarity_session_id"));
     expect(mixpanel.unregister).toHaveBeenCalledWith("clarity_replay_url");
+    expect(mixpanel.unregister).toHaveBeenCalledWith("clarity_replay_outcome");
   });
 
   it("startClarityReplayFor asks for the surface and registers its outcome", async () => {
     vi.mocked(startClarityReplay).mockResolvedValue({ outcome: "started", sessionId: "s3" } as any);
     startClarityReplayFor("insert_hint");
     await vi.waitFor(() =>
-      expect(mixpanel.register).toHaveBeenCalledWith({ clarity_replay_outcome: "started", clarity_session_id: "s3" }),
+      expect(mixpanel.register).toHaveBeenCalledWith({ clarity_replay_outcome: "started", clarity_session_id: "s3" }, { persistent: false }),
     );
     expect(startClarityReplay).toHaveBeenCalledWith({ surface: "insert_hint" });
   });

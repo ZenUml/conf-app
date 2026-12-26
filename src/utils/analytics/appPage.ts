@@ -1,6 +1,5 @@
 import forgeGlobal from '@/model/globals/forgeGlobal'
 import globals from '@/model/globals'
-import { getClientDomain } from '@/utils/ContextParameters/ContextParameters'
 import { forgeRequest } from '@/utils/requestUtil'
 import { getPlanUsage, type PlanUsage } from '@/apis/planUsage'
 import { isViewerSiteAdmin } from '@/utils/siteAdmin'
@@ -78,7 +77,7 @@ export function usageFactsFrom(usage: PlanUsage | null, productType: string | un
 
 async function usageFacts(productType: string | undefined): Promise<UsageFacts> {
   if (productType !== 'lite') return { usageState: 'no_limit' }
-  const usage = await getPlanUsage(getClientDomain() || 'unknown_atlassian_domain').catch(() => null)
+  const usage = await getPlanUsage().catch(() => null)
   return usageFactsFrom(usage, productType)
 }
 

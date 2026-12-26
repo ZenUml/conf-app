@@ -1895,8 +1895,7 @@ export const StagedHeaderCommentsEmbed: Story = {
   },
 } as unknown as Story
 
-/** The More (⋯) menu open: the former bottom-pill actions, then debug info.
- *  Versions is developer-only (localStorage.zenumlDebug, IMPACT-MAP F70). */
+/** The More (⋯) menu open: the former bottom-pill actions, then debug info. */
 export const StagedHeaderMoreMenuOpen: Story = {
   name: 'Staged header — More menu open',
   args: { columnWidth: 760 },
@@ -1914,7 +1913,7 @@ export const StagedHeaderMoreMenuOpen: Story = {
     await userEvent.click(canvas.getByRole('button', { name: 'More' }))
     const menu = await canvas.findByRole('menu', { name: 'More actions' })
     await expect(within(menu).getAllByRole('menuitem').map((item: HTMLElement) => item.textContent?.trim())).toEqual([
-      'Copy diagram link', 'Export PNG', 'Download debug info',
+      'Copy diagram link', 'Export PNG', 'Version history', 'Download debug info',
     ])
     await expect(within(menu).queryByText('Copy page link')).toBeNull()
   },
@@ -1943,16 +1942,15 @@ export const StagedHeaderFullscreen: Story = {
     await expect(canvas.queryByTestId('fullscreen-exit')).toBeNull()
     await expect(canvas.queryByTestId('viewer-type-chip')).toBeNull()
     await expect(canvas.queryByRole('button', { name: 'Page link' })).toBeNull()
-    await expect(canvas.queryByRole('button', { name: 'Versions' })).toBeNull()
+    await expect(canvas.queryByRole('button', { name: 'Version history' })).toBeNull()
     await expect(canvas.getByRole('button', { name: 'Diagram link' })).toBeVisible()
     await expect(canvas.getByRole('button', { name: 'Export PNG' })).toBeVisible()
     await userEvent.click(canvas.getByRole('button', { name: 'More' }))
     const menu = await canvas.findByRole('menu', { name: 'More actions' })
-    // Versions is developer-only (F70), so debug info stands alone.
     await expect(within(menu).getAllByRole('menuitem').map((item: HTMLElement) => item.textContent?.trim())).toEqual([
-      'Download debug info',
+      'Version history', 'Download debug info',
     ])
-    await expect(within(menu).queryByRole('separator')).toBeNull()
+    await expect(within(menu).getByRole('separator')).toBeVisible()
   },
 }
 
@@ -2101,7 +2099,8 @@ Customer->Gateway.placeOrder(request) {
 function sequenceFullscreenDecorator(code: string, extras: { byline?: boolean; watermark?: boolean } = {}) {
   return () => {
     configureStory({ diagramType: DiagramType.Sequence, title: 'Order flow', code, fullscreenMode: true })
-    if (extras.byline) store.commit('setDiagramAttribution', { customContentId: 'storybook-content-778899' })
+    if (extras.byline) store.commit('setDiagramAttribution', { customContentId: 'storybook-content-778899', createdByAccountId: 'sam', createdAt: '2026-12-10T09:08:00' })
+    stubResponses.users.sam = { displayName: 'Sam Rivera' }
     if (extras.watermark) {
       ;(useCustomerSuccessService as any).__resetForTests()
       stubResponses.remote.push({
@@ -2125,6 +2124,29 @@ export const SequenceFullscreenSmallAtRest: Story = {
   name: 'Fullscreen — ZenUML small diagram at rest',
   parameters: { layout: 'fullscreen' },
   decorators: [sequenceFullscreenDecorator(SAMPLE_SEQUENCE)],
+  render: () => renderZenUmlFullscreenViewer(),
+}
+
+const SAMPLE_SEQUENCE_CAPTURE = `title Order capture
+Client
+group Billing {
+  OrderService
+  InvoiceService
+}
+Client->OrderService.placeOrder() {
+  validate()
+  ref("Payment details", InvoiceService)
+  InvoiceService.create()
+}`
+
+/**
+ * The three elements a PNG once drew wrong: a self-call, a group outline and a
+ * REF box. Use Export PNG here and compare the preview with the diagram.
+ */
+export const SequenceFullscreenExportFidelity: Story = {
+  name: 'Fullscreen — ZenUML self-call, group and REF for Export PNG',
+  parameters: { layout: 'fullscreen' },
+  decorators: [sequenceFullscreenDecorator(SAMPLE_SEQUENCE_CAPTURE)],
   render: () => renderZenUmlFullscreenViewer(),
 }
 

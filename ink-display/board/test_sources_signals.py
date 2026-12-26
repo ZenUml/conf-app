@@ -13,7 +13,8 @@ NOW = dt.datetime(2026, 12, 4, 10, 0, tzinfo=MEL)
 
 
 def item(customer, since, ask="approve a reply draft", source="email", ref=None):
-    out = {"customer": customer, "ask": ask, "waiting_since": since, "source": source}
+    out = {"customer": customer, "what": "The customer requested a response", "ask": ask,
+           "kind": "reply", "waiting_since": since, "source": source}
     if ref:
         out["ref"] = ref
     return out
@@ -68,7 +69,7 @@ class WaitingTest(unittest.TestCase):
     def test_fetch_reads_the_inbox_without_writing(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "customers-waiting.json"
-            path.write_text(json.dumps(self.DOC))
+            path.write_text(json.dumps(dict(self.DOC, schema_version=2)))
             before = path.stat().st_mtime_ns
             self.assertEqual(waiting.fetch(path, NOW)["count"], 3)
             self.assertEqual(path.stat().st_mtime_ns, before)

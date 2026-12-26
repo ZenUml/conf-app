@@ -172,7 +172,10 @@ async function initializeMacro() {
       content: AsyncApiMacroViewer,
       contentProps: { doc, loadError, hideEdit: isEmbedMacro },
       macroKind: 'asyncapi',
-    })) return
+    })) {
+      publishDiagramAttribution(attribution)
+      return
+    }
     // mountRoot stuffs doc into the vuex store, but our Vue wrapper reads
     // from a `doc` prop (matches OpenApiViewer's signature). Pass it via
     // the props arg too — same for loadError, propagated from the

@@ -1,3 +1,4 @@
+import { currentMermaidBackup } from '../src/lib/mermaidBackup';
 import { toClientDomain } from "../src/lib/clientDomain";
 import { isConfluenceId } from "./utils/ids";
 import { OkResponse } from "./OkResponse";
@@ -72,9 +73,9 @@ import { decideDecemberEmergencySample } from "../src/lib/decemberEmergencySampl
 //                            `contentType: 'application/json'`.
 //
 // Response (always HTTP 200 so callRemote doesn't throw on logical failures)
-//   success: { ok: true,  attachmentId: string, versionNumber: number }
+//   success: { ok: true,  attachmentId: string, versionNumber: number, lookupStatus?: number }
 //   queued:  { ok: true,  queued: true }              (async mode)
-//   failure: { ok: false, status: number, body: string }
+//   failure: { ok: false, status: number, body: string, lookupStatus?: number }
 // The frontend wraps `{ ok:false }` in AttachmentUploadHttpError so the existing
 // `http_<status>` analytics labels stay path-agnostic.
 //
@@ -117,9 +118,12 @@ const ALLOWED_CONTENT_TYPES: Record<string, string> = {
 // path carries ~34% of all upload attempts (#392).
 type UploadStage = 'read_check' | 'upload' | 'properties_put' | 'handler_error';
 
-type UploadResult =
+// `lookupStatus`: HTTP status of the same-name lookup, set only when one ran
+// and Confluence answered it.
+type UploadResult = (
   | { ok: true; attachmentId: string; versionNumber: number }
-  | { ok: false; status: number; body: string; stage: UploadStage; pageStatus?: string };
+  | { ok: false; status: number; body: string; stage: UploadStage; pageStatus?: string }
+) & { lookupStatus?: number };
 
 interface Env {
   MIXPANEL_TOKEN?: string;
@@ -244,6 +248,7 @@ async function reportAsyncOutcome(
         cloud_id: forgeContext?.cloudId,
         client_domain: clientDomain,
         from_save: true,
+        lookup_http_status: result.lookupStatus,
         ...(result.ok
           ? { attachment_id: result.attachmentId, version_number: result.versionNumber }
           : {
@@ -317,6 +322,15 @@ async function doUpload(
   }
 
   // ---- upload the attachment data as the app -----------------------------
+  // The editor has already closed by the time a queued upload runs. Only
+  // the source still saved in Confluence can replace this macro's PNG.
+  const mermaidId = p.contentType === 'image/png' && p.hash.endsWith('|mermaid|itxt:v1')
+    && /^zenuml-(\d+)\.png$/.exec(p.attachmentName)?.[1];
+  if (mermaidId && !await currentMermaidBackup(mermaidId, p.hash.split('|')[0], path =>
+    fetch(apiBaseUrl + path, { method: 'GET', headers: { Authorization: `Bearer ${userToken}` } }))) {
+    return { ok: false, status: 409, stage: 'upload', body: 'Mermaid source superseded' };
+  }
+
   const blob = new Blob([p.bytes], { type: p.contentType });
   const form = new FormData();
   form.append('minorEdit', 'true');
@@ -352,15 +366,24 @@ async function doUpload(
     return response.status;
   };
   let uploadStatus = statusOf(uploadResp, uploadText);
+  let lookupStatus: number | undefined;
   if (!attachmentId && uploadStatus === 400 && /Cannot add a new attachment with same file name/i.test(uploadText)) {
-    // The v2 existence gate can miss a name already visible to v1, including a
-    // competing upload. Re-read as the app and retry at most one data POST.
-    // The caller's page read check above still applies to every write.
+    // The caller's existence check can miss a name Confluence already holds,
+    // including a competing upload. Look it up as the app and retry at most one
+    // data POST. The caller's page read check above still applies to every
+    // write. v2 only: the v1 attachment list answers 410 to the app.
     let existing: any;
     try {
-      const lookup = await fetch(`${attachmentBase}?filename=${encodeURIComponent(p.attachmentName)}&expand=version,metadata`, {
+      const lookup = await fetch(`${apiBaseUrl}/api/v2/pages/${p.pageId}/attachments?filename=${encodeURIComponent(p.attachmentName)}`, {
         headers: { Accept: 'application/json', Authorization: `Bearer ${systemToken}` },
       });
+      lookupStatus = lookup.status;
+      if (!lookup.ok) console.warn(`forge-upload-attachment: same-name lookup ${lookup.status} page=${p.pageId} name=${p.attachmentName}`);
+      // Rate-limited: write nothing more, as the browser's own lookup does. A
+      // later view writes the attachment.
+      if (lookup.status === 429) {
+        return { ok: false, status: 429, body: 'same-name lookup rate-limited', stage: 'upload', pageStatus, lookupStatus };
+      }
       if (lookup.ok) {
         const results = JSON.parse(await lookup.text())?.results;
         if (Array.isArray(results)) existing = results
@@ -371,8 +394,8 @@ async function doUpload(
     if (existing) {
       attachmentId = String(existing.id);
       finalVersion = existing.version.number;
-      if (existing.metadata?.comment === p.hash) {
-        return { ok: true, attachmentId, versionNumber: finalVersion };
+      if (existing.comment === p.hash) {
+        return { ok: true, attachmentId, versionNumber: finalVersion, lookupStatus };
       }
       finalVersion += 1;
       uploadResp = await postData(`${attachmentBase}/${encodeURIComponent(attachmentId)}/data`);
@@ -408,7 +431,7 @@ async function doUpload(
   }
   if (uploadStatus >= 400 || !uploadResp.ok) {
     console.warn(`forge-upload-attachment: upload ${uploadStatus} page=${p.pageId} name=${p.attachmentName}: ${uploadText.slice(0, 200)}`);
-    return { ok: false, status: uploadStatus, body: uploadText.slice(0, 500), stage: 'upload', pageStatus };
+    return { ok: false, status: uploadStatus, body: uploadText.slice(0, 500), stage: 'upload', pageStatus, lookupStatus };
   }
 
   // New-attachment path: pull the id out of the v1 results envelope. For a
@@ -421,7 +444,7 @@ async function doUpload(
     // Non-JSON body — keep whatever id we already have.
   }
   if (!resolvedAttachmentId) {
-    return { ok: false, status: 502, body: `upload succeeded but response had no attachment id: ${uploadText.slice(0, 200)}`, stage: 'upload' };
+    return { ok: false, status: 502, body: `upload succeeded but response had no attachment id: ${uploadText.slice(0, 200)}`, stage: 'upload', lookupStatus };
   }
 
   // ---- mirror updateAttachmentProperties: stamp the comment as the app ----
@@ -446,10 +469,10 @@ async function doUpload(
   if (!putResp.ok) {
     const putText = await putResp.text();
     console.warn(`forge-upload-attachment: properties PUT ${putResp.status} attachment=${resolvedAttachmentId}: ${putText.slice(0, 200)}`);
-    return { ok: false, status: putResp.status, body: putText.slice(0, 500), stage: 'properties_put' };
+    return { ok: false, status: putResp.status, body: putText.slice(0, 500), stage: 'properties_put', lookupStatus };
   }
 
-  return { ok: true, attachmentId: String(resolvedAttachmentId), versionNumber: finalVersion };
+  return { ok: true, attachmentId: String(resolvedAttachmentId), versionNumber: finalVersion, lookupStatus };
 }
 
 export const onRequest = async ({
@@ -646,8 +669,8 @@ export const onRequest = async ({
     // the result, so run the write and surface it.
     const r = await doUpload(apiBaseUrl, systemToken, userToken, params);
     return r.ok
-      ? OkResponse({ ok: true, attachmentId: r.attachmentId, versionNumber: r.versionNumber })
-      : OkResponse({ ok: false, status: r.status, body: r.body });
+      ? OkResponse({ ok: true, attachmentId: r.attachmentId, versionNumber: r.versionNumber, lookupStatus: r.lookupStatus })
+      : OkResponse({ ok: false, status: r.status, body: r.body, lookupStatus: r.lookupStatus });
   } catch (e: any) {
     console.error('forge-upload-attachment: handler error', e);
     return OkResponse({ ok: false, status: 0, body: `resolver error: ${e?.name ?? 'Error'}: ${String(e?.message ?? e).slice(0, 200)}` });

@@ -49,13 +49,62 @@ export interface CaptureBlobOptions {
 }
 
 /**
- * Remove only the opaque canvas/frame surfaces emitted by @zenuml/core.
+ * The CSS that paints the children of @zenuml/core's inline <svg>s, and hides scrollbars.
+ *
+ * html-to-image inlines computed styles on HTML elements and on each <svg> root,
+ * but since 1.11.12 not on what is inside the <svg>. Core paints two of those with
+ * classes only: the self-call loop, which became a filled black block, and the
+ * dashed outline of a participant group, which disappeared. The clone keeps the
+ * classes, so it only needs their rules. `currentColor` resolves from the colour
+ * inlined on the <svg> root.
+ */
+function sequenceSvgPaintCss(source: HTMLElement): string {
+  const rules = [
+    '.zenuml .fill-none { fill: none; }',
+    '.zenuml .stroke-current { stroke: currentColor; }',
+    // The clone's fixed pixel sizes can leave a scrolling box 1px short, and an SVG
+    // drawn as an image paints the scrollbar that the page keeps hidden.
+    '.zenuml, .zenuml * { scrollbar-width: none !important; }',
+  ];
+  const groupOutline = source.querySelector('.zenuml .stroke-skin-group');
+  if (groupOutline) {
+    // A theme variable on the page; the clone has no theme, so use its value.
+    rules.push(`.zenuml .stroke-skin-group { stroke: ${window.getComputedStyle(groupOutline).getPropertyValue('stroke')}; }`);
+  }
+  return rules.join('\n');
+}
+
+/** Whether white text contrasts better than black text with an opaque `rgb()` surface (WCAG luminance). */
+function isDarkSurface(backgroundColor: string): boolean {
+  const rgb = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(backgroundColor);
+  if (!rgb) return false;
+  const [r, g, b] = rgb.slice(1).map((value) => {
+    const channel = Number(value) / 255;
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.179;
+}
+
+// Only the canvas and the outer frame. Core also puts `bg-skin-frame` on the REF
+// box, its label and the guards, where the fill hides the lines underneath.
+const SEQUENCE_SURFACES = '.bg-skin-canvas, .frame.bg-skin-frame';
+
+/** Whether a capture of `source` keeps a dark surface on an opaque background, so its pixels depend on the background. */
+export function keepsDarkSurface(source: HTMLElement): boolean {
+  return [...source.querySelectorAll(SEQUENCE_SURFACES)]
+    .some((surface) => isDarkSurface(window.getComputedStyle(surface).backgroundColor));
+}
+
+/**
+ * Remove only the opaque canvas/frame surfaces emitted by @zenuml/core, so the
+ * export background shows through. A dark surface stays when an opaque background
+ * is painted: the theme's light text and lines are unreadable without it.
  *
  * The source DOM is deliberately not touched: html-to-image has already
  * cloned and serialised it at this point. Participant fills, borders and
  * shadows use different classes and remain unchanged.
  */
-export function prepareSequenceCaptureSvg(svg: string, source: HTMLElement): string {
+export function prepareSequenceCaptureSvg(svg: string, source: HTMLElement, backgroundColor?: string): string {
   if (!source.matches('.zenuml') && !source.querySelector('.zenuml')) return svg;
 
   const comma = svg.indexOf(',');
@@ -69,14 +118,19 @@ export function prepareSequenceCaptureSvg(svg: string, source: HTMLElement): str
   const documentView = source.ownerDocument?.defaultView;
   const parser = documentView ? new documentView.DOMParser() : new DOMParser();
   const parsed = parser.parseFromString(sourceMarkup, 'image/svg+xml');
-  const surfaces = parsed.querySelectorAll('.bg-skin-canvas, .bg-skin-frame');
+  const surfaces = parsed.querySelectorAll<HTMLElement>(SEQUENCE_SURFACES);
   surfaces.forEach((surface) => {
+    // Through CSSOM: Chromium serialises the colour inside the `background` shorthand.
+    if (backgroundColor && isDarkSurface(surface.style.backgroundColor)) return;
     const style = surface.getAttribute('style') ?? '';
     const next = /(?:^|;)\s*background-color\s*:/i.test(style)
       ? style.replace(/background-color\s*:[^;]*/i, 'background-color: transparent')
       : `${style}${style && !style.trim().endsWith(';') ? ';' : ''}background-color: transparent;`;
     surface.setAttribute('style', next);
   });
+  const paint = parsed.createElementNS('http://www.w3.org/2000/svg', 'style');
+  paint.textContent = sequenceSvgPaintCss(source);
+  parsed.documentElement.appendChild(paint);
   const serialised = new XMLSerializer().serializeToString(parsed);
   return isDataUrl ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(serialised)}` : serialised;
 }
@@ -215,6 +269,7 @@ export async function captureBlob(
     prepareSequenceCaptureSvg(
       await htmlToImage.toSvg(node, fontEmbedCSS ? { ...options, fontEmbedCSS } : options),
       node,
+      options.backgroundColor,
     ));
   const svgDataUrl = await withCaptureStage('inline_images', () => inlineCaptureSvgImages(svg));
   const img = await withCaptureStage('svg_load', () => loadImage(svgDataUrl));

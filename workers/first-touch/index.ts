@@ -17,6 +17,9 @@
 // Secrets: MARKETPLACE_EMAIL, MARKETPLACE_TOKEN (FORGE_EMAIL / FORGE_API_TOKEN),
 //          GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN (support@zenuml.com, gmail.modify scope)
 
+import {
+  FULL_MARKETPLACE_COVERAGE_KEY, FULL_MARKETPLACE_COVERAGE_TTL, fullMarketplaceSnapshot,
+} from '../../functions/service/fullMarketplaceCoverage';
 import template from "./welcome-zenuml.html";
 import { APPS, type App, type Email, type Licence, localDate, mime, priorContactQuery, renderDraft, renderWelcome, select } from "./logic";
 import { applyInsertHint, CONTROL_2026_12_07, readPaywallSites, sha256Hex } from "./insertHint";
@@ -111,6 +114,19 @@ export async function run(env: Env, now = new Date()): Promise<RunResult> {
   const stamp = now.toISOString();
   const put = (site: string, row: LedgerRow) => (dry ? Promise.resolve() : env.KV.put(KEY(site), JSON.stringify(row)));
 
+  // Publish Full coverage independently of email eligibility and Gmail health.
+  // The same complete export is reused for welcome email selection below.
+  const full = await exportLicences(env, APPS.full);
+  if (!dry) {
+    try {
+      await env.KV.put(FULL_MARKETPLACE_COVERAGE_KEY, fullMarketplaceSnapshot(full, now), {
+        expirationTtl: FULL_MARKETPLACE_COVERAGE_TTL,
+      });
+    } catch (error) {
+      console.error('first-touch: Full Marketplace coverage refresh failed', error);
+    }
+  }
+
   // 1. Reconcile drafts still waiting for the owner.
   const waiting: string[] = [];
   for (const k of (await env.KV.list({ prefix: KEY("") })).keys) {
@@ -124,7 +140,7 @@ export async function run(env: Env, now = new Date()): Promise<RunResult> {
 
   // 2. Candidates.
   const rows: Partial<Record<App, Licence[]>> = {};
-  for (const [app, addon] of Object.entries(APPS) as [App, string][]) rows[app] = await exportLicences(env, addon);
+  for (const [app, addon] of Object.entries(APPS) as [App, string][]) rows[app] = app === "full" ? full : await exportLicences(env, addon);
   const lines: Outcome[] = [];
   const paywallSites = await readPaywallSites(env.KV);
 

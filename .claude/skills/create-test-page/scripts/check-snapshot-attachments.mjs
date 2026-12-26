@@ -28,16 +28,22 @@ const email = process.env.FORGE_EMAIL || process.env.ATLASSIAN_EMAIL;
 const token = process.env.FORGE_API_TOKEN || process.env.ATLASSIAN_API_TOKEN;
 if (!email || !token) { console.error("Missing FORGE_EMAIL / FORGE_API_TOKEN"); process.exit(2); }
 
-const base = `https://${host}/wiki`;
 const headers = {
   Authorization: "Basic " + Buffer.from(`${email}:${token}`).toString("base64"),
   Accept: "application/json",
 };
 
+async function get(path) {
+  const res = await fetch(`https://${host}${path}`, { headers });
+  const text = await res.text();
+  if (!res.ok) { console.error(`HTTP ${res.status} on GET ${path}\n${text.slice(0, 500)}`); process.exit(2); }
+  return JSON.parse(text);
+}
+
 // Expected macros come from the page's own ADF, in document order, so an
 // OK/MISS row maps to a macro's position on the page (position is exactly what
 // the offscreen-capture bug depends on).
-const page = await (await fetch(`${base}/rest/api/content/${args.page}?expand=body.atlas_doc_format`, { headers })).json();
+const page = await get(`/wiki/api/v2/pages/${args.page}?body-format=atlas_doc_format`);
 const adf = JSON.parse(page.body.atlas_doc_format.value);
 const expected = adf.content
   .filter((n) => n.type === "extension")
@@ -50,8 +56,13 @@ const expected = adf.content
       .replace(/^zenuml-/, "").replace(/-macro(-lite)?$/, ""),
   }));
 
-const atts = await (await fetch(`${base}/rest/api/content/${args.page}/child/attachment?limit=200`, { headers })).json();
-const names = new Set((atts.results || []).map((a) => a.title));
+const names = new Set();
+let next = `/wiki/api/v2/pages/${args.page}/attachments?limit=250`;
+while (next) {
+  const atts = await get(next);
+  for (const a of atts.results) names.add(a.title);
+  next = atts._links?.next; // site-relative path, starts with /wiki
+}
 
 let ok = 0;
 expected.forEach((m, i) => {

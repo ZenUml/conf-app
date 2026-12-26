@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import PaywallWarningBanner from './PaywallWarningBanner.vue'
 
 const warningMarker = {
@@ -30,6 +30,8 @@ vi.mock('@/utils/paywall/spaceAdminProbe', () => ({
 }))
 
 const closeView = vi.fn()
+const { callRemote } = vi.hoisted(() => ({ callRemote: vi.fn() }))
+vi.mock('@/utils/requestUtil', () => ({ callRemote }))
 
 // Keep the real module (enum) and stub only the tracker.
 vi.mock('@/utils/upgradeTracking', async (importOriginal) => {
@@ -55,10 +57,22 @@ vi.mock('@/model/globals/forgeGlobal', () => ({
 describe('PaywallWarningBanner (page banner)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    callRemote.mockResolvedValue({ isPaid: false, decisionKnown: true, paywallExempt: false })
     gate.visible = true
     gate.targeting = warningMarker
     gate.isAdmin = false
     gate.impression = null
+  })
+
+  it('suppresses an old over-limit admin marker when the server now exempts the site', async () => {
+    const { recordBannerShown } = await import('@/utils/paywall/warningBanner')
+    callRemote.mockResolvedValue({ isPaid: false, decisionKnown: true, paywallExempt: true })
+    const wrapper = mount(PaywallWarningBanner, { props: { isSpaceAdmin: true } })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="paywall-warning-banner"]').exists()).toBe(false)
+    expect(callRemote).toHaveBeenCalledWith('/api/space-status?spaceKey=ENG', 'GET')
+    expect(recordBannerShown).not.toHaveBeenCalled()
+    expect(closeView).toHaveBeenCalledOnce()
   })
 
   // Impression metadata remains useful even though it no longer limits display.
@@ -69,6 +83,7 @@ describe('PaywallWarningBanner (page banner)', () => {
     const { trackUpgradeEvent } = await import('@/utils/upgradeTracking')
     try {
       mount(PaywallWarningBanner)
+      await flushPromises()
       expect(trackUpgradeEvent).toHaveBeenCalledWith(
         'paywall_banner_shown',
         // show_count is the ordinal of THIS impression (prior 2 -> this is the 3rd).
@@ -95,6 +110,7 @@ describe('PaywallWarningBanner (page banner)', () => {
     const { trackUpgradeEvent } = await import('@/utils/upgradeTracking')
     try {
       mount(PaywallWarningBanner)
+      await flushPromises()
       expect(trackUpgradeEvent).toHaveBeenCalledWith(
         'paywall_banner_shown',
         expect.objectContaining({ space_context_stale: stale })
@@ -107,6 +123,7 @@ describe('PaywallWarningBanner (page banner)', () => {
   it('reports show_count 1 and omits the gap on a first impression', async () => {
     const { trackUpgradeEvent } = await import('@/utils/upgradeTracking')
     mount(PaywallWarningBanner)
+    await flushPromises()
     const call = vi.mocked(trackUpgradeEvent).mock.calls.find(([name]) => name === 'paywall_banner_shown')
     expect(call?.[1]).toEqual(expect.objectContaining({ show_count: 1 }))
     expect(call?.[1]).not.toHaveProperty('hours_since_last_shown')
@@ -121,6 +138,7 @@ describe('PaywallWarningBanner (page banner)', () => {
     const { recordBannerShown } = await import('@/utils/paywall/warningBanner')
     try {
       const wrapper = mount(PaywallWarningBanner)
+      await flushPromises()
       expect(wrapper.find('[data-testid="paywall-warning-banner"]').exists()).toBe(true)
       expect(recordBannerShown).toHaveBeenCalledOnce()
       expect(vi.mocked(trackUpgradeEvent).mock.calls.some(([name]) => name === 'paywall_banner_shown')).toBe(false)
@@ -136,6 +154,7 @@ describe('PaywallWarningBanner (page banner)', () => {
     const { trackUpgradeEvent } = await import('@/utils/upgradeTracking')
     try {
       mount(PaywallWarningBanner)
+      await flushPromises()
       expect(trackUpgradeEvent).toHaveBeenCalledWith(
         'paywall_banner_shown',
         expect.objectContaining({ show_count: 10, hours_since_last_shown: 0 })
@@ -149,6 +168,7 @@ describe('PaywallWarningBanner (page banner)', () => {
     const { recordBannerShown } = await import('@/utils/paywall/warningBanner')
     const { trackUpgradeEvent } = await import('@/utils/upgradeTracking')
     const wrapper = mount(PaywallWarningBanner)
+    await flushPromises()
 
     expect(wrapper.find('[data-testid="paywall-warning-banner"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('101 of 100')
@@ -163,6 +183,7 @@ describe('PaywallWarningBanner (page banner)', () => {
     gate.visible = false
     const { recordBannerShown } = await import('@/utils/paywall/warningBanner')
     const wrapper = mount(PaywallWarningBanner)
+    await flushPromises()
 
     expect(wrapper.find('[data-testid="paywall-warning-banner"]').exists()).toBe(false)
     await vi.waitFor(() => expect(closeView).toHaveBeenCalledOnce())
@@ -172,6 +193,7 @@ describe('PaywallWarningBanner (page banner)', () => {
   it('has no dismiss control and keeps the banner visible', async () => {
     const { trackUpgradeEvent } = await import('@/utils/upgradeTracking')
     const wrapper = mount(PaywallWarningBanner)
+    await flushPromises()
 
     expect(wrapper.find('[data-testid="paywall-banner-dismiss"]').exists()).toBe(false)
     expect(wrapper.find('[aria-label="Dismiss warning"]').exists()).toBe(false)
@@ -183,6 +205,7 @@ describe('PaywallWarningBanner (page banner)', () => {
   it('tags every banner event with the audience so the funnel can be split', async () => {
     const { trackUpgradeEvent } = await import('@/utils/upgradeTracking')
     mount(PaywallWarningBanner)
+    await flushPromises()
     expect(trackUpgradeEvent).toHaveBeenCalledWith(
       'paywall_banner_shown',
       expect.objectContaining({ is_space_admin: false, banner_audience: 'editor', space_admin_count: 3 })
@@ -202,13 +225,15 @@ describe('PaywallWarningBanner (page banner)', () => {
       gate.isAdmin = true
     })
 
-    it('renders the author copy when the host does not mark the user as an admin', () => {
+    it('renders the author copy when the host does not mark the user as an admin', async () => {
       const wrapper = mount(PaywallWarningBanner)
+      await flushPromises()
       expect(wrapper.find('[data-testid="paywall-banner-unlock-space"]').exists()).toBe(false)
     })
 
-    it('space admin banner shows no purchase/checkout control', () => {
+    it('space admin banner shows no purchase/checkout control', async () => {
       const wrapper = mount(PaywallWarningBanner, asAdmin)
+      await flushPromises()
       expect(wrapper.find('[data-testid="paywall-banner-unlock-space"]').exists()).toBe(false)
       const buttonTexts = wrapper.findAll('button').map((b) => b.text())
       expect(buttonTexts).toEqual(['View plan and usage'])
@@ -217,14 +242,16 @@ describe('PaywallWarningBanner (page banner)', () => {
       }
     })
 
-    it('shows the space-admin copy', () => {
+    it('shows the space-admin copy', async () => {
       const wrapper = mount(PaywallWarningBanner, asAdmin)
+      await flushPromises()
       expect(wrapper.text()).toContain('You administer this space')
     })
 
     it('tags the impression as the space_admin audience', async () => {
       const { trackUpgradeEvent } = await import('@/utils/upgradeTracking')
       mount(PaywallWarningBanner, asAdmin)
+      await flushPromises()
       expect(trackUpgradeEvent).toHaveBeenCalledWith(
         'paywall_banner_shown',
         expect.objectContaining({ is_space_admin: true, banner_audience: 'space_admin' })

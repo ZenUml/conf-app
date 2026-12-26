@@ -1,6 +1,7 @@
 // src/utils/analytics/catalog.ts
 
 export type FeatureArea =
+  | "lite_welcome"
   | "diff_viewer"
   | "macro"
   | "macro_count"
@@ -167,6 +168,8 @@ export type HighlightDismissStage = "question" | "reason";
 export type HighlightDismissCause = "close" | "timeout" | "turn_off";
 
 export type Surface =
+  | "welcome_dialog"
+  | "diagram_gallery"
   // conf-app#368: on macro_viewed, `viewer`-vs-`editor` comes from
   // ApWrapper2.isDisplayMode(). Builds before 2026-07-19 stamped the native
   // macro-config surface (insert / edit-params dialog) as `viewer`, so
@@ -925,6 +928,8 @@ export type AnalyticsEventName =
   | "ai_repair_requested"
   | "ai_repair_succeeded"
   | "ai_repair_failed"
+  // Explicitly closing a failed attempt is separate from declining a valid suggestion.
+  | "ai_repair_failure_dismissed"
   | "ai_repair_applied"
   | "ai_repair_dismissed"
   // Pasted-code repair funnel. Eligible is recorded once per qualifying real
@@ -934,6 +939,10 @@ export type AnalyticsEventName =
   // source hashes or backend job identifiers may be sent.
   | "ai_repair_paste_eligible"
   | "ai_repair_suggestion_shown"
+  // Compact reminder (automatic or reopened) and explicit full-size review.
+  | "ai_repair_preview_shown"
+  | "ai_repair_preview_closed"
+  | "ai_repair_preview_opened"
   | "ai_repair_cancelled"
   | "ai_repair_diff_opened"
   | "ai_repair_diff_navigated"
@@ -1042,6 +1051,8 @@ export type AnalyticsEventName =
   // `bundle_checkout_continued` (server): the page sent the buyer on to Stripe;
   //   `checkout_trigger` is auto (3 s countdown) or button, and
   //   `countdown_stopped` says whether Stop was used first.
+  //   `checkout_target` is session (server-created Checkout Session) or
+  //   payment_link (the fallback).
   // `bundle_checkout_open_result` (client): router.open did not open the page
   //   (`checkout_open_outcome: declined | error`). Opens are not sent; the
   //   server event counts them.
@@ -1122,6 +1133,16 @@ export type AnalyticsEventName =
   // 42,000-52,000 events a month (34,938 Lite person x site publishers in 30
   // days, x1.2-1.5), about 4-5% of the 1M plan. No forced session replay.
   | "page_editor_opened"
+  // Lite welcome and read-only gallery. A live, visible dialog counts once
+  // per participant. Gallery views and example choices are bounded client-side.
+  // Terminal Lite pilot exclusion. Properties: reason, welcome_experiment, welcome_arm.
+  | "welcome_skipped"
+  | "welcome_shown"
+  | "welcome_tab_changed"
+  | "welcome_gallery_clicked"
+  | "welcome_dismissed"
+  | "welcome_gallery_viewed"
+  | "welcome_example_opened"
   // Lite/Full targeted survey funnel. The server selects the recipient from a
   // verified Forge identity; events contain campaign metadata only, never the
   // target, selected answer, or free text.
@@ -1270,6 +1291,16 @@ export type AnalyticsEventName =
   // viewer_source_opened splits inline from Fullscreen opens (2026-11-18).
   | "viewer_source_opened"
   | "viewer_source_copied"
+  // Published macro Versions, from the inline viewer or fullscreen. Only
+  // successful loads count as opens/selections. Restore and Undo each have
+  // one write outcome, with restore_action distinguishing failed attempts.
+  | "version_history_opened"
+  | "version_history_selected"
+  | "version_history_mode_changed"
+  | "version_history_code_copied"
+  | "version_restore_succeeded"
+  | "version_restore_failed"
+  | "version_restore_undone"
   // Inline title rename from the viewer's top edge (no editor modal). Gated by
   // the same predicate as the Edit button plus the click-time same-page
   // duplicate guard (utils/guardEditClick.ts). started = the title entered
@@ -1753,6 +1784,10 @@ export type AnalyticsEventName =
   // per-site cooldown. Properties: page_id, custom_content_id,
   // attachment_name, http_status, failed_request, retry_after_source,
   // retry_after_s, cooldown_ms.
+  // Also the JSON source snapshot, only when its lookup got the 429
+  // (attachment_name ends in .json; lookup_http_status 429). Those rows carry
+  // the snapshot_* properties instead of failed_request and the cooldown ones:
+  // the snapshot does not start a cooldown.
   | "attachment_upload_rate_limited"
   // A view-time backfill skipped without sending any request because this
   // site's rate-limit cooldown is still running. Properties: page_id,

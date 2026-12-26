@@ -20,16 +20,6 @@
       "file": "src/components/Viewer/GenericViewer.vue",
       "key": "[propertyName]",
       "reason": "reportMagicAssessment() takes the property name from its caller; every caller passes magic_availability or magic_default_result (both registered)."
-    },
-    {
-      "file": "src/utils/analytics/publishTiming.ts",
-      "key": "publishSteps[step]",
-      "reason": "Publish step timings and flags keyed by PublishTimedStep / PublishFlag union members; the type is Pick<AnalyticsProperties, ...>, so every name is registered by construction."
-    },
-    {
-      "file": "src/utils/analytics/publishTiming.ts",
-      "key": "publishSteps[flag]",
-      "reason": "Publish step timings and flags keyed by PublishTimedStep / PublishFlag union members; the type is Pick<AnalyticsProperties, ...>, so every name is registered by construction."
     }
   ],
   "unresolved": [

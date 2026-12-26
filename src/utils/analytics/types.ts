@@ -1,5 +1,6 @@
 // src/utils/analytics/types.ts
 
+import type { WelcomeEventProperties } from "@/features/liteWelcome/events";
 import type { ProductType } from "./productType";
 import type { AppPageAction, AppPageSection } from "./appPage";
 import type {
@@ -361,8 +362,13 @@ export type AnalyticsProperties = {
   repair_source_revision?: number;
   auto_repair_enabled?: boolean;
   repair_feature_enabled?: boolean;
-  repair_cancel_reason?: 'source_changed' | 'type_changed' | 'document_changed' | 'preference_disabled' | 'editor_closed' | 'error_cleared';
+  repair_cancel_reason?: 'source_changed' | 'type_changed' | 'document_changed' | 'preference_disabled' | 'editor_closed' | 'error_cleared' | 'user_cancelled';
+  repair_preview_source?: 'automatic' | 'hover';
+  repair_preview_close_reason?: 'close_button' | 'escape' | 'outside' | 'pointer_leave' | 'enlarge';
+  repair_review_source?: 'thumbnail' | 'bar' | 'switch';
+  repair_review_path?: 'direct' | 'preview' | 'diff' | 'both';
   repair_dismiss_reason?: 'dismiss_button';
+  error_bar_minimized?: boolean;
   paste_lines?: number;
   repair_change_count?: number;
   repair_change_index?: number;
@@ -482,6 +488,7 @@ export type AnalyticsProperties = {
     | "content_create"
     | "adf_rewrite"
     | "page_update"
+    | "pages_failed"
     | "report";
   // PlantUML paste normalisation (conf-app#632)
   diagrams_pasted?: number;
@@ -573,6 +580,17 @@ export type AnalyticsProperties = {
   version_id?: string;
   version_number?: number;
   version_count?: number;
+  // Published macro Versions. version_number is the selected revision (the
+  // target for a write), latest_version_number is the pre-write baseline.
+  // The preview mode is absent on Undo, which runs in the parent viewer.
+  version_history_mode?: 'diagram' | 'code' | 'diff';
+  comparison_from_version?: number;
+  version_comparison_type?: 'previous' | 'custom';
+  previous_version_history_mode?: 'diagram' | 'code' | 'diff';
+  is_historical?: boolean;
+  restore_action?: 'restore' | 'undo';
+  /** New Confluence revision confirmed by a successful restore or Undo. */
+  saved_version_number?: number;
   is_retry?: boolean;
   error_category?: "syntax_error";
   lines_added?: number;
@@ -643,8 +661,9 @@ export type AnalyticsProperties = {
   // denied (401/403) — typically a read-only viewer with no attachment-write
   // permission. `page_not_published`: the host page is an unpublished draft
   // (404) so there is nothing to attach to yet; the save-path/backfill
-  // self-heals once the page is published.
-  snapshot_skip_reason?: 'no_write_permission' | 'page_not_published';
+  // self-heals once the page is published. `rate_limited`: Confluence answered
+  // 429 to the lookup or the write; a later view backfills.
+  snapshot_skip_reason?: 'no_write_permission' | 'page_not_published' | 'rate_limited';
   // Who wrote the snapshot (snapshot_created), or whose write failed last
   // (snapshot_backfill_skipped, snapshot_create_failed): `user` = the viewer
   // or editor as themselves, `app` = the app after the user's write was denied.
@@ -748,6 +767,10 @@ export type AnalyticsProperties = {
   // bundle_checkout_continued: what sent the buyer to Stripe.
   checkout_trigger?: 'auto' | 'button';
   countdown_stopped?: boolean;
+  // bundle_checkout_continued: where the buyer was sent. `session` = a
+  // server-created Checkout Session (no custom fields); `payment_link` = the
+  // fixed Payment Link (no session key, a promotion code, or Stripe failed).
+  checkout_target?: 'session' | 'payment_link';
   // bundle_checkout_open_result: why router.open did not open the handoff page.
   checkout_open_outcome?: 'declined' | 'error';
   // Cohort targeting (cohorts_refreshed). `cohorts` = comma-joined cohort list
@@ -896,7 +919,7 @@ export type AnalyticsProperties = {
   // notice stands down rather than stack — and the count says how often the
   // page's one banner slot was already spoken for, which is the only way to
   // tell "nobody sees this" apart from "nobody has unplaced diagrams".
-  suppressed_by?: 'paywall' | 'paywall-admin' | 'team-share' | 'csat';
+  suppressed_by?: 'paywall' | 'paywall-admin' | 'paywall-unknown' | 'team-share' | 'csat';
   // team_share_* events. Whether the saved diagram had a usable title (never the
   // title itself) and the site's diagram count when the prompt was armed.
   has_diagram_title?: boolean;
@@ -983,6 +1006,19 @@ export type AnalyticsProperties = {
   // All insert_hint_* events from the one-line strip carry 'strip'; 'animation'
   // is the earlier full banner. insert_hint_expanded: "Show me" was clicked.
   insert_hint_design?: 'strip' | 'animation';
+  welcome_experiment?: WelcomeEventProperties["welcome_experiment"];
+  welcome_arm?: WelcomeEventProperties["welcome_arm"];
+  welcome_tab?: WelcomeEventProperties["welcome_tab"];
+  welcome_source?: WelcomeEventProperties["welcome_source"];
+  welcome_example?: WelcomeEventProperties["welcome_example"];
+  welcome_selection?: WelcomeEventProperties["welcome_selection"];
+  welcome_visible_ms?: number;
+  welcome_skip_backfilled?: boolean;
+  welcome_skip_occurred_at_ms?: number;
+  welcome_interacted?: boolean;
+  welcome_close_method?: WelcomeEventProperties["welcome_close_method"];
+  welcome_return_visit?: boolean;
+
   // page_editor_opened: ISO start of this account's 30-day cycle on this site.
   editor_cycle_start?: string;
   // whats_new_* events. `whats_new_release_id` is the release's stable id from
@@ -1132,7 +1168,9 @@ export type AnalyticsProperties = {
   // action's own header button (or an event from before 2026-10).
   // `canvas_hint`: the "Turn off" button on the first-use highlight hint
   // (mermaid_highlight_preference_changed only).
-  action_location?: 'header_more_menu' | 'fullscreen_header' | 'canvas_hint';
+  // `attribution_list`: "View version history" in the author list under the
+  // diagram (show_content_versions only).
+  action_location?: 'header_more_menu' | 'fullscreen_header' | 'canvas_hint' | 'attribution_list';
   // viewer_more_menu_opened: the inline header's collapse stage when the More
   // menu opened, and agent_link_mcp_button_shown: the stage when the button
   // was shown. 0 all labels, 1 Edit + Refined icon-only, 2 Fullscreen
@@ -1279,18 +1317,18 @@ export type AnalyticsProperties = {
   // Per-step breakdown of publish_duration_ms (macro_publish_completed only).
   // Each is the wall time of ONE awaited step on the close path, in ms. A step
   // that did not run in this publish is ABSENT, never 0 — a missing key means
-  // "skipped", a 0 means "ran and was instant". snapshot_ms, mirror_sync_ms,
-  // attachment_ack_ms and writeback_context_ms run one after another and never
-  // overlap; attachment_capture_ms is a slice INSIDE attachment_ack_ms. They do
-  // not sum to publish_duration_ms: save_duration_ms (above) and untimed glue
-  // make up the remainder.
+  // "skipped", a 0 means "ran and was instant". snapshot_ms, mirror_sync_ms and
+  // attachment_ack_ms run at the same time, each timed from its own start to its
+  // own end, so the longest of the three, not their sum, is what the user waits
+  // (before 2026-12 they ran one after another). attachment_capture_ms is a slice
+  // INSIDE attachment_ack_ms; writeback_context_ms runs after all three.
   //   snapshot_ms           — diagram-source snapshot upload after the save
   //                           (Persistence.ts): the page-id lookup plus the
   //                           upload, also when the upload fails. Absent when
   //                           no upload was attempted (no snapshot built, or no
   //                           page id).
   //   mirror_sync_ms        — the awaited D1 mirror sync (syncCustomContent)
-  //                           that ends saveToPlatform (Persistence.ts).
+  //                           in saveToPlatform (Persistence.ts).
   //   attachment_capture_ms — save-time PNG backup: time spent producing the
   //                           PNG (DOM capture plus source-metadata injection;
   //                           model/Attachment.ts). Absent when no PNG was
@@ -1388,6 +1426,7 @@ export type AnalyticsProperties = {
   time_to_connect_ms?: number;
   render_ok?: boolean;
   dsl_len_delta?: number;
+  // welcome_skipped supplies the closed reason vocabulary in liteWelcome/skipReasons.ts.
   reason?:
     | string
     | AgentLinkDisconnectReason
@@ -1741,6 +1780,13 @@ export type AnalyticsProperties = {
   // the re-read showed another writer had already stored this upload's
   // metaKey (racing iframes), so no new version was POSTed.
   skipped_duplicate?: boolean;
+  // HTTP status of an attachment lookup made while writing the PNG backup or the
+  // JSON source snapshot: 200 or the error status after a create met an existing
+  // name (server or browser), and the error status when the snapshot's first
+  // lookup failed. Absent when no such lookup ran or it got no response. On
+  // attachment_upload_async_succeeded / _failed, attachment_upload_succeeded /
+  // _failed / _rate_limited and snapshot_create_failed.
+  lookup_http_status?: number;
   // Low-cardinality Confluence exception class parsed out of the error
   // envelope — PermissionException / NotFoundException / BadRequestException.
   // The raw `error_message` is capped at 200 chars and the envelope prefix
@@ -1884,6 +1930,14 @@ export type AnalyticsProperties = {
   /** Same-page children that matched the orphan's diagram body. */
   candidate_count?: number;
   page_children_total?: number;
+  /**
+   * customcontent_orphan_observed: `live` when this load listed the page's
+   * children, `memo` when it reused this browser's earlier outcome
+   * (orphanRecoveryMemo.ts; page_children_total is then absent).
+   */
+  probe_source?: 'live' | 'memo';
+  /** customcontent_orphan_observed: Forge host content type of the macro's page (`page`, `blogpost`). */
+  host_content_type?: string;
   /** Probe exception message. */
   probe_error_message?: string;
   /** Present (true) only when the page-children listing was cut short. */
@@ -1954,6 +2008,13 @@ export type AnalyticsProperties = {
   used_asuser_fallback?: true;
   fallback_http_status?: number;
   fallback_error_name?: string;
+  /** Missing-PNG probe: the same file found trashed/archived, 'none', or the probe's HTTP failure. */
+  attachment_other_status?: string;
+  /** Missing-PNG probe: current attachments on the page (first 250), and how many are the app's. */
+  page_attachment_count?: number;
+  page_zenuml_attachment_count?: number;
+  page_attachment_count_capped?: boolean;
+  page_attachment_probe_http_status?: number;
 
   // Agent Link MCP (functions/agent-link/).
   /** The MCP client declared the UI extension capability. */
@@ -1980,11 +2041,17 @@ export type AnalyticsProperties = {
   convert_pages_total?: number;
   convert_pages_succeeded?: number;
   convert_pages_failed?: number;
+  convert_pages_skipped_unpublished_edits?: number;
+  convert_pages_skipped_not_current?: number;
+  convert_pages_skipped_moved_away?: number;
+  convert_pages_nothing_to_convert?: number;
+  convert_content_skipped_not_page?: number;
   convert_macros_converted?: number;
   convert_macros_skipped_embed?: number;
   convert_macros_skipped_asyncapi?: number;
   convert_macros_skipped_unknown_key?: number;
   convert_macros_skipped_body_missing?: number;
+  convert_macros_skipped_connect_format?: number;
   /** Fullscreen recovery support command id (opaque). */
   support_command_id?: string;
 

@@ -20,7 +20,7 @@ vi.mock('@/utils/byline/revealDiagram', () => {
   };
 });
 
-import { linkRevealKey, revealFromDiagramLink } from './linkReveal';
+import { diagramLink, linkedThreadNonce, linkRevealKey, readDiagramLink, revealFromDiagramLink } from './linkReveal';
 
 const PAGE = 'https://example.atlassian.net/wiki/spaces/SD/pages/123/Title';
 const LOCAL = '084ea729-4599-4c7f-bc8e-3886998274b3';
@@ -104,6 +104,12 @@ describe('revealFromDiagramLink', () => {
     expect(reveal.revealThisMacro).toHaveBeenCalledTimes(2);
   });
 
+  it('F1: a same-tab click on the same link again reveals again (an explicit navigation)', async () => {
+    await revealFromDiagramLink(linked('&zn=n1'));
+    await revealFromDiagramLink(linked('&zn=n1'), { navigated: true });
+    expect(reveal.revealThisMacro).toHaveBeenCalledTimes(2);
+  });
+
   it.each([
     ['the editor', 'editor'],
     ['Fullscreen', 'fullscreen'],
@@ -112,5 +118,89 @@ describe('revealFromDiagramLink', () => {
     await revealFromDiagramLink(linked('&zn=n1'));
     expect(reveal.revealThisMacro).not.toHaveBeenCalled();
     expect(window.sessionStorage.length).toBe(0);
+  });
+});
+
+describe('diagramLink / readDiagramLink', () => {
+  it('builds the page url without its query or hash, then reads the diagram and nonce back', () => {
+    const href = diagramLink(`${PAGE}?focusedCommentId=5#comment-5`, { diagramId: '9', localId: LOCAL, nonce: 'abc' });
+    expect(href).toBe(`${PAGE}?zenumlDiagram=9&zenumlLocal=${LOCAL}&zn=abc`);
+    expect(readDiagramLink(href)).toEqual({ diagramId: '9', nonce: 'abc', pin: null });
+    // The link the comment carries is the one this macro reveals from.
+    expect(linkRevealKey(href, LOCAL)).toBe(`${LOCAL}|abc`);
+  });
+
+  it.each([
+    ['a plain link', 'https://example.com/page'],
+    ['an empty diagram id', `${PAGE}?zenumlDiagram=&zn=a`],
+    ['text that is not a url', 'not a url zenumlDiagram=9'],
+  ])('is null for %s', (_name, href) => {
+    expect(readDiagramLink(href)).toBeNull();
+  });
+});
+
+describe('pin data in the link', () => {
+  const base = { diagramId: '9', localId: LOCAL, nonce: 'abc' };
+
+  it('round-trips the position, version, Graph page and layout', () => {
+    const href = diagramLink(PAGE, { ...base, pin: { x: 12.345, y: 67.891, dv: 4, graphPage: 2, refined: true } });
+    expect(readDiagramLink(href)).toEqual({
+      diagramId: '9', nonce: 'abc', pin: { x: 12.35, y: 67.89, dv: 4, graphPage: 2, refined: true },
+    });
+  });
+
+  it('writes no pin parameters for a list-only comment', () => {
+    const href = diagramLink(PAGE, base);
+    expect(new URL(href).searchParams.has('px')).toBe(false);
+    expect(readDiagramLink(href)?.pin).toBeNull();
+  });
+
+  it('ignores parameters it does not know: a later element pin still reads as a position pin', () => {
+    const href = `${PAGE}?zenumlDiagram=9&zenumlLocal=${LOCAL}&zn=abc&px=10&py=20&dv=3&et=message&eid=m-7&future=1`;
+    expect(readDiagramLink(href)).toEqual({ diagramId: '9', nonce: 'abc', pin: { x: 10, y: 20, dv: 3 } });
+  });
+
+  it('reads parameters in any order', () => {
+    const href = `${PAGE}?py=20&zn=abc&dv=3&zenumlLocal=${LOCAL}&px=10&zenumlDiagram=9`;
+    expect(readDiagramLink(href)?.pin).toEqual({ x: 10, y: 20, dv: 3 });
+  });
+
+  it.each([
+    ['x missing', 'py=20'],
+    ['y out of range', 'px=10&py=120'],
+    ['x negative', 'px=-1&py=20'],
+    ['x not a number', 'px=abc&py=20'],
+    ['x empty', 'px=&py=20'],
+  ])('is a list-only comment (still a diagram comment) when %s', (_name, query) => {
+    const link = readDiagramLink(`${PAGE}?zenumlDiagram=9&zn=a&${query}`);
+    expect(link).toEqual({ diagramId: '9', nonce: 'a', pin: null });
+  });
+
+  it('drops a malformed version instead of rejecting the pin', () => {
+    expect(readDiagramLink(`${PAGE}?zenumlDiagram=9&px=1&py=2&dv=v3`)?.pin).toEqual({ x: 1, y: 2 });
+  });
+
+  it('drops a negative version or Graph page', () => {
+    expect(readDiagramLink(`${PAGE}?zenumlDiagram=9&px=1&py=2&dv=-3&gp=-1`)?.pin).toEqual({ x: 1, y: 2 });
+  });
+
+  it('reads the Refined layout only from ml=r', () => {
+    expect(readDiagramLink(`${PAGE}?zenumlDiagram=9&px=1&py=2&ml=x`)?.pin).toEqual({ x: 1, y: 2 });
+    expect(readDiagramLink(`${PAGE}?zenumlDiagram=9&px=1&py=2&ml=r`)?.pin).toEqual({ x: 1, y: 2, refined: true });
+  });
+
+  it('writes no zn for a comment without a nonce', () => {
+    const href = diagramLink(PAGE, { ...base, nonce: null });
+    expect(new URL(href).searchParams.has('zn')).toBe(false);
+  });
+});
+
+describe('linkedThreadNonce', () => {
+  it('names the thread for this macro only', () => {
+    const url = `${PAGE}?zenumlDiagram=9&zenumlLocal=${LOCAL}&zn=abc&px=1&py=2`;
+    expect(linkedThreadNonce(url, LOCAL)).toBe('abc');
+    expect(linkedThreadNonce(url, 'other')).toBeNull();
+    expect(linkedThreadNonce(PAGE, LOCAL)).toBeNull();
+    expect(linkedThreadNonce(undefined, LOCAL)).toBeNull();
   });
 });

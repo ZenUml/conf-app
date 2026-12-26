@@ -72,6 +72,23 @@ describe('Forge graph viewer mode bootstrap', () => {
     }))
   })
 
+  it('remembers the loaded custom-content version, so a diagram comment records which version it was placed on', async () => {
+    mockGlobals.apWrapper.loadCustomContentWithOrphanRecovery.mockImplementation(async () => ({
+      customContent: {
+        id: 'cc-board-1',
+        version: { number: 7 },
+        value: { diagramType: 'graph', graphXml: '<mxfile><diagram name="Diagram" /></mxfile>', boardGraphXml: '' },
+      },
+      probeResult: {},
+    }))
+    await import('./forge-graph-viewer')
+    await vi.waitFor(() => expect(h.bootstrapForgeViewer).toHaveBeenCalled())
+    const options = (h.bootstrapForgeViewer.mock.calls[0] as any[])[0]
+    await options.loadDiagram()
+    const { loadedCustomContentVersion } = await import('@/features/feedback/loadedCustomContentVersion')
+    expect(loadedCustomContentVersion('cc-board-1')).toBe(7)
+  })
+
   it('passes the persisted Board mode into the mounted viewer', async () => {
     await import('./forge-graph-viewer')
 

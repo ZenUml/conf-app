@@ -163,7 +163,10 @@ describe('editor: an existing macro whose saved diagram cannot be loaded', { tim
       v: 1, operation: 'update', contentId: 'cc-on-another-page', baseVersion: 3, accountId: 'acc-author', macroType: 'sequence',
       title: 'Mine', body: { code: 'A->B: mine', diagramType: 'sequence' }, keptAt: 1, attemptCount: 0, state: 'not_synced',
     } as any);
-    const storedBefore = Object.keys(localStorage).sort();
+    // The session-replay flag answers kept for the day (zenuml.flagsOfDay, #1575)
+    // are written by analytics init, not by the editor's draft handling.
+    const storedKeys = () => Object.keys(localStorage).filter(k => !k.startsWith('zenuml.flagsOfDay:')).sort();
+    const storedBefore = storedKeys();
     // The local copy itself, by value: the key list alone would not notice a
     // rewrite that dropped the author's text.
     const copyEntries = () => Object.keys(localStorage).filter(k => localStorage.getItem(k)?.includes('A->B: mine'))
@@ -180,7 +183,7 @@ describe('editor: an existing macro whose saved diagram cannot be loaded', { tim
     expect(failed.loadError).toBeTruthy();
     expect(failed.code).not.toBe('A->B: mine');
     // Not offered either: no restore-banner draft was written beside the copy.
-    expect(Object.keys(localStorage).sort()).toEqual(storedBefore);
+    expect(storedKeys()).toEqual(storedBefore);
     expect(copyEntries()).toEqual(copyBefore);
 
     // Try again reloads the editor; this time Confluence answers.

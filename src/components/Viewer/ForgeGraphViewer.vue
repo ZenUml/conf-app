@@ -42,6 +42,7 @@ import { trackRenderTime } from "@/utils/analytics/trackRenderTime";
 import { isLoadedEmptyBody, viewContentState } from "@/utils/analytics/contentState";
 import { DiagramType } from "@/model/Diagram/Diagram";
 import EventBus from "@/EventBus";
+import { viewerView } from "@/features/diagramComments/viewerView";
 import { trackViewerRenderCrash } from "@/utils/analytics/trackViewerRenderCrash";
 import {
   isLegacyBoardDocument,
@@ -97,6 +98,8 @@ export default {
     };
   },
   mounted() {
+    // A comment back-link to a pin on another page (#1047): show that page.
+    this.$watch(() => viewerView.requestedGraphPage, () => this.showRequestedPage());
     this.renderViewer();
   },
   beforeUnmount() {
@@ -132,6 +135,11 @@ export default {
     }
   },
   watch: {
+    // Diagram comments (#1047): pins belong to the draw.io page they were placed on.
+    currentPage(index) {
+      viewerView.graphPage = index;
+    },
+
     effectiveGraphXml() {
       this.renderViewer();
     },
@@ -220,7 +228,14 @@ export default {
         this.updateCaptureBox();
         this.captureResizeObserver?.disconnect();
         if (typeof ResizeObserver !== 'undefined') {
-          this.captureResizeObserver = new ResizeObserver(() => this.updateCaptureBox());
+          // draw.io refits 100 ms after its own resize sensor; a canvas narrowed by
+          // the docked comments list showed clipped first, then rescaled (F23).
+          // Refit here, before the new size is painted; a no-op when the width
+          // did not change. Not after the reader zoomed or panned.
+          this.captureResizeObserver = new ResizeObserver(() => {
+            if (!this.userMoved) this.graphViewer?.fitGraph?.();
+            this.updateCaptureBox();
+          });
           this.captureResizeObserver.observe(container);
         }
         this.userMoved = false;
@@ -236,6 +251,7 @@ export default {
         }
         this.pageCount = this.graphViewer.diagrams?.length || 0;
         this.currentPage = this.graphViewer.currentPage || 0;
+        this.showRequestedPage();
         // Classify the XML that was rendered (effectiveGraphXml honours the
         // `graphXml` prop and the Board document), not just store.graphXml.
         if (!emptyBody) {
@@ -531,6 +547,12 @@ export default {
       this.wheelZoomHandler = null;
       this.unbindPinch?.();
       this.unbindPinch = null;
+    },
+    showRequestedPage() {
+      const index = viewerView.requestedGraphPage;
+      if (index === null || !this.graphViewer || !this.pageCount) return;
+      viewerView.requestedGraphPage = null;
+      if (index !== this.currentPage) this.goToPage(index);
     },
     goToPage(index) {
       if (!this.graphViewer || index < 0 || index >= this.pageCount) return;

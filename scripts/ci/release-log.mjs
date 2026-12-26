@@ -17,6 +17,7 @@
 //
 // Each entry ends with a hidden `<!-- release-log {json} -->` marker that `show` reads back.
 import { pathToFileURL } from "node:url";
+import { releaseHistory } from "./release-history.mjs";
 import { REPO, gh, ghJson, ghPages } from "./release-github.mjs";
 
 export const LABEL = "release-log";
@@ -210,7 +211,7 @@ export async function main(args, env = process.env, out = console.log, err = con
   switch (command) {
     case "show": {
       const issue = findLogIssue();
-      const releases = ghPages(`repos/${REPO}/releases?per_page=100`);
+      const releases = releaseHistory(REPO);
       out(formatShow({ production: currentProduction(releases), entries: readEntries(issue), issueUrl: issue?.url, limit: Number(flags.limit) || 5 }));
       return 0;
     }
@@ -238,7 +239,7 @@ export async function main(args, env = process.env, out = console.log, err = con
           const issue = findLogIssue();
           previous = readEntries(issue).findLast((e) => e.kind === "release" && e.variant === "render" && e.sha !== sha)?.sha ?? null;
         } else {
-          previous = previousPublishedTag(ghPages(`repos/${REPO}/releases?per_page=100`), variant, tag);
+          previous = previousPublishedTag(releaseHistory(REPO), variant, tag);
         }
         if (previous) prs = prNumbers(compareMessages(previous, sha));
       } catch (error) {

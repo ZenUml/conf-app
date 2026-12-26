@@ -59,7 +59,7 @@ Each execution adds lines to `~/.local/share/zenuml/site-deletions.jsonl`: time,
 
 The tool deletes a diagram, with all its versions, only when its ownership is proven. All of this must be true:
 
-- The row has the cloudId, and the diagram was made on or after 2026-12-24 in Lite, Diagramly or AsyncAPI, or on or after 2026-12-27 in Full. Before [#1724](https://github.com/ZenUml/conf-app/pull/1724) each version got the creation date of its diagram, so on older diagrams equal dates prove nothing. The backend that the first three apps share has that change since 2026-12-23 19:02 UTC, the Full backend since 2026-12-26 21:03 UTC; the first whole UTC day after that counts. Diagrams of any other app stay.
+- The row has the cloudId, and the diagram was made on or after 2026-12-24 in Lite, Diagramly or AsyncAPI, or on or after 2026-12-27 in Full. Before [#1724](https://github.com/ZenUml/conf-app/pull/1724) each version got the creation date of its diagram, so on older diagrams equal dates prove nothing. The backend that the first three apps share has that change since 2026-12-23 19:02 UTC, the Full backend since 2026-12-26 21:03 UTC; the first whole UTC day after that counts. Diagrams of any other app stay. If `conf-full` is rolled back to a version without #1724, remove Full from `VERSION_DATES` in `targets.mjs` before the next deletion, so that all Full diagrams stay; add it again with the new date when the change is back.
 - Each version has the same `createdAt` as the row. A later version has its own save date, so an edited diagram is not proven.
 - The view records of the diagram (`DiagramAudience`) name no other cloudId.
 

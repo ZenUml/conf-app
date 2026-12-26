@@ -485,6 +485,8 @@ modules:
       title: Get Started
       resource: main
       useAsGetStarted: true
+      resolver:
+        endpoint: remote-connect
     - key: diagramly-admin-create-demo-page
       title: "Diagramly Admin — Create demo page"
       resource: main
@@ -507,6 +509,12 @@ modules:
       resource: main
       title: Plan and usage
       route: zenuml-plan-usage
+      resolver:
+        endpoint: remote-connect
+    - key: zenuml-diagram-gallery-page
+      resource: main
+      title: ZenUML Diagram Gallery
+      route: zenuml-diagram-gallery
       resolver:
         endpoint: remote-connect
   confluence:pageBanner:

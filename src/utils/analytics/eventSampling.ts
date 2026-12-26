@@ -195,6 +195,9 @@ export function paywallGateEvaluatedSampleRate(p: PaywallGateEvaluatedSampleInpu
 // set; it records the decision for eventVolumeClassification.spec.ts, which
 // requires every AnalyticsEventName to have one.
 export const PER_OCCURRENCE_SAMPLED_EVENTS = new Set<string>([
+  // Lite only. This visit must verify a pilot assignment. Immediate and buffered
+  // reasons share the per-browser/site/account/experiment cap. No forced replay.
+  "welcome_skipped",
   "macro_viewed", // macroViewOfDay.ts: repeats at MACRO_VIEWED_REPEAT_SAMPLE_RATE
   "title_draft_requested", // titleDraft/offer.ts: misses at TITLE_DRAFT_LOOKUP_MISS_SAMPLE_RATE
   "license_notice_shown", // licenseNotice/noticeOccurrence.ts: once per user x site x day
@@ -298,6 +301,14 @@ export const OCTOBER_RETAINED_EVENTS = new Set<string>([
   // December 2026: only the stable 10% user cohort sends it
   // (src/lib/decemberEmergencySampling.js, applied in pageEditorOpened.ts).
   "page_editor_opened",
+  ...(import.meta.env.PRODUCT_TYPE === "lite" ? [
+    "welcome_shown",
+    "welcome_tab_changed",
+    "welcome_gallery_clicked",
+    "welcome_dismissed",
+    "welcome_gallery_viewed",
+    "welcome_example_opened",
+  ] : []),
   // Macro-icon beacon (2026-11-30), backend-only, sent at full rate. The cap is
   // MIXPANEL_MAX_PER_DAY (1,000 a day, ~30,000 a month = 3% of the 1M cap) in
   // functions/macro-icon/[name].ts; no sampling happens here. December 2026:
@@ -442,6 +453,8 @@ export const OCTOBER_RETAINED_EVENTS = new Set<string>([
   "ai_repair_requested",
   "ai_repair_succeeded",
   "ai_repair_failed",
+  // At most one explicit dismissal per failed attempt, a subset of ai_repair_failed.
+  "ai_repair_failure_dismissed",
   "ai_repair_applied",
   "ai_repair_dismissed",
   // Editor only. One eligibility event per large paste, at most one preview
@@ -450,9 +463,22 @@ export const OCTOBER_RETAINED_EVENTS = new Set<string>([
   // every render. Keep these counts comparable with the repair lifecycle.
   "ai_repair_paste_eligible",
   "ai_repair_suggestion_shown",
+  "ai_repair_preview_shown",
+  "ai_repair_preview_closed",
+  "ai_repair_preview_opened",
   "ai_repair_cancelled",
   "ai_repair_diff_opened",
   "ai_repair_diff_navigated",
+  // Opt-in macro Versions funnel, full rate. One open per loaded dialog,
+  // one event per completed selection, explicit mode change or successful
+  // copy, and one outcome per write. No events per macro render or list row.
+  "version_history_opened",
+  "version_history_selected",
+  "version_history_mode_changed",
+  "version_history_code_copied",
+  "version_restore_succeeded",
+  "version_restore_failed",
+  "version_restore_undone",
   // Opt-in review: one open/close pair, one navigation event per deliberate
   // step, 2–3 events per discard dialog, and one event per successful or failed
   // single-change restore. No separate click, scroll, hover or typing event.
@@ -509,6 +535,8 @@ export const OCTOBER_RETAINED_EVENTS = new Set<string>([
   "app_page_viewed",
   "app_page_section_shown",
   "app_page_action_clicked",
+  // At most one per app_page_viewed (2026-12-20): the same volume as the view.
+  "app_page_context_loaded",
   "byline_create_clicked",
   "byline_diagram_created",
   "byline_create_cancelled",

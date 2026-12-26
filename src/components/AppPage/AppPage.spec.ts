@@ -60,8 +60,19 @@ async function mountPage(opts: { productType?: string; usage?: unknown; mine?: u
 describe('AppPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    getSpaceStatuses.mockResolvedValue({ ENG: { isPaid: false, decisionKnown: true } })
+    getSpaceStatuses.mockResolvedValue({ ENG: { isPaid: false, decisionKnown: true, paywallExempt: false } })
     loadSiteWeekStats.mockResolvedValue({ created: 12, updated: 48, mostActiveSpace: 'ENG' })
+  })
+
+  it('suppresses the warning and upgrade prompts when the site is server-exempt', async () => {
+    getSpaceStatuses.mockResolvedValue({ ENG: { isPaid: false, decisionKnown: true, paywallExempt: true } })
+    const wrapper = await mountPage()
+    const space = wrapper.get('[data-testid="app-page-over-limit-ENG"]')
+    expect(space.text()).toContain('Exempt from the Lite limit')
+    expect(space.classes()).not.toContain('space--warn')
+    expect(wrapper.find('[data-testid="app-page-usage-badge"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('new diagrams are blocked')
+    expect(wrapper.find('[data-testid="app-page-request-full"]').exists()).toBe(false)
   })
 
   it('Lite over the limit: usage first, purchase and Request Full on the first screen', async () => {
@@ -83,9 +94,11 @@ describe('AppPage', () => {
     expect(w.find('[data-testid="app-page-purchase-help"]').exists()).toBe(false)
   })
 
-  it('sends app_page_viewed with the workspace layout and the loaded facts', async () => {
+  it('sends app_page_viewed at mount, then app_page_context_loaded with the loaded facts', async () => {
     await mountPage({ admin: true })
-    expect(calls('app_page_viewed')).toEqual([expect.objectContaining({
+    expect(calls('app_page_viewed')).toEqual([expect.objectContaining({ entry_point_surface: 'apps_page', app_page_layout: 'workspace' })])
+    expect(calls('app_page_viewed')[0]).not.toHaveProperty('usage_state')
+    expect(calls('app_page_context_loaded')).toEqual([expect.objectContaining({
       entry_point_surface: 'apps_page',
       app_page_layout: 'workspace',
       usage_state: 'over_limit',
@@ -134,7 +147,7 @@ describe('AppPage', () => {
     expect(w.get('[data-testid="app-page-subtitle"]').text()).toBe('1,284 diagrams on this site')
     expect(w.find('[data-testid="app-page-usage"]').exists()).toBe(false)
     expect(w.find('[data-testid="app-page-view-locations"]').exists()).toBe(false)
-    expect(calls('app_page_viewed')[0]).toMatchObject({ usage_state: 'no_limit' })
+    expect(calls('app_page_context_loaded')[0]).toMatchObject({ usage_state: 'no_limit' })
   })
 
   it('a recent row opens its page and says which tab it came from', async () => {
@@ -149,7 +162,7 @@ describe('AppPage', () => {
     expect(w.get('[data-testid="app-page-tab-site"]').attributes('aria-selected')).toBe('true')
     expect(w.find('[data-testid="app-page-site-default-notice"]').exists()).toBe(true)
     expect(w.text()).toContain('Priya Shah')
-    expect(calls('app_page_viewed')[0]).toMatchObject({ has_own_diagrams: false })
+    expect(calls('app_page_context_loaded')[0]).toMatchObject({ has_own_diagrams: false })
   })
 
   it('nothing anywhere: examples, and an example opens the create dialog on that type', async () => {

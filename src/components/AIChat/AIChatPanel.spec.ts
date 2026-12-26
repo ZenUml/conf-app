@@ -107,7 +107,10 @@ describe('AIChatPanel core flow', () => {
     await flushPromises()
   })
 
-  it('runs the versioned session, binds the diagram, applies code, and exposes line diff', async () => {
+  it.each([
+    ['sequence', 'A->B: original', 'A->B: updated'],
+    ['openapi', 'openapi: 3.0.0\ninfo: { title: original }', 'openapi: 3.0.0\ninfo: { title: updated }'],
+  ])('runs the %s session, binds the document, applies code, and exposes the diff', async (diagramType, original, updated) => {
     vi.mocked(runAIChatSession).mockImplementationOnce(async (options) => {
       options.onStage?.('processing', {
         id: 'job-1',
@@ -120,7 +123,7 @@ describe('AIChatPanel core flow', () => {
       return {
         diagramId: 'diagram-1',
         diagramCreated: true,
-        updatedCode: 'A->B: updated',
+        updatedCode: updated,
         versionId: 'version-2',
         versionNumber: 2,
         jobId: 'job-1',
@@ -130,8 +133,8 @@ describe('AIChatPanel core flow', () => {
     const wrapper = mount(AIChatPanel, {
       props: {
         open: true,
-        diagramType: 'sequence',
-        currentCode: 'A->B: original',
+        diagramType,
+        currentCode: original,
       },
     })
 
@@ -141,26 +144,27 @@ describe('AIChatPanel core flow', () => {
 
     expect(runAIChatSession).toHaveBeenCalledWith(expect.objectContaining({
       diagramId: '',
-      diagramCode: 'A->B: original',
-      diagramType: 'sequence',
+      diagramCode: original,
+      diagramType,
       prompt: 'Update the message',
       model: 'openai/gpt-5.6-luna',
       signal: expect.any(AbortSignal),
     }))
     expect(wrapper.emitted('send')).toEqual([['Update the message']])
     expect(wrapper.emitted('diagramly-diagram-bound')).toEqual([['diagram-1']])
-    expect(wrapper.emitted('apply-code')).toEqual([['A->B: updated']])
+    expect(wrapper.emitted('apply-code')).toEqual([[updated]])
     expect(wrapper.emitted('apply')).toHaveLength(1)
     expect(wrapper.get('[data-testid="ai-change-preview"]').text()).toContain('Changes applied')
     expect(wrapper.get('[data-testid="ai-chat-undo"]').exists()).toBe(true)
 
     await wrapper.get('.ai-chat-diff-toggle').trigger('click')
     const diff = wrapper.get('[data-testid="ai-chat-diff"]')
-    expect(diff.text()).toContain('A->B: original')
-    expect(diff.text()).toContain('A->B: updated')
+    expect(diff.text()).toContain(original.split('\n').at(-1))
+    expect(diff.text()).toContain(updated.split('\n').at(-1))
     expect(trackAnalyticsEvent).toHaveBeenCalledWith(
       'ai_chat_prompt_submitted',
       expect.objectContaining({
+        macro_type: diagramType,
         change_kind: 'request',
         prompt_length: 18,
         turn_index: 1,
@@ -172,6 +176,7 @@ describe('AIChatPanel core flow', () => {
     expect(trackAnalyticsEvent).toHaveBeenCalledWith(
       'ai_chat_change_applied',
       expect.objectContaining({
+        macro_type: diagramType,
         change_kind: 'request',
         version_id: 'version-2',
         poll_count: 2,

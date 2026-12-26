@@ -828,6 +828,42 @@ describe('Forge export resolver (src/export.js)', () => {
     expect(failed?.properties?.macro_type).toBe('graph');
   });
 
+  it('probes a missing PNG for a trashed copy and the page attachment count, read-only', async () => {
+    asAppRequest.mockImplementation(async (url: unknown, opts?: { method?: string }) => {
+      const value = String(url);
+      if (value.includes('status=trashed')) {
+        return new Response(JSON.stringify({ results: [{ title: 'zenuml-456.png', status: 'trashed' }] }));
+      }
+      if (value.includes('/attachments?limit=250')) {
+        return new Response(JSON.stringify({ results: [{ title: 'spec.pdf' }, { title: 'zenuml-999.json' }] }));
+      }
+      if (value.includes('/attachments?filename=')) {
+        return new Response(JSON.stringify({ results: [], _links: { base: 'https://example.atlassian.net' } }));
+      }
+      if (value.includes('/properties')) {
+        return new Response(JSON.stringify({ results: [] }));
+      }
+      return new Response(JSON.stringify({ body: { raw: { value: JSON.stringify({ diagramType: 'mermaid' }) } } }));
+    });
+    await handler({
+      exportType: 'email', context: { siteUrl: 'https://example.atlassian.net', extension: { content: { id: '123' } } },
+      extensionPayload: { config: { customContentId: '456' } },
+    });
+    const rows = mixpanelBodiesFromFetch(fetch) as Array<{ event: string; properties?: Record<string, unknown> }>;
+    const failed = rows.find(r => r.event === 'macro_export_failed');
+    expect(failed?.properties).toMatchObject({
+      failure_reason: 'attachment_not_found',
+      attachment_other_status: 'trashed',
+      page_attachment_count: 2,
+      page_zenuml_attachment_count: 1,
+      page_attachment_count_capped: false,
+    });
+    // Read-only: the probe never deletes, moves or uploads an attachment.
+    const attachmentWrites = asAppRequest.mock.calls.filter(([u, o]) =>
+      String(u).includes('/attachments') && (o as { method?: string } | undefined)?.method && (o as { method?: string }).method !== 'GET');
+    expect(attachmentWrites).toHaveLength(0);
+  });
+
   it('records the first unexplained missing PNG, then shows a known placeholder without repeated failure, and recovers when the attachment appears', async () => {
     let property: any = null;
     let attachmentExists = false;
@@ -1121,6 +1157,199 @@ describe('Forge export resolver (src/export.js)', () => {
       const failed = rows.find((r) => r.event === 'macro_export_failed');
       expect(failed?.properties?.failure_reason).toBe('missing_custom_content_id');
       expect(failed?.properties?.macro_config_keys).toBe('updatedAt,uuid');
+    });
+  });
+});
+
+// Confluence answers 429 when it rate-limits a read. The responses here are
+// synthetic; timers are fake, so no test really waits.
+describe('Confluence rate limit (429) during an export', () => {
+  const T0 = Date.parse('2026-12-24T00:00:00Z');
+  const BUSY = "Confluence was busy, so this diagram couldn't be loaded for this export. Try exporting again later.";
+  const PNG = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]), Buffer.from('IHDR'),
+    Buffer.from([0, 0, 0x05, 0xec, 0, 0, 0x02, 0x56]), Buffer.alloc(8),
+  ]);
+  const limited = (retryAfter?: string) => ({
+    ok: false, status: 429, headers: new Headers(retryAfter === undefined ? {} : { 'Retry-After': retryAfter }),
+    text: async () => 'Too Many Requests', json: async () => ({}),
+  });
+  const status = (code: number) => ({
+    ok: false, status: code, headers: new Headers(), text: async () => '', json: async () => ({}),
+  });
+  const found = () => ({
+    ok: true, status: 200, headers: new Headers(), text: async () => '',
+    json: async () => ({
+      results: [{ fileId: 'file-1', downloadLink: '/download/zenuml-cc-1.png' }],
+      _links: { base: 'https://example.atlassian.net/wiki' },
+    }),
+  });
+  const pdf = (config: Record<string, string> = { customContentId: 'cc-1' }) => ({
+    exportType: 'pdf',
+    context: { cloudId: 'cloud-1', siteUrl: 'https://example.atlassian.net', accountId: 'acc', extension: { content: { id: '891' } } },
+    extensionPayload: { config },
+  });
+  const word = () => ({
+    exportType: 'word',
+    context: { cloudId: 'cloud-1', siteUrl: 'https://example.atlassian.net', accountId: 'acc', content: { id: '891' }, config: { customContentId: 'cc-1' } },
+  });
+
+  /** Milliseconds after the export started at which each attachment list was requested. */
+  let listedAt: number[];
+
+  /** Answers the attachment list from `answers` in order, repeating the last one. */
+  function attachmentList(mock: typeof asAppRequest, ...answers: Array<() => unknown>) {
+    let call = 0;
+    mock.mockImplementation(async (url: unknown, opts?: { headers?: Record<string, string> }) => {
+      if (opts?.headers?.Range) return { ok: true, status: 206, arrayBuffer: async () => PNG };
+      if (!String(url).includes('/attachments?filename=')) return status(404);
+      listedAt.push(Date.now() - T0);
+      return answers[Math.min(call++, answers.length - 1)]();
+    });
+  }
+
+  async function run(payload: unknown) {
+    const pending = handler(payload);
+    await vi.runAllTimersAsync();
+    const doc = JSON.stringify(await pending);
+    const rows = mixpanelBodiesFromFetch(fetch) as Array<{ event: string; properties: Record<string, unknown> }>;
+    return { doc, rows, failed: rows.filter((r) => r.event === 'macro_export_failed') };
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: T0 });
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, text: async () => '' })));
+    process.env.MIXPANEL_TOKEN = 'unit-test-token';
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    asAppRequest.mockReset();
+    asUserRequest.mockReset();
+    listedAt = [];
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    delete process.env.MIXPANEL_TOKEN;
+  });
+
+  it.each([['PDF', pdf], ['Word', word]])('%s: one 429 then 200 exports the image', async (_format, payload) => {
+    attachmentList(asAppRequest, limited, found);
+    const { doc, rows, failed } = await run(payload());
+    expect(doc).toContain('"id":"file-1"');
+    expect(listedAt).toEqual([0, 1000]);
+    expect(failed).toEqual([]);
+    expect(rows.filter((r) => r.event === 'macro_export_succeeded')).toHaveLength(1);
+  });
+
+  it('a 200 sends one attachment list request and does not wait', async () => {
+    attachmentList(asAppRequest, found);
+    const { doc } = await run(pdf());
+    expect(doc).toContain('"id":"file-1"');
+    expect(listedAt).toEqual([0]);
+    expect(asAppRequest).toHaveBeenCalledTimes(2); // the list, then the PNG header
+    expect(Date.now()).toBe(T0);
+  });
+
+  it.each([
+    ['seconds', '4', 4000],
+    ['an HTTP date', new Date(T0 + 6000).toUTCString(), 6000],
+    ['an unparseable value', 'soon', 1000],
+    ['zero', '0', 1000],
+  ])('Retry-After as %s decides when the retry is sent', async (_kind, header, at) => {
+    attachmentList(asAppRequest, () => limited(header), found);
+    const { doc } = await run(pdf());
+    expect(doc).toContain('"id":"file-1"');
+    expect(listedAt).toEqual([0, at]);
+  });
+
+  it('spreads the retries of exports that were rate-limited together', async () => {
+    vi.mocked(Math.random).mockReturnValue(0.5);
+    process.env.MIXPANEL_DISABLED = 'true'; // the sampler shares Math.random
+    attachmentList(asAppRequest, () => limited('4'), found);
+    await run(pdf());
+    delete process.env.MIXPANEL_DISABLED;
+    expect(listedAt).toEqual([0, 4600]);
+  });
+
+  it('does not wait for a Retry-After longer than the time left', async () => {
+    attachmentList(asAppRequest, () => limited('11'), found);
+    const { doc, failed } = await run(pdf());
+    expect(doc).toContain(BUSY);
+    expect(listedAt).toEqual([0]);
+    expect(Date.now()).toBe(T0);
+    expect(failed).toHaveLength(1);
+  });
+
+  it('counts the time already spent against the wait limit', async () => {
+    attachmentList(asAppRequest, () => limited('6'), () => limited('6'), found);
+    const { doc } = await run(pdf());
+    expect(doc).toContain(BUSY);
+    expect(listedAt).toEqual([0, 6000]);
+  });
+
+  it('a lasting 429 stops after two retries, shows no status code and records one attachments_api_429', async () => {
+    attachmentList(asAppRequest, limited);
+    const { doc, failed } = await run(pdf());
+    expect(doc).toContain(BUSY);
+    expect(doc).not.toMatch(/429|Failed to fetch/);
+    expect(listedAt).toEqual([0, 1000, 3000]);
+    expect(failed).toHaveLength(1);
+    expect(failed[0].properties).toMatchObject({ failure_reason: 'attachments_api_429', http_status: 429 });
+  });
+
+  it.each([401, 403, 404, 500])('a %i is not retried and keeps its text', async (code) => {
+    attachmentList(asAppRequest, () => status(code));
+    asUserRequest.mockResolvedValue(status(404));
+    const { doc } = await run(pdf());
+    expect(doc).toContain(`Failed to fetch attachments: ${code}`);
+    expect(listedAt).toEqual([0]);
+    expect(asUserRequest).toHaveBeenCalledTimes(code === 404 ? 1 : 0);
+  });
+
+  it('retries the read as the user when that one is rate-limited', async () => {
+    asAppRequest.mockResolvedValue(status(404));
+    attachmentList(asUserRequest, limited, found);
+    const { doc, failed } = await run(pdf());
+    expect(doc).toContain('"id":"file-1"');
+    expect(failed).toEqual([]);
+  });
+
+  it('reports a lasting 429 on the read as the user as a rate limit, not as a missing page', async () => {
+    asAppRequest.mockResolvedValue(status(404));
+    attachmentList(asUserRequest, limited);
+    const { doc, failed } = await run(pdf());
+    expect(doc).toContain(BUSY);
+    expect(failed).toHaveLength(1);
+    expect(failed[0].properties).toMatchObject({ failure_reason: 'attachments_api_429', http_status: 429, fallback_http_status: 429 });
+  });
+
+  describe('looking up the content a draftKey names', () => {
+    const KEY = 'abcdef0123456789abcd';
+    const contentList = (results: unknown[]) => ({ ok: true, status: 200, headers: new Headers(), json: async () => ({ results }) });
+
+    it('one 429 then 200 exports the image', async () => {
+      let limitedOnce = false;
+      asAppRequest.mockImplementation(async (url: unknown, opts?: { headers?: Record<string, string> }) => {
+        const u = String(url);
+        if (opts?.headers?.Range) return { ok: true, status: 206, arrayBuffer: async () => PNG };
+        if (u.includes('/attachments?filename=zenuml-7001.png')) return found();
+        if (!u.includes('confluence-addon-lite:zenuml-content-sequence')) return contentList([]);
+        if (!limitedOnce) { limitedOnce = true; return limited(); }
+        return contentList([{ id: '7001', body: { raw: { value: JSON.stringify({ draftKey: KEY }) } } }]);
+      });
+      const { doc, failed } = await run(pdf({ draftKey: KEY }));
+      expect(doc).toContain('"id":"file-1"');
+      expect(failed).toEqual([]);
+    });
+
+    it('a lasting 429 sends two extra requests in total and is reported as a rate limit', async () => {
+      asAppRequest.mockImplementation(async () => limited());
+      const { doc, failed } = await run(pdf({ draftKey: KEY }));
+      expect(doc).toContain(BUSY);
+      expect(asAppRequest).toHaveBeenCalledTimes(5 + 2); // five content types, two retries
+      expect(failed).toHaveLength(1);
+      expect(failed[0].properties).toMatchObject({ failure_reason: 'custom_content_api_429', http_status: 429 });
     });
   });
 });

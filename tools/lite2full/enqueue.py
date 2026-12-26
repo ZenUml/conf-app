@@ -13,6 +13,7 @@ Usage:
     python3 enqueue.py enqueue --domain <tenant> --space <SPACEKEY> \
         --request-source "jsm:ZEN-1234" [--pages 123,456] [--dry-run]
     python3 enqueue.py status [--domain <tenant>]
+    python3 enqueue.py pages --job <uuid>
     python3 enqueue.py cancel --job <uuid>
 
 Always --remote: the queue lives in prod D1 (conf-zenuml-prod).
@@ -106,14 +107,23 @@ def cmd_status(args):
         print('no jobs')
         return
     for r in rows:
-        scope = r['spaceKey'] or (r['pageIds'] and f"{len(json.loads(r['pageIds']))} pages") or '?'
-        line = (f"{r['createdAt']}  {r['status']:<8} {scope:<14} @{r.get('pageOffset', 0)} dry={r['dryRun']} "
+        listed = len(json.loads(r['pageIds'])) if r['pageIds'] else '?'
+        line = (f"{r['createdAt']}  {r['status']:<8} {r['spaceKey'] or 'pages':<14} "
+                f"{r.get('pageOffset', 0)}/{listed} pages dry={r['dryRun']} "
                 f"src={r['requestSource']}  {r['id']}")
         print(line)
         if r['statsJson']:
             print(f'    stats: {r["statsJson"]}')
         if r['failureStage']:
             print(f'    failureStage: {r["failureStage"]}')
+
+
+def cmd_pages(args):
+    rows = d1(f'SELECT pageResults FROM ConversionJob WHERE id = {q(args.job)} LIMIT 1')
+    if not rows:
+        sys.exit('no such job')
+    for page_id, outcome, before, after in json.loads(rows[0]['pageResults'] or '[]'):
+        print(f"{page_id:<14} {outcome:<30} version {before or '?'} -> {after or 'not written'}")
 
 
 def cmd_cancel(args):
@@ -137,12 +147,16 @@ def main():
                    help='walk and report without creating content or editing pages')
     p.add_argument('--page-batch-limit', type=int,
                    help='pages per tick (default 25). A job larger than one batch '
-                        'requeues itself until the sweep comes up short.')
+                        'requeues itself until every listed page was processed.')
     p.set_defaults(fn=cmd_enqueue)
 
     p = sub.add_parser('status')
     p.add_argument('--domain')
     p.set_defaults(fn=cmd_status)
+
+    p = sub.add_parser('pages', help='what the job did to each page, with the version to restore')
+    p.add_argument('--job', required=True)
+    p.set_defaults(fn=cmd_pages)
 
     p = sub.add_parser('cancel')
     p.add_argument('--job', required=True)

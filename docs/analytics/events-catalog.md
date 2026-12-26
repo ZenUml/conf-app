@@ -25,6 +25,24 @@ All events are enriched automatically by `trackAnalyticsEvent.ts`. Call sites on
 | `app_commit` | string | Auto: build-time `VITE_APP_COMMIT` env var |
 | `is_demo_page` | boolean | Auto on `macro_*` events: Confluence page property `diagramly-demo-page` lookup (cached per page) |
 
+## Published macro version history
+
+These events run at full rate after a user opens **More → Version history** or follows a version link. The existing sampled `click` with `event_label=show_content_versions` measures entry clicks. Use `version_history_opened` as the denominator for actions inside the dialog.
+
+| Event | When it fires |
+|---|---|
+| `version_history_opened` | Once per dialog when the current revision and first list page have loaded. Reloads after a successful open do not count again. |
+| `version_history_selected` | A user-selected revision becomes the active preview, including a return to the current revision. Failed and superseded reads are excluded. |
+| `version_history_mode_changed` | A user switches previews, toggles View changes or compares two selected revisions. `previous_version_history_mode` and `version_history_mode` show the transition. Automatic fallback to Code when no earlier revision exists is excluded. |
+| `version_history_code_copied` | Copy code succeeds for the active preview. |
+| `version_restore_succeeded` | Confluence confirms the new revision for Restore. |
+| `version_restore_failed` | Restore or Undo fails. `failure_reason` is `changed`, `denied` or `unknown`. |
+| `version_restore_undone` | Confluence confirms the new revision for Undo. |
+
+`feature_area=macro`. The originating `surface` is `viewer` for the inline entry and `fullscreen` for the fullscreen entry. Both include `macro_type`, `custom_content_id`, the selected or target `version_number`, the latest saved `latest_version_number` and `is_historical`. The preview mode is `diagram`, `code` or `diff` and is omitted for Undo. In a code comparison, `comparison_from_version` is the earlier revision, `version_number` the later revision, and `version_comparison_type` is `previous` for View changes or `custom` for Compare versions. No diagram text, titles, restore comments, revision author details or exception messages are included in these properties.
+
+For restore success rate, filter write outcomes to `restore_action=restore` and divide successes by successes plus failures. Use `restore_action=undo` for Undo outcomes. Successful writes carry `saved_version_number`. A subsequent viewer refresh failure does not change the write outcome.
+
 ## Document diff single-change restore
 
 ### `diff_change_undone` / `diff_change_reapplied` / `diff_change_restore_failed`
@@ -626,8 +644,9 @@ Shared properties on every `app_page_*` event:
 
 | Event | When | Extra properties |
 |---|---|---|
-| `app_page_viewed` | once per mount, after the facts above load or 3 s pass | none |
-| `app_page_section_shown` | once per section per mount, the first time half of it (or its first 240 px) is on screen; a section seen before `app_page_viewed` is sent right after it | `app_page_section`: `hero`, `features`, `tutorial`, `resources` |
+| `app_page_viewed` | once per mount, **at mount** (from 2026-12-20; before that it waited up to 3 s for the facts and lost visitors who left first). Carries no facts | none |
+| `app_page_context_loaded` | once per mount, when the facts above load or 3 s pass; carries them (`usage_state` and, when known, the others). Its absence after a view means the visitor left within those seconds | none |
+| `app_page_section_shown` | once per section per mount, the first time half of it (or its first 240 px) is on screen; sent at once (facts included once known) | `app_page_section`: `hero`, `features`, `tutorial`, `resources` |
 | `app_page_action_clicked` | every control | `app_page_action`: `docs`, `video`, `community`, `report_issue`; `app_page_section` the control sits in |
 
 **Redesigned page (`app_page_layout: workspace`).** Shown on the Apps-menu page of Lite and Full when the Forge flag `app-page-workspace-enabled` is on (off by default; the admin Get Started page never switches). Component `src/components/AppPage/AppPage.vue`.
@@ -645,6 +664,8 @@ Downstream events keep their own names: `paywall_bundle_cta_clicked` from the us
 - **Switch:** the Forge flag `app-page-workspace-enabled` (Lite and Full each have their own) only decides whether the test runs for a site. Off or absent: everyone sees the old page. Sites that take no experimental features are kept out by a rule on that flag that serves `false` to them (their names stay in the Developer Console, not in this public repo).
 - **Properties:** `app_page_arm` (`new_page` / `old_page`) is stamped on **every** Lite and Full event that goes through `trackAnalyticsEvent`, and on `get_started_route_accessed`, `get_started_page_view` and `get_started_view_docs`, so downstream conversions (Bundle checkout, Plan and usage, MCP dialog, macro creates) split by half too. It is the assignment, present even while the test is off. `is_app_page_experiment_on` on the Apps-page `app_page_*` events says whether the test ran on that load (flag on for the site and no dev override). The page actually shown is `app_page_layout`.
 - **Comparing:** filter `is_app_page_experiment_on = true` on the page events, then break down by `app_page_arm`. For conversions elsewhere, break down by `app_page_arm` and limit to sites that viewed the Apps page while the test ran (or to the test's date range), excluding the sites on the flag's exclusion rule by `client_domain`.
+- **Denominator:** count visits with `get_started_route_accessed` (`entry_point_surface = apps_page`), broken down by `app_page_arm`. It is sent immediately in the route, before the page is chosen, by the same code in both halves. Before 2026-12-20 `app_page_viewed` waited up to 3 s for the facts (longer to load in `new_page`), so it missed visitors who left quickly, more of them in `new_page`; do not use it as the denominator for that period.
+- **Delivery:** analytics on the Apps and Get Started pages waits at most 500 ms for the session-replay flag (`APP_PAGE_REPLAY_CONFIG_TIMEOUT_MS`; 3 s elsewhere), and the queued Mixpanel batch is sent with sendBeacon on every `pagehide` and when the iframe turns hidden (`trackAnalyticsEvent.ts`), so a Forge iframe that Confluence removes still sends its last events.
 - **All back to the old page:** turn the flag off in the Developer Console (each app). No deploy needed.
 
 Older events on the same page: `get_started_route_accessed` (full rate; since 2026-12-18 also carries `entry_point_surface`, earlier rows cannot tell the two entries apart), `get_started_page_view` (reduced, duplicates the former), `get_started_view_docs` (sampled; the same click now also sends `app_page_action_clicked` with `app_page_action: docs`). The six `get_started_create_*` names were never sent (their methods had no binding) and were removed on 2026-12-18.

@@ -415,10 +415,13 @@
               class="viewer-footer-row"
             >
               <DiagramAttributionFooter
+                ref="attributionFooter"
                 :attribution="diagramAttribution"
                 :macro-type="diagramType"
                 :ready="viewerLoadState === 'ready'"
+                :drawn="diagramDrawn"
                 :diagram-host="getCaptureNode"
+                @history="showContentVersions('attribution_list')"
               />
             </div>
             <!-- Inline macro only. Fullscreen opens from the inline macro, where
@@ -529,14 +532,19 @@
     :surface="isFullscreenMode ? 'fullscreen' : 'viewer'"
     @close="onExportModalClose"
   />
+  <VersionActions v-if="versionsRequest && diagram?.id" :key="versionsRequest"
+    :content-id="String(diagram.id)" :in-place="isFullscreenMode"
+    :read-only="!!(hideEdit || isEmbedded || editDisabledReason || isLoadFailed || !currentAccountId)"
+    :link-base="versionLinkBase" :initial="initialVersion" @done="versionsRequest = 0; initialVersion = undefined" />
 </div>
 </template>
 
 <script>
+import { historyLinkBase, linkedVersion } from '@/features/diagramLink/versionLink';
 import {trackEvent} from "@/utils/window";
 import { trackAnalyticsEvent, trackAnalyticsEventBeforeUnload } from "@/utils/analytics/trackAnalyticsEvent";
 
-import { computed, markRaw } from 'vue'
+import { computed, defineAsyncComponent, markRaw } from 'vue'
 import { VIEWER_ZOOM_HEADER } from '@/utils/viewport/headerZoom'
 import {mapState, mapGetters} from "vuex";
 import EventBus from '@/EventBus'
@@ -579,6 +587,7 @@ import { getForgeCustomContentId } from '@/utils/viewerLoadOutcome'
 import { readRetryMarker, startRetryMarker, settleRetryMarker, clearRetryMarker, reloadViewer } from '@/utils/loadFailedRetry'
 import { deeplinkHostForProductType, buildEmbedDeeplink } from '@/utils/embedDeeplink'
 import DiagramAttributionFooter from '@/components/Viewer/DiagramAttributionFooter.vue'
+import { onVisibleContentPainted } from '@/utils/fullscreenReady'
 import { recordSuccessfulCopyAttribution } from '@/utils/analytics/copyAttribution'
 import SecondDiagramPrompt from '@/components/Viewer/SecondDiagramPrompt.vue'
 import { renameDiagramTitle } from '@/utils/renameDiagramTitle'
@@ -594,15 +603,11 @@ import { parseMermaidFlowchart } from '@/utils/mermaid/renderMermaid'
 import { normalizeMermaidWhitespace } from '@/utils/mermaid/normalizeWhitespace'
 import { attachPreparedSvgHighlights } from '../../../tools/mermaid-highlights/src/mermaid-highlights.mjs'
 import { controlsWidth, moreMenuItems, pickHeaderRow, spillOrder } from '@/utils/viewerHeaderLayout'
+import { isValidCustomContentId } from '@/utils/customContentId'
 import { writeClipboard } from '@/utils/clipboard'
 import { errorMessage } from '@/lib/errors.js'
 
 const DEFAULT_TITLE = 'Untitled diagram'
-// Developer-only menu items (Versions) follow the same switch as the Debug
-// panel (components/Debug/Debug.vue). Storage can throw in a sandboxed iframe.
-function readDeveloperMode() {
-  try { return !!localStorage.getItem('zenumlDebug') } catch { return false }
-}
 // Where the click that opened an inline rename landed (rename_trigger).
 // A click synthesised by Enter/Space on the focused button has detail 0.
 function renameTriggerFromClick(event) {
@@ -660,7 +665,7 @@ const MORE_MENU_META = {
   'connect-mcp': { label: 'Connect MCP', icon: ICON_PATHS.mcp },
   'copy-diagram-link': { label: 'Copy diagram link', icon: ICON_PATHS.share },
   'export-png': { label: 'Export PNG', icon: ICON_PATHS.download },
-  'versions': { label: 'Versions', icon: ICON_PATHS.clock },
+  'versions': { label: 'Version history', icon: ICON_PATHS.clock },
   'debug': { label: 'Download debug info', icon: ICON_PATHS.bug },
 };
 
@@ -678,7 +683,8 @@ export default {
   },
   emits: ['capture-mode-change', 'magic-highlight-ready', 'magic-highlight-used'],
   data: () => ({
-    developerMode: readDeveloperMode(),
+    versionsRequest: 0,
+    initialVersion: undefined,
     zoomHeaderTarget: null,
     isHovering: false,
     // Staged header (see updateHeaderStage): collapse stage 0-3 of the inline
@@ -695,6 +701,8 @@ export default {
     headerTitleSpace: null,
     headerFocusWithin: false,
     moreMenuOpen: false,
+    // The renderer has painted and the diagram is on screen.
+    diagramDrawn: false,
     showExportModal: false,
     // Export-entry auto-open bookkeeping (see mounted / openExportOnce).
     exportAutoOpened: false,
@@ -808,6 +816,7 @@ export default {
     };
   },
   components: {
+    VersionActions: defineAsyncComponent(() => import('./VersionActions.vue')),
     SyncStatusIcon,
     Debug,
     ExportModal,
@@ -879,7 +888,6 @@ export default {
         isCustomContent: this.isCustomContent,
         hasDeeplinkHost: !!this.deeplinkHost,
         fullscreen: this.isFullscreenMode,
-        developer: this.developerMode,
         spilled: this.headerSpilled,
       });
     },
@@ -953,6 +961,13 @@ export default {
     isEmbedded() {
       const moduleKey = window.forgeGlobal?.forgeContext?.moduleKey || ''
       return /embed-macro/.test(moduleKey)
+    },
+    versionLinkBase() {
+      return historyLinkBase(window.forgeGlobal?.forgeContext, String(this.diagram?.id));
+    },
+    linkedRevision() {
+      if (!this.isDisplayMode || this.hideHeader || !this.diagram?.id || !this.isCustomContent || this.isLoadFailed) return undefined;
+      return linkedVersion(window.forgeGlobal?.forgeContext, String(this.diagram.id));
     },
     isCustomContent() {
       return this.diagram.source === DataSource.CustomContent;
@@ -1278,6 +1293,14 @@ export default {
     },
   },
   watch: {
+    linkedRevision: {
+      immediate: true,
+      handler(selection) {
+        if (!selection || this.versionsRequest) return;
+        this.initialVersion = selection;
+        this.versionsRequest++;
+      },
+    },
     // This page load's answer decides Edit, rename (see
     // editBlockedByPermission) and the Connect MCP pin (connectMcpPinned).
     // One request per page load, shared by the page's macros.
@@ -1416,6 +1439,8 @@ export default {
     },
   },
   created() {
+    // Before the renderer in the slot mounts, so its first paint is not missed.
+    this.stopDrawnWatch = onVisibleContentPainted(() => this.getCaptureNode(), () => { this.diagramDrawn = true; });
     // One useAgentLinkSession() instance per GenericViewer mount, shared by
     // the Connect button / live badge / Fullscreen rail below (whichever
     // template branch is active in THIS mount — see the cross-iframe note
@@ -1598,6 +1623,7 @@ export default {
     }
   },
   beforeUnmount() {
+    this.stopDrawnWatch();
     this.licenseNoticeRequestId++;
     clearTimeout(this.licenseNoticeExpiryTimer);
     this.connectMcpUnmounted = true;
@@ -1968,11 +1994,11 @@ export default {
     // capture-phase listener. Yields to the More menu while it is open so one
     // Escape dismisses one layer.
     onEscapeKeydown(e) {
-      if (e.key !== 'Escape') return;
+      if (e.key !== 'Escape' || this.$el.querySelector?.('dialog[open]')) return;
       // The rename input's own keydown.esc handler owns Escape while it is
       // open — cancelling the rename must not also close the source panel.
       if (this.isRenaming) return;
-      if (this.$refs.moreMenu?.open) return;
+      if (this.$refs.moreMenu?.open || this.$refs.attributionFooter?.open) return;
       if (this.showConnectMcpDialog) {
         this.closeConnectMcpDialog('escape');
         return;
@@ -2094,8 +2120,6 @@ export default {
     },
     onMoreMenuOpened() {
       this.moreMenuOpen = true;
-      // Re-read on every open so setting zenumlDebug needs no reload.
-      this.developerMode = readDeveloperMode();
       trackAnalyticsEvent('viewer_more_menu_opened', {
         feature_area: 'macro',
         surface: this.isFullscreenMode ? 'fullscreen' : 'viewer',
@@ -2718,15 +2742,11 @@ export default {
     showContentVersions(actionLocation) {
       if (actionLocation) trackEvent('show_content_versions', 'click', 'viewing', { action_location: actionLocation });
       else trackEvent('show_content_versions', 'click', 'viewing');
-      if (!this.diagram.id) {
+      if (!isValidCustomContentId(this.diagram.id)) {
         toast({ message: 'Version history unavailable', duration: 2000 });
         return;
       }
-      // READ BY tests/e2e-tests/tests/fullscreen/viewer-actions.spec.ts:55,87,119
-      console.log(`Getting versions for content ID: ${this.diagram.id}`);
-      globals.apWrapper.getAndPrintContentVersions(this.diagram.id)
-        .catch(error => console.error('Error retrieving content versions:', error));
-      toast({ message: 'Version history printed to developer console (F12)', duration: 2200 });
+      this.versionsRequest++;
     },
     copyToClipboard(text) {
       return writeClipboard(text);
@@ -3646,7 +3666,6 @@ export default {
   justify-content: space-between;
   width: 100%;
 }
-.viewer-footer-row :deep(.diagram-attribution) { margin-left: auto; }
 /* Fullscreen Viewer v2: the byline belongs to the diagram, not to the window.
    It used to be a full-width white bar pinned to the bottom of the viewport,
    which read as a status bar and left it stranded far below a short diagram.
@@ -3657,8 +3676,12 @@ export default {
   flex: 0 0 auto;
 }
 .viewer-frame--fullscreen .viewer-footer-row :deep(.diagram-attribution) {
-  padding: 10px 0 0;
+  padding: 0;
+  justify-content: flex-end;
 }
+/* The MCP promo card is fixed bottom-left and would cover names there. */
+.viewer-frame--fullscreen .viewer-footer-row :deep(.authors) { flex: 0 1 auto; }
+.viewer-frame--fullscreen .viewer-footer-row :deep(.list) { left: auto; right: 0; }
 
 .viewer-body--with-sidebar { display: flex; }
 .viewer-frame--fullscreen .viewer-body--with-sidebar { flex-direction: row; }

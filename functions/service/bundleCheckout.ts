@@ -124,11 +124,14 @@ function goHref(p: CheckoutParams): string {
   return `/bundle-checkout/go?${q.toString()}`;
 }
 
-function headers(nonce?: string): Record<string, string> {
+export function headers(nonce?: string): Record<string, string> {
   const script = nonce ? ` script-src 'nonce-${nonce}';` : '';
   return {
     'content-type': 'text/html; charset=utf-8',
-    'cache-control': 'no-store',
+    // no-transform stops Cloudflare Email Address Obfuscation. It replaces the
+    // support address with "[email protected]", and our CSP blocks the script
+    // that shows the address again (seen on staging, 2026-12-26).
+    'cache-control': 'no-store, no-transform',
     'x-robots-tag': 'noindex',
     'x-content-type-options': 'nosniff',
     'referrer-policy': 'no-referrer',
@@ -165,8 +168,9 @@ h1{font-size:24px;line-height:32px;font-weight:600;margin:0}
 [hidden]{display:none!important}
 `;
 
-function shell(title: string, body: string): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>${STYLE}</style></head><body><header class="top"><span class="logo" aria-hidden="true">Z</span>ZenUML</header>${body}</body></html>`;
+/** `extraStyle` is for a page whose layout the shared STYLE does not cover. */
+export function shell(title: string, body: string, extraStyle = ''): string {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>${STYLE}${extraStyle}</style></head><body><header class="top"><span class="logo" aria-hidden="true">Z</span>ZenUML</header>${body}</body></html>`;
 }
 
 function handoffHtml(p: CheckoutParams, nonce: string | undefined, offer: boolean): string {
@@ -227,7 +231,7 @@ function unavailableOffer(p: CheckoutParams): Response {
 </main>`), { status: 409, headers: headers() });
 }
 
-function methodGuard(request: Request): Response | null {
+export function methodGuard(request: Request): Response | null {
   if (request.method === 'GET' || request.method === 'HEAD') return null;
   return new Response('Method Not Allowed', { status: 405, headers: { allow: 'GET, HEAD' } });
 }

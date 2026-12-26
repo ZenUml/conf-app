@@ -24,6 +24,7 @@ import { isValidCustomContentId } from '@/utils/customContentId';
 import global from '@/model/globals';
 import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
 import type { MacroTypeValue } from '@/utils/analytics/catalog';
+import type { AnalyticsProperties } from '@/utils/analytics/types';
 import { toMacroType } from '@/utils/byline/pageDiagrams';
 import {
   DraftPageError,
@@ -106,9 +107,15 @@ export async function uploadSnapshot(
 
   // Existing snapshot -> a new version of it; none, or the lookup failed -> a
   // create. A create that meets an existing name is recovered in writeAttachment.
-  const existing = await global.apWrapper.getAttachmentsV2(pageId, { filename: name })
+  // A rate-limited lookup (429) stops here: a create would only add requests and
+  // its same-name recovery reads the endpoint that just refused us (#1612).
+  const existing = await global.apWrapper.getAttachmentsV2(pageId, { filename: name }, { throwOnHttpError: true })
     .then((found) => found?.[0] as { id: string; version?: { number?: number } } | undefined)
-    .catch(() => undefined);
+    .catch((e) => {
+      progress.lookupHttpStatus = e?.status;
+      if (e?.status === 429) throw e;
+      return undefined;
+    });
 
   // The attachment comment, for change detection and the same-name re-read:
   // deterministic from ccVersion (never Date.now()/random) so re-uploads of
@@ -132,7 +139,7 @@ export function snapshotWriter(progress: AttachmentWriteProgress): 'user' | 'app
 /**
  * Classify a caught snapshot-upload error into an EXPECTED, by-design skip vs a
  * genuine failure. The snapshot write is best-effort and must degrade silently
- * (see the module header), so the two normal outcomes below should not pollute
+ * (see the module header), so the three normal outcomes below should not pollute
  * the `snapshot_create_failed` error signal:
  *
  * - `no_write_permission` (401/403): the upload was denied — typically
@@ -143,6 +150,8 @@ export function snapshotWriter(progress: AttachmentWriteProgress): 'user' | 'app
  *   200-wrapped 404): the host page is an unpublished draft, so there
  *   is nothing to attach to yet; the save-path/backfill self-heals after
  *   publish (same benign 404 the PNG backup recovers from).
+ * - `rate_limited` (429): Confluence refused the lookup or the write for now;
+ *   a later view backfills.
  *
  * Returns `undefined` for anything else (5xx, transport error, unexpected) —
  * those remain genuine `snapshot_create_failed` failures. Reads the `.status`
@@ -183,39 +192,53 @@ export function snapshotFailureDetail(e: unknown): {
   };
 }
 
+/**
+ * Record a skipped snapshot write. `snapshot_backfill_skipped` is on the event
+ * budget's stop list and never reaches Mixpanel, so a write stopped by a
+ * rate-limited lookup goes out as `attachment_upload_rate_limited`, the event
+ * the PNG backup already sends for a 429 on the same request. Its
+ * `attachment_name` ends in `.json` here and in `.png` there.
+ */
+export function trackSnapshotSkip(progress: AttachmentWriteProgress, props: AnalyticsProperties): void {
+  if (props.snapshot_skip_reason === 'rate_limited' && progress.lookupHttpStatus === 429) {
+    trackAnalyticsEvent('attachment_upload_rate_limited', {
+      ...props, http_status: 429, lookup_http_status: 429,
+    });
+    return;
+  }
+  trackAnalyticsEvent('snapshot_backfill_skipped', props);
+}
+
 export function snapshotSkipReason(
   e: unknown,
-): 'no_write_permission' | 'page_not_published' | undefined {
+): 'no_write_permission' | 'page_not_published' | 'rate_limited' | undefined {
   const err = e as { status?: number; cause?: { status?: number } } | undefined;
   const status = err?.status ?? err?.cause?.status;
   if (status === 401 || status === 403) return 'no_write_permission';
   if (status === 404 || e instanceof DraftPageError) return 'page_not_published';
+  if (status === 429) return 'rate_limited';
   return undefined;
 }
 
 
 /**
  * Fetch and parse the host page's snapshot attachment for a given ccId.
- * Never throws — any failure (no attachment, HTTP error, malformed/non-v1
- * body) resolves to undefined so callers can treat "no snapshot" and
- * "snapshot fetch failed" identically.
+ * Undefined when the page has none, or its content is not a v1 snapshot.
+ * Throws when a request fails or the content does not parse, so "could not
+ * read" is not taken for "no snapshot"; each caller decides what that means.
  */
 export async function fetchSnapshot(pageId: string, ccId: string): Promise<DiagramSnapshotV1 | undefined> {
-  try {
-    const name = snapshotAttachmentName(ccId);
-    if (!name) return undefined;
-    const attachments = await global.apWrapper.getAttachmentsV2(pageId, { filename: name });
-    const download = (attachments?.[0] as any)?._links?.download;
-    if (!download) return undefined;
-    const { requestConfluence } = await import('@forge/bridge');
-    const res = await requestConfluence(`/wiki${download}`);
-    if (!res.ok) return undefined;
-    const parsed = JSON.parse(await res.text());
-    if (parsed?.version !== 1 || !parsed?.dsl || !parsed?.diagramType) return undefined;
-    return parsed as DiagramSnapshotV1;
-  } catch {
-    return undefined;
-  }
+  const name = snapshotAttachmentName(ccId);
+  if (!name) return undefined;
+  const attachments = await global.apWrapper.getAttachmentsV2(pageId, { filename: name }, { throwOnHttpError: true });
+  const download = (attachments?.[0] as any)?._links?.download;
+  if (!download) return undefined;
+  const { requestConfluence } = await import('@forge/bridge');
+  const res = await requestConfluence(`/wiki${download}`);
+  if (!res.ok) throw Object.assign(new Error(`Snapshot download returned HTTP ${res.status}`), { status: res.status });
+  const parsed = JSON.parse(await res.text());
+  if (parsed?.version !== 1 || !parsed?.dsl || !parsed?.diagramType) return undefined;
+  return parsed as DiagramSnapshotV1;
 }
 
 /**
@@ -279,10 +302,16 @@ export async function maybeBackfillSnapshot(opts: {
       return;
     }
     // Viewer surface falls through unconditionally — any macro qualifies.
-    const existing = await fetchSnapshot(opts.hostPageId, opts.ccId);
-    if (existing && opts.ccVersion !== undefined && (existing.ccVersion ?? -1) >= opts.ccVersion) return;
     const snapshot = buildSnapshot(opts.diagram, opts.ccId, opts.ccVersion);
     if (!snapshot) return;
+    // A 429 on the lookup or the download ends the view's backfill, as the
+    // lookup in uploadSnapshot does; any other failure goes on to the write.
+    const existing = await fetchSnapshot(opts.hostPageId, opts.ccId).catch((e) => {
+      if (e?.status !== 429) return undefined;
+      progress.lookupHttpStatus = 429;
+      throw e;
+    });
+    if (existing && opts.ccVersion !== undefined && (existing.ccVersion ?? -1) >= opts.ccVersion) return;
     await uploadSnapshot(opts.hostPageId, snapshot, progress);
     trackAnalyticsEvent('snapshot_created', {
       feature_area: 'macro',
@@ -308,12 +337,13 @@ export async function maybeBackfillSnapshot(opts: {
       // Expected best-effort skip (read-only viewer / unpublished draft), not a
       // failure — record it as such so snapshot_create_failed stays a real
       // error signal while we keep visibility into the write-coverage gap.
-      trackAnalyticsEvent('snapshot_backfill_skipped', {
+      trackSnapshotSkip(progress, {
         feature_area: 'macro',
         surface,
         snapshot_trigger: snapshotTrigger,
         macro_type: macroType,
         custom_content_id: opts.ccId,
+        attachment_name: snapshotAttachmentName(opts.ccId),
         snapshot_skip_reason: skipReason,
         failure_reason,
         confluence_error_class,
@@ -329,6 +359,7 @@ export async function maybeBackfillSnapshot(opts: {
       custom_content_id: opts.ccId,
       attachment_name: snapshotAttachmentName(opts.ccId),
       snapshot_recovery_outcome: progress.sameNameRecoveryOutcome,
+      lookup_http_status: progress.lookupHttpStatus,
       failure_reason,
       confluence_error_class,
       snapshot_writer: snapshotWriter(progress),

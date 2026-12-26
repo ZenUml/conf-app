@@ -1,4 +1,5 @@
 import { sha256Hex } from './lib/sha256Hex';
+import { parseRetryAfterMs } from './lib/retryAfter.js';
 import api, { getAppContext, invokeRemote, route } from '@forge/api';
 import { isSamplePageDiagramRaw } from './utils/samplePageContent';
 
@@ -456,14 +457,8 @@ export function nextCursor(
 }
 
 function retryDelayMs(response: ResponseLike | undefined, attempt: number, now: number): number {
-  const retryAfter = response?.headers?.get('retry-after');
-  if (retryAfter) {
-    const seconds = Number(retryAfter);
-    if (Number.isFinite(seconds) && seconds >= 0) return Math.min(seconds * 1000, 5_000);
-    const retryAt = Date.parse(retryAfter);
-    if (Number.isFinite(retryAt)) return Math.min(Math.max(0, retryAt - now), 5_000);
-  }
-  return Math.min(250 * (2 ** attempt), 5_000);
+  const retryAfterMs = parseRetryAfterMs(response?.headers?.get('retry-after'), now);
+  return Math.min(retryAfterMs ?? 250 * (2 ** attempt), 5_000);
 }
 
 function confluenceReason(status: number): FailureReason {

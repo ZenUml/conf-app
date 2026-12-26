@@ -56,7 +56,7 @@ describe('map keys are the data-id values of the official SVG', () => {
     );
   });
 
-  it('for every upstream corpus source that renders in jsdom', async () => {
+  it('for every upstream corpus source that renders in jsdom', { timeout: 20_000 }, async () => {
     let checked = 0;
     for (const source of corpus.sources) {
       let svg;

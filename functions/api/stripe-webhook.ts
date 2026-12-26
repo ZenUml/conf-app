@@ -1,5 +1,6 @@
 import { bytesToHex } from '../../src/lib/sha256Hex'
 import { json } from '../OkResponse';
+import { captureError } from '../utils/sentry'
 import { licenseKey, type SpaceLicenseRecord } from './space-license'
 
 interface Env {
@@ -13,12 +14,32 @@ interface StripeCheckoutSession {
   customer_details?: { email?: string }
   metadata: Record<string, string>
   client_reference_id?: string | null
+  subscription?: string | null
 }
 
-interface StripeEvent {
-  type: string
-  data: { object: StripeCheckoutSession }
+// Fields as the account's API version (2018-11-08) sends them. Versions from
+// 2025-03-31 move `subscription` and the line `type` under `parent`, and remove `plan`.
+interface StripeInvoice {
+  id: string
+  billing_reason: string | null
+  subscription: string | null
+  customer_email?: string | null
+  lines: { data: Array<{ type: string; plan: { product: string } | null; period: { end: number } }> }
 }
+
+type StripeEvent =
+  | { type: 'checkout.session.completed'; data: { object: StripeCheckoutSession } }
+  | { type: 'invoice.paid'; data: { object: StripeInvoice } }
+
+// The products sold as ZenUML Enterprise Bundle. The Stripe account also renews
+// subscriptions to other products, and sends those invoices here too.
+const BUNDLE_PRODUCTS = ['prod_TDjzue6phNbdFn', 'prod_TWKQKxY0dAwFWG']
+
+const DAY_MS = 24 * 60 * 60 * 1000
+// Stripe charges a renewal about an hour after the new year starts, or up to
+// three days later when a webhook endpoint is failing. The licence stays open
+// over that gap, and over the extra day of a leap year.
+const RENEWAL_GRACE_MS = 3 * DAY_MS
 
 async function verifyStripeSignature(
   payload: string,
@@ -54,41 +75,34 @@ async function verifyStripeSignature(
   return diff === 0
 }
 
+/**
+ * Opens or extends a space licence. An active licence never gets shorter, so a
+ * repeated or late event is harmless and a date extended by hand stays.
+ */
 async function activateLicense(
   kv: KVNamespace,
   cloudId: string,
   spaceKey: string,
-  stripeSessionId: string,
-  activatedBy: string
+  paymentReference: string,
+  activatedBy: string,
+  paidUntilMs: number
 ): Promise<void> {
   const key = licenseKey(cloudId, spaceKey)
   const now = new Date().toISOString()
-  const expiresAt = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString()
 
-  const existing = await kv.get(key)
-  let record: SpaceLicenseRecord
-
-  if (existing) {
-    const parsed = JSON.parse(existing) as SpaceLicenseRecord
-    record = {
-      ...parsed,
-      status: 'active',
-      activatedBy,
-      expiresAt,
-      paymentReference: stripeSessionId,
-      updatedAt: now,
-    }
-  } else {
-    record = {
-      cloudId,
-      spaceKey,
-      status: 'active',
-      activatedBy,
-      paymentReference: stripeSessionId,
-      expiresAt,
-      createdAt: now,
-      updatedAt: now,
-    }
+  const raw = await kv.get(key)
+  const existing = raw ? (JSON.parse(raw) as SpaceLicenseRecord) : null
+  const currentMs = existing?.status === 'active' ? Date.parse(existing.expiresAt) : 0
+  const record: SpaceLicenseRecord = {
+    ...existing,
+    cloudId,
+    spaceKey,
+    status: 'active',
+    activatedBy,
+    paymentReference,
+    expiresAt: new Date(Math.max(currentMs, paidUntilMs + RENEWAL_GRACE_MS)).toISOString(),
+    createdAt: existing?.createdAt ?? now,
+    updatedAt: now,
   }
 
   await kv.put(key, JSON.stringify(record))
@@ -103,13 +117,58 @@ async function activateLicense(
   }
 }
 
+/** The space licence a subscription paid for. Its id is the licence's `paymentReference`. */
+async function findSubscriptionLicense(
+  kv: KVNamespace,
+  subscriptionId: string
+): Promise<SpaceLicenseRecord | null> {
+  let cursor: string | undefined
+  do {
+    const page = await kv.list({ prefix: 'license:', cursor })
+    for (const { name } of page.keys) {
+      if (name.split(':').length > 3) continue // a grant for one user, never bought
+      const raw = await kv.get(name)
+      const record = raw ? (JSON.parse(raw) as SpaceLicenseRecord) : null
+      if (record?.paymentReference === subscriptionId) return record
+    }
+    cursor = page.list_complete ? undefined : page.cursor
+  } while (cursor)
+  return null
+}
+
+/** Extends the licence to the end of the year this renewal invoice paid for. */
+async function renewLicense(kv: KVNamespace, invoice: StripeInvoice): Promise<Response> {
+  const license = invoice.subscription
+    ? await findSubscriptionLicense(kv, invoice.subscription)
+    : null
+  if (!license) {
+    // Sending it again cannot help, so accept it and leave a report for a person.
+    captureError(new Error(`Stripe renewal ${invoice.id}: no space licence for ${invoice.subscription}`))
+    return json({ received: true, action: 'no_matching_license' }, { status: 200 })
+  }
+  // Not `invoice.period_end`: on a renewal that is the start of the paid year.
+  const paidUntil = Math.max(
+    ...invoice.lines.data.filter((line) => line.type === 'subscription').map((line) => line.period.end)
+  )
+  const { cloudId, spaceKey } = license
+  await activateLicense(
+    kv, cloudId, spaceKey, invoice.subscription as string,
+    invoice.customer_email ?? license.activatedBy, paidUntil * 1000
+  )
+  console.log(`Space license renewed: ${cloudId}/${spaceKey} via Stripe invoice ${invoice.id}`)
+  return json({ received: true, cloudId, spaceKey }, { status: 200 })
+}
+
 /**
  * The Payment Link stamps `client_reference_id=<domain>__<spaceKey>` (see
  * useCustomerSuccessService.enterpriseBundleUrl). A Confluence subdomain can
  * only contain [a-z0-9-] (DNS), so the FIRST `__` unambiguously splits domain
- * from spaceKey even though a sanitised spaceKey may itself contain `_`
- * (personal-space `~` is replaced with `_` before stamping — those keys will
- * not match the real KV key and still need manual activation).
+ * from spaceKey even though a sanitised spaceKey may itself contain `_`.
+ * Stripe does not accept `~`, so a personal space `~abc` is stamped `_abc`.
+ * Confluence space keys never start with `_`, so a leading `_` is that `~`.
+ * A personal key with other replaced characters (`.`, `@`) cannot be restored
+ * here. A server-created session restores it (realSpaceKey); after a Payment
+ * Link purchase it still needs manual activation.
  */
 export function parseClientReference(
   ref: string | null | undefined
@@ -118,7 +177,7 @@ export function parseClientReference(
   const idx = ref.indexOf('__')
   if (idx <= 0) return null
   const domain = ref.slice(0, idx)
-  const spaceKey = ref.slice(idx + 2)
+  const spaceKey = ref.slice(idx + 2).replace(/^_/, '~')
   if (!spaceKey) return null
   if (!/^[a-z0-9-]+$/.test(domain)) return null
   return { domain, spaceKey }
@@ -127,13 +186,17 @@ export function parseClientReference(
 /**
  * A server-created Checkout Session (functions/service/bundleCheckoutSession.ts)
  * also stamps the unsanitised key as `metadata.bundleSpaceKey`, so a personal
- * space (`~abc`, stamped as `_abc`) activates under its real KV key. It is used
- * only when it sanitises to the same key as client_reference_id.
+ * space whose key has other replaced characters (`~a.b@c`, stamped as `_a_b_c`)
+ * activates under its real KV key. It is used only when it sanitises to the
+ * same key as client_reference_id. A link without the `space` parameter stamps
+ * the sanitised key here, so a leading `_` is read as `~`, as in
+ * parseClientReference.
  */
 export function realSpaceKey(refSpaceKey: string, bundleSpaceKey: string | undefined): string {
   if (!bundleSpaceKey) return refSpaceKey
-  const sanitised = bundleSpaceKey.replace(/[^A-Za-z0-9_-]/g, '_')
-  return sanitised === refSpaceKey ? bundleSpaceKey : refSpaceKey
+  const sanitise = (key: string) => key.replace(/[^A-Za-z0-9_-]/g, '_')
+  const realKey = bundleSpaceKey.replace(/^_/, '~')
+  return sanitise(realKey) === sanitise(refSpaceKey) ? realKey : refSpaceKey
 }
 
 async function resolveCloudId(domain: string): Promise<string | null> {
@@ -171,6 +234,21 @@ export const onRequest: PagesFunction<Env> = async (context) => {
     event = JSON.parse(payload) as StripeEvent
   } catch {
     return json({ error: 'invalid_json' }, { status: 400 })
+  }
+
+  // The first invoice (`subscription_create`) is left to checkout.session.completed,
+  // which knows the site and the space.
+  if (
+    event.type === 'invoice.paid' &&
+    event.data.object.billing_reason === 'subscription_cycle' &&
+    event.data.object.lines.data.some((line) => line.plan && BUNDLE_PRODUCTS.includes(line.plan.product))
+  ) {
+    try {
+      return await renewLicense(env.SPACE_LICENSE_KV, event.data.object)
+    } catch (error) {
+      console.error('Failed to renew license:', error)
+      return json({ error: 'renewal_failed' }, { status: 500 })
+    }
   }
 
   if (event.type !== 'checkout.session.completed') {
@@ -218,7 +296,11 @@ export const onRequest: PagesFunction<Env> = async (context) => {
     session.customer_details?.email ?? session.customer_email ?? 'stripe-webhook'
 
   try {
-    await activateLicense(env.SPACE_LICENSE_KV, cloudId, spaceKey, session.id, activatedBy)
+    // The subscription id lets a renewal invoice, which names no space, find this licence.
+    await activateLicense(
+      env.SPACE_LICENSE_KV, cloudId, spaceKey, session.subscription ?? session.id,
+      activatedBy, Date.now() + 365 * DAY_MS
+    )
     console.log(`Space license activated: ${cloudId}/${spaceKey} via Stripe session ${session.id}`)
     return json({ received: true, cloudId, spaceKey }, { status: 200 })
   } catch (error) {

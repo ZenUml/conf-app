@@ -49,6 +49,8 @@ def cli(**by_app):
             raise out
         return json.dumps(out)
     run.calls = calls
+    run.count = lambda product: 0 if isinstance(by_app.get(product["key"]), BaseException) else len(
+        {r["id"] for r in by_app.get(product["key"], [])})
     return run
 
 
@@ -59,7 +61,7 @@ class Base(unittest.TestCase):
         self.path = Path(tmp.name) / "forge-installs.json"
 
     def observe(self, run, now):
-        return fi.observe(run=run, now=now, path=self.path)
+        return fi.observe(run=run, now=now, path=self.path, count=run.count)
 
 
 class Products(unittest.TestCase):
@@ -70,14 +72,60 @@ class Products(unittest.TestCase):
         self.assertEqual({p["key"]: fi.BOARD_PRODUCT[p["key"]] for p in products},
                          {"lite": "LITE", "full": "FULL", "diagramly": "DIAGRAMLY", "asyncapi": "ASYNCAPI"})
 
-    def test_the_cli_is_called_by_absolute_path_from_the_app_root(self):
+    def test_the_board_cli_is_called_by_absolute_path_from_the_app_root(self):
         command, cwd = fi.command()
-        self.assertTrue(Path(command[0]).is_absolute())  # launchd's PATH has no volta
-        self.assertEqual(command[1:], ["install", "list", "--json"])
+        self.assertEqual(command[0], str(fi.TOOL_DIR / "node"))  # launchd's PATH has no node and no volta
+        self.assertEqual(command[1], str(fi.TOOL_DIR / "node_modules/@forge/cli/out/bin/cli.js"))
+        self.assertTrue(all(Path(part).is_absolute() for part in command[:2]))
+        self.assertNotIn(".volta", " ".join(command))  # the volta shim resolves forge from conf-app's node_modules
+        self.assertEqual(command[2:], ["install", "list", "--json"])
         self.assertEqual(cwd, fi.marketplace.CONF_APP)  # forge refuses to run without manifest.yml in cwd
 
 
-class Timeout(unittest.TestCase):
+class BoardOwnedCli(unittest.TestCase):
+    """The board runs its own pinned Forge CLI, so conf-app's node_modules being deleted (by a disk clean) does not
+    stop the new-sites section. A fake `node` stands in for the real one: it records its arguments and environment."""
+
+    def setUp(self):
+        from unittest import mock
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self.app = root / "conf-app"  # an app checkout whose dependencies are NOT installed
+        self.app.mkdir()
+        (self.app / "manifest.yml").write_text("app:\n  id: ari:cloud:ecosystem::app/${APP_ID}\n")
+        (self.app / "package.json").write_text('{"devDependencies": {"@forge/cli": "^13.5.0"}}')
+        (self.app / ".env.forge.local").write_text("FORGE_EMAIL=bot@example.com\nFORGE_API_TOKEN='fake-token'\nOTHER=x\n")
+        self.tool = root / "forge-cli"
+        cli_js = self.tool / "node_modules/@forge/cli/out/bin/cli.js"
+        cli_js.parent.mkdir(parents=True)
+        cli_js.write_text("// fake\n")
+        self.seen = root / "seen.json"
+        node = root / "bin/node"
+        node.parent.mkdir()
+        node.write_text("#!/usr/bin/env python3\nimport json, os, sys\n"
+                        f"json.dump({{'argv': sys.argv[1:], 'cwd': os.getcwd(), 'env': dict(os.environ)}}, open({str(self.seen)!r}, 'w'))\n"
+                        "print('[]')\n")
+        node.chmod(0o755)
+        (self.tool / "node").symlink_to(node)
+        for patch in (mock.patch.object(fi, "TOOL_DIR", self.tool), mock.patch.object(fi.marketplace, "CONF_APP", str(self.app)),
+                      mock.patch.object(fi.marketplace, "ENV_FILE", str(self.app / ".env.forge.local"))):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_a_read_succeeds_when_the_app_checkout_has_no_node_modules(self):
+        self.assertFalse((self.app / "node_modules").exists())
+        self.assertEqual(fi.run_forge({"key": "lite", "forge_app_id": "fake-app"}), "[]\n")
+        seen = json.loads(self.seen.read_text())
+        self.assertEqual(seen["argv"], [str(self.tool / "node_modules/@forge/cli/out/bin/cli.js"), "install", "list", "--json"])
+        self.assertEqual(Path(seen["cwd"]).resolve(), self.app.resolve())
+        self.assertEqual(seen["env"]["APP_ID"], "fake-app")
+        # credentials come from the env file, not from a keychain login that launchd cannot reach
+        self.assertEqual((seen["env"]["FORGE_EMAIL"], seen["env"]["FORGE_API_TOKEN"]), ("bot@example.com", "fake-token"))
+        self.assertNotIn("OTHER", seen["env"])
+        # the CLI starts worker processes by the name `node`, so the pinned node's folder leads PATH
+        self.assertEqual(seen["env"]["PATH"].split(":")[0], str((self.tool / "node").resolve().parent))
+
     def test_one_read_cannot_hold_the_refresh_loop_for_long(self):
         from unittest import mock
         with mock.patch("subprocess.run") as run:
@@ -85,6 +133,31 @@ class Timeout(unittest.TestCase):
             fi.run_forge({"key": "lite", "forge_app_id": "fake-app"})
         self.assertLessEqual(run.call_args.kwargs["timeout"], 60)  # Lite, the largest, took 19 s on 2026-12-06
         self.assertEqual(run.call_args.kwargs["env"]["APP_ID"], "fake-app")
+
+    def test_a_missing_board_cli_says_where_it_should_be_and_how_to_install_it(self):
+        from unittest import mock
+        (self.tool / "node_modules/@forge/cli/out/bin/cli.js").unlink()
+        with mock.patch("subprocess.run") as run, self.assertRaises(RuntimeError) as caught:
+            fi.run_forge({"key": "lite", "forge_app_id": "fake-app"})
+        run.assert_not_called()
+        self.assertIn(str(self.tool), str(caught.exception))
+        self.assertIn("forge-cli/install.sh", str(caught.exception))
+
+    def test_missing_credentials_are_named_without_running_the_cli(self):
+        from unittest import mock
+        (self.app / ".env.forge.local").write_text("FORGE_EMAIL=bot@example.com\n")
+        with mock.patch("subprocess.run") as run, self.assertRaises(RuntimeError) as caught:
+            fi.run_forge({"key": "lite", "forge_app_id": "fake-app"})
+        run.assert_not_called()
+        self.assertIn("FORGE_API_TOKEN", str(caught.exception))
+
+    def test_a_cli_failure_never_echoes_the_token(self):
+        node = (self.tool / "node").resolve()
+        node.write_text("#!/bin/sh\necho \"bad token $FORGE_API_TOKEN\" >&2\nexit 1\n")
+        with self.assertRaises(RuntimeError) as caught:
+            fi.run_forge({"key": "lite", "forge_app_id": "fake-app"})
+        self.assertNotIn("fake-token", str(caught.exception))
+        self.assertIn("exited 1", str(caught.exception))
 
 
 class Parse(unittest.TestCase):
@@ -135,6 +208,45 @@ class Ledger(Base):
         self.assertEqual(list(out["errors"]), ["lite"])
         self.assertIn("RuntimeError", out["errors"]["lite"])
 
+    def test_confirmed_sites_are_the_last_complete_production_read(self):
+        self.observe(cli(lite=[row("gone.atlassian.net"), row("example-dual.atlassian.net")]), T0)
+        out = self.observe(cli(lite=[row("example-dual.atlassian.net"), row("example-dev.atlassian.net", "development")],
+                               full=RuntimeError("forge exited 1")), T1)
+        self.assertEqual(out["confirmed"]["LITE"], {"at": T1, "sites": {"example-dual"}, "fresh": True})
+        self.assertEqual(out["confirmed"]["FULL"], {"at": T0, "sites": set(), "fresh": False})
+
+    def test_an_app_never_read_completely_has_no_confirmed_sites(self):
+        # also a ledger written before "confirmed" existed: its pairs may be uninstalled, so they do not count
+        self.observe(cli(lite=[row("example-dual.atlassian.net")]), T0)
+        ledger = json.loads(self.path.read_text())
+        del ledger["apps"]["lite"]["confirmed"]
+        self.path.write_text(json.dumps(ledger))
+        out = self.observe(cli(lite=RuntimeError("forge exited 1")), T1)
+        self.assertNotIn("LITE", out["confirmed"])
+
+    def test_one_id_with_different_fields_is_rejected(self):
+        out = self.observe(cli(lite=[row("example-a.atlassian.net", n="1"), row("example-b.atlassian.net", n="1")]), T0)
+        self.assertIn("Duplicate", out["errors"]["lite"])
+
+    def test_a_missing_cli_is_not_retried(self):
+        fake = cli(lite=fi.SetupError("board Forge CLI not installed"))
+        self.observe(fake, T0)
+        self.assertEqual(fake.calls.count("lite"), 1)
+
+    def test_the_count_reads_one_app_and_an_answer_without_a_count_fails(self):
+        import io
+        from unittest import mock
+        good = {"data": {"ecosystem": {"appInstallationsByApp": {"totalCount": 7}}}}
+        with mock.patch.object(fi, "credentials", return_value={"FORGE_EMAIL": "bot@example.com", "FORGE_API_TOKEN": "t"}), \
+                mock.patch.object(fi.urllib.request, "urlopen") as urlopen:
+            urlopen.return_value.__enter__.side_effect = lambda: io.BytesIO(json.dumps(good).encode())
+            self.assertEqual(fi.total_installs({"forge_app_id": "fake-app"}), 7)
+            self.assertIn("app/fake-app", json.dumps(json.loads(urlopen.call_args.args[0].data)["variables"]))
+            for bad in ({"errors": [{"message": "x"}]}, {"data": {"ecosystem": None}}):
+                urlopen.return_value.__enter__.side_effect = lambda: io.BytesIO(json.dumps(bad).encode())
+                with self.assertRaises(ValueError):
+                    fi.total_installs({"forge_app_id": "fake-app"})
+
     def test_an_app_with_no_successful_read_yet_leaves_tracking_open(self):
         out = self.observe(cli(lite=[], full=[], diagramly=[], asyncapi=ValueError("bad json")), T0)
         self.assertIsNone(out["tracked_since"])
@@ -150,6 +262,7 @@ class Ledger(Base):
         def run(product):
             barrier.wait()
             return fake(product)
+        run.count = fake.count
         out = self.observe(run, T0)
         self.assertEqual(out["errors"], {})
         self.assertEqual(sorted(fake.calls), ["asyncapi", "diagramly", "full", "lite"])
@@ -167,6 +280,13 @@ class Ledger(Base):
         with self.assertRaises(RuntimeError):
             self.observe(cli(lite=OSError("no forge"), full=OSError("no forge"), diagramly=OSError("no forge"),
                              asyncapi=OSError("no forge")), T0)
+
+    def test_one_cause_for_every_app_is_reported_once(self):
+        cause = RuntimeError("board Forge CLI is not installed")
+        with self.assertRaises(RuntimeError) as caught:
+            self.observe(cli(lite=cause, full=cause, diagramly=cause, asyncapi=cause), T0)
+        self.assertEqual(str(caught.exception).count("not installed"), 1)
+        self.assertIn("lite, full, diagramly, asyncapi", str(caught.exception))
 
     def test_the_ledger_is_private_and_holds_no_cli_rows(self):
         self.observe(cli(lite=[row("a.atlassian.net")]), T0)
@@ -203,7 +323,7 @@ class Seed(Base):
         self.cache = self.path.parent / "cache"
 
     def observe(self, run, now):
-        return fi.observe(run=run, now=now, path=self.path, snapshots=self.cache)
+        return fi.observe(run=run, now=now, path=self.path, snapshots=self.cache, count=run.count)
 
     def test_snapshots_seed_the_ledger_then_the_live_read_adds(self):
         for key in fi.BOARD_PRODUCT:
@@ -296,7 +416,7 @@ class IdBackfill(Base):
         self.path.write_text(json.dumps(self.v1))
 
     def observe(self, run, now):
-        return fi.observe(run=run, now=now, path=self.path, snapshots=self.cache)
+        return fi.observe(run=run, now=now, path=self.path, snapshots=self.cache, count=run.count)
 
     def live(self):
         return cli(lite=[row("example-renamed.atlassian.net", n="inst-1"), row("example-kept.atlassian.net", n="inst-2"),
@@ -335,9 +455,10 @@ class SeededFirstPass(Base):
                 snapshot(cache, key, at, [f"{n}.atlassian.net" for n in names] if key == "lite" else [])
         live = cli(lite=[row(f"{n}.atlassian.net") for n in "afbcde"])
         now = dt.datetime(2026, 11, 6, 20, 0, tzinfo=sydney)  # this week 31 Oct..6 Nov, before 24..30 Oct
-        out = sites.fetch(forge=lambda: fi.observe(run=live, now=now, path=self.path, snapshots=cache),
-                          mixpanel=lambda spec: [], licenses=lambda: [], now=now, previous=lambda: None)
-        self.assertEqual(out["funnel"], {"now": [3, 0, 0, 0, 0], "before": [1, 0, 0, 0, 0]})
+        out = sites.fetch(forge=lambda: fi.observe(run=live, now=now, path=self.path, snapshots=cache, count=live.count),
+                          licenses=lambda: [], now=now)
+        self.assertEqual(out["funnel"],
+                         {"now": [3, None, None, None, 0], "before": [1, None, None, None, 0]})
         self.assertEqual([r["name"] for r in out["rows"]], ["e", "d", "c", "b", "f"])
         self.assertNotIn("tracked_since", out)
 

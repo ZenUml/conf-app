@@ -280,8 +280,6 @@ export type MoreMenuItemId =
  * actions the bottom pill used to carry, led by Source and Connect MCP once
  * stage 3 moves them out of the toolbar. Fullscreen shows those actions as
  * header buttons, so its menu holds Versions and Download debug info.
- * Versions only prints history to the developer console, so it is listed for
- * developers (zenumlDebug) only (IMPACT-MAP F70).
  */
 export function moreMenuItems(options: {
   stage: HeaderStage
@@ -291,12 +289,10 @@ export function moreMenuItems(options: {
   isCustomContent: boolean
   hasDeeplinkHost: boolean
   fullscreen: boolean
-  /** localStorage.zenumlDebug is set: show developer-only items (Versions). */
-  developer?: boolean
   /** Controls the overflowing row moved into More (resolveOverflow). */
   spilled?: SpillItem[]
 }): MoreMenuItemId[] {
-  const versions = options.isCustomContent && !!options.developer
+  const versions = options.isCustomContent
   if (options.fullscreen) return versions ? ['versions', 'separator', 'debug'] : ['debug']
   const items: MoreMenuItemId[] = []
   // Moved controls lead in a fixed order (round 4, A4): Edit, Refined,

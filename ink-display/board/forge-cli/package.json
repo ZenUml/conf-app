@@ -3,6 +3,6 @@
   "private": true,
   "description": "The reMarkable board's own pinned Forge CLI; install with install.sh, never with pnpm in conf-app.",
   "dependencies": {
-    "@forge/cli": "13.5.0"
+    "@forge/cli": "16.2.0"
   }
 }

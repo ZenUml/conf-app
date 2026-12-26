@@ -1,0 +1,2 @@
+# Only the MCP servers need this; the renderer does not.
+mcp==2.4.1

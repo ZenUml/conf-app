@@ -9,6 +9,7 @@
 !/board/*.py
 !/board/DESIGN.md
 !/board/sources/
+!/board/mcp_servers/
 !/board/device/
 !/board/fixtures/
 !/board/fonts/
@@ -16,6 +17,10 @@
 !/board/forge-cli/
 /board/sources/*
 !/board/sources/*.py
+/board/mcp_servers/*
+!/board/mcp_servers/*.py
+!/board/mcp_servers/requirements.txt
+!/board/mcp_servers/mcp.example.json
 /board/device/*
 !/board/device/board_pull.sh
 !/board/device/display_compat_329.sh

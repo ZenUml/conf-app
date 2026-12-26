@@ -80,10 +80,17 @@ jobs:
     # A clean OTP login took 42-55s in the four uncollided bootstraps measured on
     # 2026-09-01. 2 minutes reaped a legitimate retry mid-flight; 4 covers the
     # full 3-attempt cycle and still reaps a hung login well inside a shard's
-    # budget.
-    timeout-minutes: 4
+    # budget. The other 4 are for the checkout and its one retry below.
+    timeout-minutes: 8
     steps:
+      # A checkout normally takes seconds but has taken 227 s: bound it and try once more.
       - uses: actions/checkout@v5
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+      - uses: actions/checkout@v5
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 3
       # Stop before the login when the key is absent (forks, Dependabot): the
       # state is never published in plain form.
       - name: Require the artifact key

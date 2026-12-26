@@ -262,12 +262,21 @@ jobs:
     name: plan concrete tests
     if: inputs.planned
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     outputs:
       matrix: ${{ steps.plan.outputs.shard-matrix }}
       count: ${{ steps.plan.outputs.shard-count }}
     steps:
+      # A checkout normally takes seconds but has taken 227 s: bound it and try once more.
       - uses: actions/checkout@v5
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - uses: actions/checkout@v5
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 3
         with:
           ref: ${{ inputs.ref || github.sha }}
       - name: Check out trusted PR test controller

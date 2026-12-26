@@ -31,8 +31,10 @@
 #   - Same-repository PRs only: fork PRs get no secrets.
 #   - Only PRs that can change the app: the app allows 25 Forge environments in
 #     total. The `scope` job (scripts/ci/pr-basic-scope.mjs) skips the deploy when
-#     every changed file is outside the app, e.g. ink-display/. A mixed PR, or a
-#     file list that cannot be read, still gets an environment.
+#     every changed file is outside what this workflow deploys, e.g. functions/,
+#     tests/ or most of scripts/. A mixed PR, or a file list that cannot be read,
+#     still gets an environment.
+#   - With no free environment the job stays green, warns, and deploys nothing.
 #   - On close (merged or not) the environment is uninstalled and deleted
 #     (scripts/ci/pr-dev-env-sweep.mjs). If that run fails or never runs,
 #     pr-dev-environment-sweeper.yml removes the leftover on its daily run.
@@ -146,18 +148,18 @@ jobs:
         with:
           cmd: sh manifest-edits.sh
 
+      # At the 25-environment limit this stays green with a warning, and the
+      # deploy and install below are skipped (scripts/ci/pr-dev-env-create.mjs).
       - name: Create the Forge environment if it does not exist
+        id: environment
         run: |
           pnpm forge:deploy:disable-analytics
-          if pnpm exec forge environments list 2>/dev/null | grep -qE "[[:space:]]${FORGE_ENV}[[:space:]]"; then
-            echo "Forge environment ${FORGE_ENV} exists"
-          else
-            pnpm exec forge environments create -e "$FORGE_ENV" --non-interactive
-          fi
+          node scripts/ci/pr-dev-env-create.mjs "$FORGE_ENV"
 
       # scripts/forgex maps CONNECT_KEY_OVERRIDE to the manifest's ${CONNECT_KEY}
       # and refuses to deploy a dist/ built for a different key.
       - name: Deploy to Forge (${{ env.FORGE_ENV }})
+        if: steps.environment.outputs.ready == 'true'
         run: |
           # Same as staging: PR builds do not count in Mixpanel.
           pnpm exec forge variables set MIXPANEL_DISABLED true -e "$FORGE_ENV"
@@ -172,7 +174,7 @@ jobs:
       # the site. Only the shared CI credentials are used: this runs the PR's
       # own copy of the workflow, so no personal credentials belong here.
       - name: Install / upgrade on ${{ env.SITE }}
-        if: env.SITE != '' && env.SITE != env.PR_SLOT_SITE
+        if: steps.environment.outputs.ready == 'true' && env.SITE != '' && env.SITE != env.PR_SLOT_SITE
         run: |
           export PATH="$PWD/node_modules/.bin:$PATH"
           ./scripts/forgex install --site "$SITE" --product confluence -e "$FORGE_ENV" --non-interactive \
@@ -192,7 +194,7 @@ jobs:
             echo "| Connect key | \`$CONNECT_KEY_OVERRIDE\` |"
             echo "| Site | https://$SITE/wiki |"
             echo "| In the editor | slash menu: \`Diagram (Mermaid, PlantUML & ZenUML) Lite - $FORGE_ENV (Dev)\` |"
-            echo "| Result | ${{ job.status }} |"
+            echo "| Result | ${{ steps.environment.outputs.ready == 'false' && 'not built: 25-environment limit, nothing deployed' || job.status }} |"
           } >> "$GITHUB_STEP_SUMMARY"
 
   cleanup:

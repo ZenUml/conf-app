@@ -14,3 +14,5 @@ chromium after {"inline":3,"ms":20014,"full":true,"fms":5157}
 chromium base {"inline":3,"ms":17554,"full":true,"fms":4835}
 chromium after {"inline":3,"ms":24984,"full":true,"fms":12124}
 chromium base {"inline":3,"ms":42528,"full":true,"fms":4554}
+chromium after {"inline":3,"ms":36964,"full":true,"fms":28597}
+chromium base {"inline":3,"ms":34030,"full":true,"fms":7610}

@@ -15,8 +15,16 @@ describe('checkoutSessionForm', () => {
     expect(form.get('line_items[0][price]')).toBe('price_example');
     expect(form.get('line_items[0][quantity]')).toBe('1');
     expect(form.get('client_reference_id')).toBe('example-tenant__ENG');
-    expect(form.get('success_url')).toBe('https://zenuml.com/bundle/thanks');
+    expect(form.get('success_url')).toBe('https://zenuml.com/bundle/thanks?ref=example-tenant__ENG&space=ENG');
     expect([...form.keys()].some((k) => k.startsWith('custom_fields'))).toBe(false);
+  });
+
+  it('adds the site and space to the success URL and keeps the Stripe placeholder as it is', () => {
+    const successUrl = 'https://conf-lite.zenuml.com/bundle-checkout/thanks?session_id={CHECKOUT_SESSION_ID}';
+    const form = checkoutSessionForm({ ...config(fetch), successUrl }, {
+      clientReferenceId: 'example-tenant___first_last_example_com', clientDomain: 'example-tenant', spaceKey: '~first.last@example.com',
+    });
+    expect(form.get('success_url')).toBe(`${successUrl}&ref=example-tenant___first_last_example_com&space=%7Efirst.last%40example.com`);
   });
 
   it('stamps the site and space on the session and the subscription, without a cloudId', () => {

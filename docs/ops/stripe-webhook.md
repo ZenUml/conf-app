@@ -45,6 +45,8 @@ The 3 days cover the time between the start of a new year and its charge (about 
 
 `GET /bundle-checkout/thanks` (`functions/service/bundleCheckoutThanks.ts`) tells the buyer what happens next. It only shows text: it does not check the payment with Stripe and never writes a license. As the after-payment URL, use `https://<host>/bundle-checkout/thanks?session_id={CHECKOUT_SESSION_ID}`. Stripe replaces the placeholder, and the page shows the session id as the reference a buyer sends to support.
 
+A server-created session adds `ref` and `space` to this URL, so the first step on the page links back to the space just bought (`https://<site>.atlassian.net/wiki/spaces/<key>`). Do not put them in `BUNDLE_CHECKOUT_SUCCESS_URL` yourself. Without them, or when they are not valid, the step is plain text.
+
 ## Smoke test (no Stripe needed)
 
 Confirms the function is deployed, `public/_routes.json` routes it through Pages Functions, and secret + KV bindings are set:

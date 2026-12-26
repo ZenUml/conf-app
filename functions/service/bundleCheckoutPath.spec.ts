@@ -1,7 +1,7 @@
 // @vitest-environment node
 // One space key through the whole Bundle purchase: the link the app builds, the
-// handoff page, its Continue link, the Stripe session, the webhook, and the
-// status the app reads back. Each step has its own spec; this one fails when a
+// handoff page, its Continue link, the Stripe session, the webhook, the status
+// the app reads back, and the link back from the page after payment. Each step has its own spec; this one fails when a
 // step drops or changes the key between them (the Continue link did, #1653).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -15,6 +15,7 @@ import { onRequest as stripeWebhook } from '../api/stripe-webhook';
 import { validateContextToken } from '../utils/authenticate';
 import { handleBundleCheckoutGo, handleBundleCheckoutPage } from './bundleCheckout';
 import { createBundleCheckoutSession } from './bundleCheckoutSession';
+import { handleBundleCheckoutThanks } from './bundleCheckoutThanks';
 
 const HOST = 'https://conf-lite.zenuml.com';
 const SECRET = 'whsec_test_secret';
@@ -49,7 +50,7 @@ async function sessionForm(goUrl: string): Promise<URLSearchParams> {
   const res = await handleBundleCheckoutGo(new Request(goUrl), {
     track,
     createCheckoutSession: (input) => createBundleCheckoutSession(
-      { secretKey: 'rk_test_example', priceId: 'price_example', successUrl: `${HOST}/bundle-checkout/thanks`, fetch: stripeFetch },
+      { secretKey: 'rk_test_example', priceId: 'price_example', successUrl: `${HOST}/bundle-checkout/thanks?session_id={CHECKOUT_SESSION_ID}`, fetch: stripeFetch },
       input,
     ),
   });
@@ -136,5 +137,13 @@ describe('Bundle purchase keeps the space key from the click to the licence', ()
     const { statuses } = await readStatus([spaceKey, 'OTHER'], kv);
     expect(statuses[spaceKey].isPaid).toBe(true);
     expect(statuses.OTHER.isPaid).toBe(false);
+
+    // Stripe replaces the placeholder and sends the buyer to the page after payment.
+    const returnUrl = (form.get('success_url') ?? '').replace('{CHECKOUT_SESSION_ID}', 'cs_test_example1');
+    const thanks = await handleBundleCheckoutThanks(new Request(returnUrl)).text();
+    expect(thanks).toContain('class="ref">cs_test_example1<');
+    const back = new URL(/<strong><a href="([^"]+)">Go back to Confluence/.exec(thanks)?.[1] ?? '');
+    expect(back.origin).toBe('https://example-tenant.atlassian.net');
+    expect(decodeURIComponent(back.pathname)).toBe(`/wiki/spaces/${spaceKey}`);
   });
 });

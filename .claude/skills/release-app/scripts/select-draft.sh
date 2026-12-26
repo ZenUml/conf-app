@@ -40,7 +40,8 @@ if [[ -n "${RELEASES_JSON_FILE:-}" ]]; then
   releases="$(cat "$RELEASES_JSON_FILE")"
 else
   # The releases API (unlike `gh release list`) returns target_commitish for drafts.
-  releases="$(gh api --paginate "repos/$repo/releases?per_page=100" | jq -s 'add')" \
+  source "$(dirname "${BASH_SOURCE[0]}")/gh-rest.sh"
+  releases="$(rest_releases)" \
     || { printf 'NONE: could not list releases for %s\n' "$repo"; exit 1; }
 fi
 
@@ -57,7 +58,7 @@ releases="$(jq 'sort_by(.created_at) | reverse' <<<"$releases")"
 # variant's latest published release. An older draft would roll production back
 # even when its commit matches an old published prerequisite.
 latest_published="$(jq -r --arg v "-$variant" \
-  'first(.[] | select((.draft | not) and (.tag_name | endswith($v))) | .tag_name) // empty' \
+  '[.[] | select((.draft | not) and (.tag_name | endswith($v)))] | max_by(.published_at) | .tag_name // empty' \
   <<<"$releases")"
 
 if [[ $# -ge 2 ]]; then

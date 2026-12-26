@@ -82,7 +82,7 @@ describe('installFeedbackHost: the diagram-comments gate', () => {
     follow.mockClear()
     track.mockClear()
     headerComments.value = null
-    ;(store.state as any).diagramAttribution = { customContentId: '9', createdByAccountId: 'creator-1' }
+    ;(store.state as any).diagramAttribution = { customContentId: '9', version: 1, createdByAccountId: 'creator-1' }
   })
   afterEach(() => vi.unstubAllGlobals())
 
@@ -156,7 +156,7 @@ describe('installFeedbackHost: the diagram-comments gate', () => {
     installFeedbackHost(viewer())
     await settle()
     expect(confluence.request).not.toHaveBeenCalled()
-    ;(store.state as any).diagramAttribution = { customContentId: '9' }
+    ;(store.state as any).diagramAttribution = { customContentId: '9', version: 1 }
     await settle()
     expect(confluence.request).toHaveBeenCalledTimes(1)
     expect(comments.start).toHaveBeenCalledTimes(1)

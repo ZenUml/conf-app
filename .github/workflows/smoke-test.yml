@@ -23,6 +23,7 @@ jobs:
       username: ${{ vars.ZENUML_PROD_USERNAME }}
       password: ${{ vars.ZENUML_PROD_PASSWORD }}
       otp: ${{ vars.ATLASSIAN_OTP }}
+      artifact-key: ${{ secrets.E2E_ARTIFACT_KEY }}
 
   prod-full:
     # `needs` keeps the three variants serial — one robot account, three production
@@ -46,6 +47,7 @@ jobs:
       username: ${{ vars.ZENUML_PROD_USERNAME }}
       password: ${{ vars.ZENUML_PROD_PASSWORD }}
       otp: ${{ vars.ATLASSIAN_OTP }}
+      artifact-key: ${{ secrets.E2E_ARTIFACT_KEY }}
 
   prod-diagramly:
     needs: prod-full
@@ -61,3 +63,4 @@ jobs:
       username: ${{ vars.ZENUML_PROD_USERNAME }}
       password: ${{ vars.ZENUML_PROD_PASSWORD }}
       otp: ${{ vars.ATLASSIAN_OTP }}
+      artifact-key: ${{ secrets.E2E_ARTIFACT_KEY }}

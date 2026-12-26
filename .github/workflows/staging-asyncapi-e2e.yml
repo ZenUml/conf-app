@@ -7,6 +7,8 @@ on:
     inputs:
       source-sha: {type: string, required: true}
       grep: {type: string, default: ''}
+    secrets:
+      E2E_ARTIFACT_KEY: {required: true}
 permissions:
   contents: read
   actions: read
@@ -41,6 +43,7 @@ jobs:
       username: ${{ vars.ZENUML_STAGE_USERNAME }}
       password: ${{ vars.ZENUML_STAGE_PASSWORD }}
       otp: ${{ vars.ATLASSIAN_OTP }}
+      artifact-key: ${{ secrets.E2E_ARTIFACT_KEY }}
 
   render:
     needs: parent
@@ -60,3 +63,4 @@ jobs:
       username: ${{ vars.ZENUML_STAGE_USERNAME }}
       password: ${{ vars.ZENUML_STAGE_PASSWORD }}
       otp: ${{ vars.ATLASSIAN_OTP }}
+      artifact-key: ${{ secrets.E2E_ARTIFACT_KEY }}

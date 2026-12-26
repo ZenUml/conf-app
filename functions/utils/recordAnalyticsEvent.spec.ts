@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('./sentry', () => ({ captureError: vi.fn() }));
 
-import { recordAnalyticsEvent, normalizeUninstallAnalyticsEvent } from './analytics';
+import { recordAnalyticsEvent, normalizeMappedAnalyticsEvent } from './analytics';
 import { captureError } from './sentry';
 
 function setup() {
@@ -15,7 +15,7 @@ function setup() {
   return { env: { DB, EVENT_BUCKET } as any, bind, run, ctx, pending, EVENT_BUCKET };
 }
 
-const event = () => normalizeUninstallAnalyticsEvent({ key: 'app', clientKey: 'cloud-1', baseUrl: 'https://a.atlassian.net' });
+const event = () => normalizeMappedAnalyticsEvent({ action: 'page_updated', client_domain: 'a.atlassian.net', cloud_id: 'cloud-1' }, 'forge');
 
 describe('recordAnalyticsEvent', () => {
   beforeEach(() => vi.mocked(captureError).mockClear());

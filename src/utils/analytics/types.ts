@@ -139,6 +139,9 @@ export type RepairSyntaxErrorKind =
 /** Sent with macro_save_succeeded for reviewed DSLs and standalone OpenAPI. */
 export type PublishReview = Pick<AnalyticsProperties, 'diff_reviewed' | 'diff_change_count' | 'diff_tab_count'>;
 
+/** How the browser recorded the download of a failed Mermaid module. */
+export type MermaidModuleTiming = 'not_identified' | 'no_entry' | 'unreadable' | 'zero' | 'nonzero';
+
 export type AnalyticsProperties = {
   // Document diff. Track bounded actions and counts only, never diagram text,
   // names, property values or local draft identifiers.
@@ -767,6 +770,10 @@ export type AnalyticsProperties = {
   // bundle_checkout_continued: what sent the buyer to Stripe.
   checkout_trigger?: 'auto' | 'button';
   countdown_stopped?: boolean;
+  // bundle_checkout_continued: where the buyer was sent. `session` = a
+  // server-created Checkout Session (no custom fields); `payment_link` = the
+  // fixed Payment Link (no session key, a promotion code, or Stripe failed).
+  checkout_target?: 'session' | 'payment_link';
   // bundle_checkout_open_result: why router.open did not open the handoff page.
   checkout_open_outcome?: 'declined' | 'error';
   // Cohort targeting (cohorts_refreshed). `cohorts` = comma-joined cohort list
@@ -850,6 +857,21 @@ export type AnalyticsProperties = {
   // Confluence page load, so it is a page-weight number as much as ours — read
   // against REVEAL_TTL_MS, which is what a slower page would have exceeded.
   reveal_age_ms?: number;
+  // diagram_comment_posted (#1047). has_creator_mention: the comment @mentions
+  // the diagram's creator (false for an app-account creator, or when the
+  // creator is unknown). is_read_back: the post got a 5xx or no answer, and
+  // reading the comments back found it saved.
+  has_creator_mention?: boolean;
+  is_read_back?: boolean;
+  // diagram_comment_posted / post_failed: a new thread or a reply to one.
+  comment_kind?: 'thread' | 'reply';
+  // diagram_comment_posted (thread): the thread has a pin on the diagram.
+  has_pin?: boolean;
+  // diagram_comment_posted (thread): the pin is on a diagram element and follows
+  // it after edits (item 279; ZenUML only so far). Never the element's key or text.
+  has_element_anchor?: boolean;
+  // diagram_comment_state_changed / state_change_failed.
+  state_change?: 'resolved' | 'reopened' | 'pin_moved';
   // diagram_added_to_page: which step produced a 'forbidden' or 'failed'
   // result. `result` alone is a bucket — 'failed' covers a Confluence 5xx, an
   // unparsable page body and a macro key we refused to guess, which need
@@ -1373,6 +1395,20 @@ export type AnalyticsProperties = {
   // Draw.io diagram, before user zoom. 1 is natural size.
   initial_scale_ratio?: number;
   waited_ms?: number;
+  // viewer_load_failed, Mermaid module failures only (utils/mermaid/moduleFailure.ts).
+  // Read from PerformanceResourceTiming at the moment of failure. File name only,
+  // never the URL. `zero` = the browser recorded an empty module; it does not
+  // say why it was empty. Numbers are absent, never 0, when not available.
+  mermaid_module_file?: string;
+  mermaid_module_timing?: MermaidModuleTiming;
+  // Downloads recorded for that file. The fields below describe the failed one;
+  // mermaid_module_latest_timing (count > 1 only) says how the last one ended.
+  mermaid_module_entry_count?: number;
+  mermaid_module_latest_timing?: 'unreadable' | 'zero' | 'nonzero';
+  mermaid_module_protocol?: 'http/1.0' | 'http/1.1' | 'h2' | 'h3' | 'other';
+  mermaid_module_decoded_bytes?: number;
+  mermaid_module_transfer_bytes?: number;
+  mermaid_module_http_status?: number;
   // Strict (no-margin) top-level-viewport intersection at first observation.
   // The direct client-side measure of "was this macro on screen at boot".
   visible_at_boot?: boolean;

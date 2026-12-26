@@ -12,13 +12,18 @@ export function ignoredPath(path) {
     || /^scripts\/ci\/wait-for-render-mcp[^/]*$/.test(path));
 }
 
-// Paths that cannot change the Forge app, its deployment or its E2E: a PR that
-// touches only these gets no Forge environment of its own (pr-dev-environment.yml).
+// Paths that cannot change what pr-dev-environment.yml deploys: a PR that
+// touches only these gets no Forge environment of its own. That workflow
+// publishes no Cloudflare Pages, so `functions/` changes are not in it either.
 // Not the list above: `*.md` also matches public/*.md, which ships in dist/, and
 // ink-display/ still needs the basic checks. Before adding a path, build Lite
 // with and without it and compare dist/ (docs/reference/dev-connect-key.md).
+const OUTSIDE_APP = /^(ink-display|docs|\.claude|\.github|functions|scripts|tests)\//;
+// The files under those folders that the build or this environment's deploy reads.
+const APP_INPUTS = /^(functions\/agent-link\/detectDiagramType\.ts$|scripts\/(build\/|build-studio\.sh$|forgex$|forge-wizard\.mjs$|welcome-previews\/|ci\/(manifest-edits|pr-basic-scope|pr-dev-env)[^/]*$)|\.github\/workflows\/pr-dev-environment\.yml$)/;
+
 export function outsideForgeApp(path) {
-  return typeof path === 'string' && /^(ink-display|docs|\.claude)\//.test(path);
+  return typeof path === 'string' && OUTSIDE_APP.test(path) && !APP_INPUTS.test(path);
 }
 
 // `git diff --name-status` lines: "M\tpath", "D\tpath", "R087\told\tnew", "C100\tsrc\tdst".

@@ -48,13 +48,24 @@ test.describe('Sequence — Create flow', { tag: ['@test:sequence-create', '@var
     await expectFullscreenLayout(page, 'edit');
   });
 
-  // sequence-create:2 — Sequence tab is selected by default.
-  test('sequence-create:2 — Sequence tab selected by default with sample code', async ({ page }) => {
+  // sequence-create:2 — a new user's first new diagram is Mermaid.
+  // Each test starts with a fresh browser context, so no type is remembered.
+  // Fails on a version from before the Mermaid default.
+  test('sequence-create:2 — Mermaid tab selected by default with sample code', async ({ page }) => {
+    await insertMacro(page, 'sequence', { productDefault: true });
+    const frame = modalContentFrame(page, 'edit');
+    await expect(frame.getByRole('tab', { name: 'Mermaid' })).toHaveAttribute('aria-selected', 'true');
+    await expect(frame.locator('.cm-content, .CodeMirror').first()).toContainText('flowchart TD');
+  });
+
+  // sequence-create:2b — a user whose last tab was Sequence still opens in it.
+  test('sequence-create:2b — remembered Sequence tab is selected with sample code', async ({ page }) => {
     await insertMacro(page, 'sequence');
     const frame = modalContentFrame(page, 'edit');
     const sequenceTab = frame.getByRole('tab', { name: 'Sequence' });
     // aria-selected="true" is the canonical signal.
     await expect(sequenceTab).toHaveAttribute('aria-selected', 'true');
+    await expect(frame.locator('.cm-content, .CodeMirror').first()).toContainText('OrderController');
   });
 
   // sequence-create:3 — Tab switch to Mermaid.

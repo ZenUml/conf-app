@@ -25,6 +25,7 @@ a CI log; --quiet prints a client-free summary for CI.
 
 import argparse
 import datetime as dt
+import http.client
 import json
 import os
 import re
@@ -61,6 +62,10 @@ FLEET_WARN = 0.3         # a fleet-wide move this large gets its own warning
 WORSE_RATIO = 0.5        # an ongoing drop re-alerts when it halves again
 MOVED_MIN_SHARE = 0.5    # share of a new host's people who came from this site that suggests a rename
 MAX_SHOWN = 20
+# Seconds Raw Export may stay silent before the attempt is retried. A healthy
+# 13-week export starts streaming within seconds; on 2026-12-21 one sent no
+# status line for 600 s and the run died with no retry.
+READ_TIMEOUT = 240
 
 
 # --------------------------------------------------------------------------
@@ -110,7 +115,7 @@ def fetch(first_week, last_week, retries=4):
         req = urllib.request.Request(radar.EXPORT_URL + "?" + q)
         req.add_header("Authorization", radar.auth_header())
         try:
-            with urllib.request.urlopen(req, timeout=600) as resp:
+            with urllib.request.urlopen(req, timeout=READ_TIMEOUT) as resp:
                 return collect(resp, first_week, last_week)
         except urllib.error.HTTPError as e:
             msg = e.read().decode(errors="replace")
@@ -123,6 +128,13 @@ def fetch(first_week, last_week, retries=4):
                     time.sleep(60 * (attempt + 1))
                     continue
             raise RuntimeError(f"Export HTTP {e.code}: {msg[:300]}") from None
+        except (TimeoutError, ConnectionError, urllib.error.URLError, http.client.HTTPException) as e:
+            # A stalled or dropped export: start it again from scratch.
+            if attempt == retries - 1:
+                raise RuntimeError(f"Export failed {retries} times, last: {type(e).__name__}: {e}") from None
+            wait = 30 * (attempt + 1)
+            print(f"Export attempt {attempt + 1} failed ({type(e).__name__}), retrying in {wait}s", file=sys.stderr)
+            time.sleep(wait)
     raise RuntimeError("Export retries exhausted")
 
 

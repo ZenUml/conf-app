@@ -180,7 +180,8 @@ export const onRequest: PagesFunction<Env> = async (context) => {
       : Promise.resolve(null);
     const batchKeys = url.searchParams.getAll('spaceKey');
     if (batchKeys.length > 1) {
-      if (batchKeys.length > 200 || batchKeys.some(key => !/^[~A-Za-z0-9_-]{1,255}$/.test(key))) {
+      // Older personal space keys are `~` and an email address (`~first.last@example.com`).
+      if (batchKeys.length > 200 || batchKeys.some(key => !/^[~A-Za-z0-9_.@+-]{1,255}$/.test(key))) {
         return json({ error: 'invalid_space_keys' }, { status: 400, headers: NO_STORE });
       }
       if (!cloudId) return json({ error: 'missing_cloud_id' }, { status: 400, headers: NO_STORE });

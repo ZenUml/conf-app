@@ -131,7 +131,11 @@ const publishEvent = () =>
     | Record<string, unknown>
     | undefined;
 
-describe('forgeIndex Publish handler — per-step publish timing', () => {
+// The first import of forgeIndex in a file loads a module graph of over 200
+// files and takes 4.5-8 s on an idle 4-core machine (later ones 0.2 s), and test
+// order is shuffled, so any case can be the one that pays it. At the 5 s default
+// that case timed out, and its unfinished Publish then failed the next one.
+describe('forgeIndex Publish handler — per-step publish timing', { timeout: 30_000 }, () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     vi.resetModules();

@@ -20,6 +20,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import health
+import notify
 from layout import render_page
 from store import INTERVALS, Store
 
@@ -40,7 +41,7 @@ def load_fetchers() -> dict:
 
 
 class BoardState:
-    def __init__(self, store: Store, fetchers: dict | None = None, clock=datetime.now):
+    def __init__(self, store: Store, fetchers: dict | None = None, clock=datetime.now, notify_command=None):
         self.store = store
         self.fetchers = fetchers if fetchers is not None else {}
         self.clock = clock
@@ -50,6 +51,11 @@ class BoardState:
         self._stale: set[str] = set()
         self.error: str | None = None
         self.health_path = store.dir.parent / "health.json"
+        self.notifier = None
+        if notify.valid_command(notify_command):
+            self.notifier = notify.Notifier(store.dir.parent / "health-notify.json", notify_command)
+        elif notify_command is not None:
+            print("health_notify_command ignored: it must be a non-empty list of strings", flush=True)
         self._lock = threading.Lock()
 
     def _render(self) -> None:
@@ -84,8 +90,11 @@ class BoardState:
         if not self.fetchers:
             return
         try:
-            for change in health.update(self.health_path, health.evaluate(self.store, self.fetchers, now), now):
+            findings = health.evaluate(self.store, self.fetchers, now)
+            for change in health.update(self.health_path, findings, now):
                 print(f"board health {change}", flush=True)
+            if self.notifier:
+                self.notifier.observe(findings, now)
         except Exception as error:
             print(f"board health check failed: {type(error).__name__}: {error}", flush=True)
 
@@ -191,7 +200,8 @@ def main() -> None:
     parser.add_argument("--config", type=Path, default=HOME / "config.json")
     args = parser.parse_args()
     config = json.loads(args.config.read_text())
-    state = BoardState(Store(HOME / "cache"), load_fetchers())
+    state = BoardState(Store(HOME / "cache"), load_fetchers(),
+                       notify_command=config.get("health_notify_command"))
 
     def loop():
         while True:

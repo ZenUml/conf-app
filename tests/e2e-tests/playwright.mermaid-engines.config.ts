@@ -15,8 +15,10 @@ export default defineConfig({
   reporter: 'list',
   use: { baseURL, headless: true, serviceWorkers: 'block' },
   projects: [
-    { name: 'webkit', use: { ...devices['Desktop Safari'] } },
+    { name: 'webkit', testIgnore: /incomplete-module/, use: { ...devices['Desktop Safari'] } },
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+    // Only Firefox accepts a cut-off compressed module as an empty one.
+    { name: 'firefox', testMatch: /incomplete-module/, use: { ...devices['Desktop Firefox'] } },
   ],
   webServer: {
     cwd: resolve(__dirname, '../..'),

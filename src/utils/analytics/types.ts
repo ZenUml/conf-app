@@ -139,6 +139,9 @@ export type RepairSyntaxErrorKind =
 /** Sent with macro_save_succeeded for reviewed DSLs and standalone OpenAPI. */
 export type PublishReview = Pick<AnalyticsProperties, 'diff_reviewed' | 'diff_change_count' | 'diff_tab_count'>;
 
+/** How the browser recorded the download of a failed Mermaid module. */
+export type MermaidModuleTiming = 'not_identified' | 'no_entry' | 'unreadable' | 'zero' | 'nonzero';
+
 export type AnalyticsProperties = {
   // Document diff. Track bounded actions and counts only, never diagram text,
   // names, property values or local draft identifiers.
@@ -1377,6 +1380,20 @@ export type AnalyticsProperties = {
   // Draw.io diagram, before user zoom. 1 is natural size.
   initial_scale_ratio?: number;
   waited_ms?: number;
+  // viewer_load_failed, Mermaid module failures only (utils/mermaid/moduleFailure.ts).
+  // Read from PerformanceResourceTiming at the moment of failure. File name only,
+  // never the URL. `zero` = the browser recorded an empty module; it does not
+  // say why it was empty. Numbers are absent, never 0, when not available.
+  mermaid_module_file?: string;
+  mermaid_module_timing?: MermaidModuleTiming;
+  // Downloads recorded for that file. The fields below describe the failed one;
+  // mermaid_module_latest_timing (count > 1 only) says how the last one ended.
+  mermaid_module_entry_count?: number;
+  mermaid_module_latest_timing?: 'unreadable' | 'zero' | 'nonzero';
+  mermaid_module_protocol?: 'http/1.0' | 'http/1.1' | 'h2' | 'h3' | 'other';
+  mermaid_module_decoded_bytes?: number;
+  mermaid_module_transfer_bytes?: number;
+  mermaid_module_http_status?: number;
   // Strict (no-margin) top-level-viewport intersection at first observation.
   // The direct client-side measure of "was this macro on screen at boot".
   visible_at_boot?: boolean;

@@ -23,7 +23,7 @@ const ALLOWED_LITERAL_SLEEPS: Record<string, number> = {
   'helpers/MacroFlowHelper.ts': 2,
   'helpers/ViewerActionsHelper.ts': 2,
   'helpers/agentLink.ts': 3,
-  'helpers/byline.ts': 5,
+  'helpers/byline.ts': 4,
   'helpers/editorFocus.ts': 2,
   'helpers/embedDeeplink.ts': 4,
   'helpers/pageBanner.ts': 2,

@@ -580,7 +580,7 @@ Same properties as `paywall_continue_used` with `remaining_attempts: 0`.
 
 ### `license_notice_shown`
 
-**Trigger:** the "No active license" strip (Full) or the Lite site-policy strip and watermark mounts in a macro viewer. Fired by `LicenseNoticeStrip.vue` `onMounted`. Starts a forced session replay (at most one per browser x site x UTC day).
+**Trigger:** the "No active license" strip (Full) or the Lite site-policy strip and watermark mounts in a macro viewer. Fired by `LicenseNoticeStrip.vue` `onMounted`. Starts a forced session replay for 5% of browser x site x UTC days (`LICENSE_NOTICE_REPLAY_RATE`, at most one per day; builds before late December 2026 recorded every such day). The first notice of the day decides: `session_replay_start_call_outcome` is `returned` when it records and `skipped_sampled` when it does not; any later notice that day has `skipped_daily_cap`. The Lite licence-inactive notice (`license_notice_basis: "lite_licence_inactive"`) never starts one.
 
 **Metric change, effective with the release of PR #1401 (2026-12):** the event is sent **once per user x site x UTC calendar day** (`licenseNoticeShownOfDay`, `src/features/licenseNotice/noticeOccurrence.ts`), carrying `dedupe_version: 2` and `view_of_day: "first"`. The notice still renders on every diagram; only the event is deduplicated. Count it as user-days or distinct users, **not** as times shown.
 

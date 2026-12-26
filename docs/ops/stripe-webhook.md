@@ -41,6 +41,10 @@ A renewal counts as a Bundle when an invoice line's `plan.product` is in `BUNDLE
 
 The 3 days cover the time between the start of a new year and its charge (about an hour, or up to 72 hours when an endpoint fails) and the extra day of a leap year.
 
+## Page after payment
+
+`GET /bundle-checkout/thanks` (`functions/service/bundleCheckoutThanks.ts`) tells the buyer what happens next. It only shows text: it does not check the payment with Stripe and never writes a license. As the after-payment URL, use `https://<host>/bundle-checkout/thanks?session_id={CHECKOUT_SESSION_ID}`. Stripe replaces the placeholder, and the page shows the session id as the reference a buyer sends to support.
+
 ## Smoke test (no Stripe needed)
 
 Confirms the function is deployed, `public/_routes.json` routes it through Pages Functions, and secret + KV bindings are set:

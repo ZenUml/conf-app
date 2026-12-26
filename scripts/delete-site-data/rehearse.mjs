@@ -74,7 +74,7 @@ async function rehearseDaily(env) {
 
 async function rehearseExcluded(env, run) {
   await seed(env);
-  const version = { appId: 'app-lite', contentId: 'example-gone-diagram-0', versionNumber: 3, createdAt: '2026-12-20T00:00:00.000Z', seed: 3 };
+  const version = { appId: '8ad26115-211f-4216-971b-0540f606303d', contentId: 'example-gone-diagram-0', versionNumber: 3, createdAt: '2026-12-28T00:00:00.000Z', seed: 3 };
   await insert(env.DB, 'CustomContentVersion', version).run();
   const contents = async () => {
     const { CustomContent, CustomContentVersion } = await everything(env);

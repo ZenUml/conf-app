@@ -11,21 +11,22 @@ import { report } from './report.mjs';
 vi.mock('../../functions/utils/confluenceUtils', () => ({ getCustomContentFromConfluenceForForge: vi.fn() }));
 vi.spyOn(console, 'log').mockImplementation(() => {});
 
-const APP = 'app-lite';
+const APP = '8ad26115-211f-4216-971b-0540f606303d';
+const FULL = 'd9e4002b-120b-426b-834b-402a4a5adce7';
 const ID = 'checked';
-const MADE = '2026-10-05T08:00:00.123Z';
-const LATER = '2026-12-20T00:00:00.000Z';
+const MADE = '2026-12-25T08:00:00.123Z';
+const LATER = '2026-12-28T00:00:00.000Z';
 
 let env;
 beforeEach(async () => { env = openMemory(); await seed(env); });
 
-const addVersion = (versionNumber, createdAt = MADE) => insert(env.DB, 'CustomContentVersion', { appId: APP, contentId: ID, versionNumber, createdAt, seed: ID }).run();
+const addVersion = (versionNumber, createdAt = MADE, appId = APP) => insert(env.DB, 'CustomContentVersion', { appId, contentId: ID, versionNumber, createdAt, seed: ID }).run();
 const addView = (cloudId, forgeAppId = APP) => insert(env.DB, 'DiagramAudience', { cloudId, forgeAppId, customContentId: ID, seed: ID }).run();
 /** One more diagram of the target, with two versions. */
-async function addDiagram(createdAt = MADE) {
-  await insert(env.DB, 'CustomContent', { cloudId: TARGET, appId: APP, contentId: ID, createdAt, seed: ID }).run();
-  await addVersion(1, createdAt);
-  await addVersion(2, createdAt);
+async function addDiagram(createdAt = MADE, appId = APP) {
+  await insert(env.DB, 'CustomContent', { cloudId: TARGET, appId, contentId: ID, createdAt, seed: ID }).run();
+  await addVersion(1, createdAt, appId);
+  await addVersion(2, createdAt, appId);
 }
 
 /** Saves one version of the diagram through the app's own writer. */
@@ -91,11 +92,6 @@ describe('a diagram is deleted', () => {
     await expectDeleted();
   });
 
-  it('when it was made more than one day after migration 0023', async () => {
-    await addDiagram('2026-08-29T12:00:01.000Z');
-    await expectDeleted();
-  });
-
   it('when only the view records of another app differ', async () => {
     await addDiagram();
     await addView(NEIGHBOUR, 'app-other');
@@ -116,17 +112,14 @@ describe('a diagram stays', () => {
     await expectKept('audience-differs');
   });
 
-  it.each(['2026-05-01T00:00:00.789Z', '2026-08-29T12:00:00.000Z', '', 'damaged'])('when it is not clearly newer than migration 0023: "%s"', async (createdAt) => {
+  it.each(['2026-05-01T00:00:00.789Z', '2026-12-05T08:00:00.123Z', '2026-12-23T23:59:59.999Z', '', 'damaged'])('when it was made before versions had their own dates, or has no valid date: "%s"', async (createdAt) => {
     await addDiagram(createdAt);
-    await expectKept('cloudid-not-from-save');
+    await expectKept('no-version-dates');
   });
 
-  it('when the date of the migration is unknown', async () => {
-    await env.DB.prepare('DELETE FROM d1_migrations').run();
-    const { deleted, excluded } = await run({ execute: true });
-    expect(deleted).not.toHaveProperty('CustomContent');
-    expect(deleted).not.toHaveProperty('CustomContentVersion');
-    expect(excluded).toMatchObject({ diagrams: 3, versions: 6 });
+  it('when its app does not save version dates yet', async () => {
+    await addDiagram(MADE, FULL);
+    await expectKept('no-version-dates');
   });
 });
 
@@ -191,5 +184,20 @@ describe('the daily run', () => {
     expect(records.map(({ event }) => event)).not.toContain('completed');
     expect(records.filter(({ event }) => event === 'started').map(({ excluded }) => excluded)).toEqual([{ diagrams: 1, versions: 3 }, { diagrams: 1, versions: 3 }]);
     expect(JSON.stringify(records)).not.toMatch(/00000000-0000|example-gone|synthetic/);
+  });
+});
+
+describe('data found only by a domain', () => {
+  it('stays and is reported, because a domain does not prove whose data it is', async () => {
+    await insert(env.DB, 'ClientInstallation', { clientDomain: 'example-gone', seed: 'second' }).run();
+    const before = await everything(env);
+    const { byDomain, output, refusals, records } = await run({ execute: true });
+    const after = await everything(env);
+    expect(refusals).toEqual([]);
+    for (const table of ['ClientInstallation', 'AnalyticsDailyCsat', 'MacroIconRequest', 'confluence_plugin_features']) expect(after[table], table).toEqual(before[table]);
+    expect(after.KV_FEATURE_FLAGS.filter((name) => name.includes('example-gone'))).toEqual(before.KV_FEATURE_FLAGS.filter((name) => name.includes('example-gone')));
+    expect(byDomain).toEqual({ 'example-gone': { 'macro counts (domain)': 1, 'first email': 1, 'insert hint': 1, 'welcome pilot': 1, ClientInstallation: 2, AnalyticsDailyCsat: 1, MacroIconRequest: 1 } });
+    expect(output).toContain('NOT DELETED, found only by the domain example-gone: ClientInstallation 2, ');
+    expect(records.at(-1)).toMatchObject({ event: 'completed', byDomain: 8 });
   });
 });

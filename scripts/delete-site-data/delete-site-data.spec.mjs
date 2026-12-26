@@ -9,7 +9,7 @@ import { liteLicenceInactiveKey } from '../../functions/service/liteLicenceInact
 import { runDaily } from './daily.mjs';
 import { deleteSiteData } from './delete.mjs';
 import { currentInstalls, dailyHistory, everything, installHistory, migratedSchema, NEIGHBOUR, NOW, openLocal, seed, TARGET } from './fixture.mjs';
-import { EXCLUDED, NOT_DELETED, TARGETS } from './targets.mjs';
+import { BY_DOMAIN, EXCLUDED, NOT_DELETED, TARGETS } from './targets.mjs';
 
 let local;
 beforeAll(async () => { local = await openLocal(); }, 60_000);
@@ -35,9 +35,9 @@ const refusalOf = async (options) => {
 };
 
 describe('what the tool covers', () => {
-  it('places every table of the migrated schema in one list: deleted, or kept for a stated reason', () => {
+  it('places every table of the migrated schema in one list: deleted, reported by domain, or kept for a stated reason', () => {
     const tables = migratedSchema().filter(({ type }) => type === 'table').map(({ name }) => name);
-    const listed = [...TARGETS.filter(({ kind }) => kind === 'd1').map(({ name }) => name), ...Object.keys(NOT_DELETED)];
+    const listed = [...[...TARGETS, ...BY_DOMAIN].filter(({ kind }) => kind === 'd1').map(({ name }) => name), ...Object.keys(NOT_DELETED)];
     expect(listed.toSorted()).toEqual(tables.toSorted());
   });
 
@@ -52,14 +52,14 @@ describe('what the tool covers', () => {
     for (const [name, key] of Object.entries(written)) {
       expect(key.startsWith(TARGETS.find((target) => target.name === name).prefix(TARGET)), name).toBe(true);
     }
-    const byDomain = (name) => TARGETS.find((target) => target.name === name).prefix('example-gone');
+    const byDomain = (name) => BY_DOMAIN.find((target) => target.name === name).prefix('example-gone');
     expect(metricsKvKey({ clientDomain: 'example-gone', productType: 'lite' }).startsWith(byDomain('macro counts (domain)'))).toBe(true);
     expect(insertHintAutoKey('example-gone')).toBe(byDomain('insert hint'));
   });
 
   it('finds rows of the large tables through an index', async () => {
-    for (const { name, where } of TARGETS.filter((t) => /^(?:CustomContent|CustomContentVersion|DiagramAudience|title_draft|ArchitectureTokenOccurrence|DailyBehaviorCounter|MacroIconRequest)$/.test(t.name))) {
-      const { results } = await local.env.DB.prepare(`EXPLAIN QUERY PLAN SELECT 1 FROM ${name} WHERE ${where}`).bind(...[TARGET, 'example-gone'].slice(0, where.includes('?2') ? 2 : 1)).all();
+    for (const { name, where } of [...TARGETS, ...BY_DOMAIN].filter((t) => /^(?:CustomContent|CustomContentVersion|DiagramAudience|title_draft|ArchitectureTokenOccurrence|DailyBehaviorCounter|MacroIconRequest)$/.test(t.name))) {
+      const { results } = await local.env.DB.prepare(`EXPLAIN QUERY PLAN SELECT 1 FROM ${name} WHERE ${where}`).bind(TARGET).all();
       expect(results.map(({ detail }) => detail).join('\n'), name).not.toMatch(/\bSCAN\b/);
     }
     const { results } = await local.env.DB.prepare(`EXPLAIN QUERY PLAN SELECT ${EXCLUDED}`).bind(TARGET).all();
@@ -96,7 +96,8 @@ describe('deleting one site', () => {
     const { due, ok } = await runDaily({
       env: local.env, readInstalls: async () => currentInstalls(), history, now: NOW, completed: new Map(), record: () => {}, execute: true,
     });
-    expect({ due, ok }).toEqual({ due: [TARGET], ok: true });
+    // A person still has to check the data found by domain.
+    expect({ due, ok }).toEqual({ due: [TARGET], ok: false });
     expect(await everything(local.env)).toEqual(others);
   });
 
@@ -160,34 +161,16 @@ describe('refusals change nothing', () => {
 });
 
 describe('data that names the site only by domain', () => {
-  const update = (sql, cloudId) => local.env.DB.prepare(sql).bind(cloudId).run();
-  const cases = {
-    'another cloudId has the domain': () => update("UPDATE AtlassianInstance SET clientDomain = 'example-gone.atlassian.net' WHERE cloudId = ?", NEIGHBOUR),
-    'an install list has the domain under another cloudId': (history) => { history.lite[1].rows.push({ id: 'other', site: 'example-gone.atlassian.net', cloudId: NEIGHBOUR }); },
-    'the records of the cloudId have two domains': () => update("UPDATE ForgeInstallation SET clientDomain = 'example-new' WHERE cloudId = ?", TARGET),
-    'an earlier install list has the installation under another domain': (history) => { history.full[0].rows[0].site = 'example-old.atlassian.net'; },
-    'no record has the domain': async (history) => {
-      await update('UPDATE AtlassianInstance SET clientDomain = NULL WHERE cloudId = ?', TARGET);
-      await update('UPDATE ForgeInstallation SET clientDomain = NULL WHERE cloudId = ?', TARGET);
-      for (const list of Object.values(history)) list[0].rows.shift();
-    },
-  };
-
-  it.each(Object.keys(cases))('stays when %s; the data found by cloudId goes', async (name) => {
+  it('stays and is counted for each domain the site had; the data found by cloudId goes', async () => {
     const history = installHistory();
-    await cases[name](history);
-    const domainTargets = TARGETS.filter(({ by }) => by === 'domain');
-    expect(domainTargets.length).toBeGreaterThan(5);
-    const before = await everything(local.env);
-    const { refusals, domainDataSkipped, deleted, remaining } = await run({ execute: true, history });
-    expect(refusals).toEqual([]);
-    expect(domainDataSkipped).toBeTruthy();
-    expect(Object.keys(deleted)).toHaveLength(TARGETS.length - domainTargets.length);
+    history.full[0].rows[0].site = 'example-installed.atlassian.net';
+    const others = await everything(local.env, TARGET);
+    const { byDomain, deleted, remaining } = await run({ execute: true, history });
+    expect(Object.keys(deleted)).toHaveLength(TARGETS.length);
     expect(total(remaining)).toBe(0);
-    const after = await everything(local.env);
-    for (const { kind, name: table } of domainTargets) if (kind === 'd1') expect(after[table]).toEqual(before[table]);
-    expect(after.KV_FEATURE_FLAGS).toContain('first-touch:site:example-gone.atlassian.net');
-    expect(after.confluence_plugin_features).toEqual(before.confluence_plugin_features);
+    expect(Object.keys(byDomain)).toEqual(['example-gone', 'example-installed']);
+    for (const places of Object.values(byDomain)) expect(places).toEqual(Object.fromEntries(BY_DOMAIN.map(({ name }) => [name, 1])));
+    expect(await everything(local.env)).toEqual(others);
   });
 });
 

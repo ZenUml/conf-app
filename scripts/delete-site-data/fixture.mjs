@@ -4,16 +4,12 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getPlatformProxy } from 'wrangler';
-import { TARGETS } from './targets.mjs';
+import { BY_DOMAIN, TARGETS } from './targets.mjs';
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
 const MIGRATIONS = join(import.meta.dirname, '../../functions/migrations');
 const DAY = 86_400_000;
-const BACKFILL = '0023_backfill_custom_content_cloud_id.sql';
-/** wrangler keeps this table when it applies migrations. */
-const MIGRATION_LOG = 'CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)';
-/** When migration 0023 ran on the local database. */
-const BACKFILLED_AT = '2026-08-28 12:00:00';
+const APP = '8ad26115-211f-4216-971b-0540f606303d';
 
 export const NOW = Date.parse('2027-06-01T00:00:00Z');
 export const TARGET = '00000000-0000-4000-8000-00000000000a';
@@ -21,8 +17,9 @@ export const NEIGHBOUR = '00000000-0000-4000-8000-00000000000b';
 const SITES = { [TARGET]: 'example-gone', [NEIGHBOUR]: 'example-installed' };
 const ROW_ID = { [TARGET]: 1, [NEIGHBOUR]: 2 };
 const PRODUCTS = ['lite', 'full', 'diagramly', 'asyncapi'];
-const idOf = (target, cloudId) => (target.by === 'domain' ? SITES[cloudId] : cloudId);
-const stores = (kind) => [...new Set(TARGETS.filter((t) => t.kind === kind || (kind === 'kv' && t.kind === 'kv-list')).map((t) => t.store))];
+const PLACES = [...TARGETS, ...BY_DOMAIN];
+const idOf = (target, cloudId) => (BY_DOMAIN.includes(target) ? SITES[cloudId] : cloudId);
+const stores = (kind) => [...new Set(PLACES.filter((t) => t.kind === kind || (kind === 'kv' && t.kind === 'kv-list')).map((t) => t.store))];
 const installationOf = (cloudId) => `installation-${SITES[cloudId]}`;
 
 const migrated = new DatabaseSync(':memory:');
@@ -45,7 +42,6 @@ export async function openLocal() {
   }));
   const { env, dispose } = await getPlatformProxy({ configPath, persist: false });
   await env.DB.batch(migratedSchema().map(({ sql }) => env.DB.prepare(sql)));
-  await env.DB.prepare(MIGRATION_LOG).run();
   return { env, dispose };
 }
 
@@ -56,7 +52,6 @@ export async function openLocal() {
 export function openMemory() {
   const db = new DatabaseSync(':memory:');
   for (const { sql } of migratedSchema()) db.exec(sql);
-  db.exec(MIGRATION_LOG);
   const prepare = (sql, values = []) => {
     const all = async () => ({ results: db.prepare(sql).all(...values) });
     return { bind: (...given) => prepare(sql, given), all, run: all, first: async () => (await all()).results[0] ?? null };
@@ -120,10 +115,10 @@ export function insert(db, table, given) {
 
 function siteRows(env, cloudId, diagrams) {
   const site = SITES[cloudId];
-  const appId = 'app-lite';
+  const appId = APP;
   const rows = [];
   const add = (table, given = {}) => rows.push(insert(env.DB, table, { seed: `${site}-1`, ...given }));
-  const createdAt = '2026-10-01T00:00:00.000Z';
+  const createdAt = '2026-12-25T00:00:00.000Z';
   add('AtlassianInstance', { cloudId, clientDomain: `${site}.atlassian.net` });
   add('ForgeInstallation', { installationId: installationOf(cloudId), cloudId, clientDomain: site, appId, createdAt });
   for (let i = 0; i < diagrams; i++) {
@@ -143,9 +138,10 @@ function siteRows(env, cloudId, diagrams) {
   add('SiteUsageSnapshot', { cloudId, id });
   add('SiteUsageSnapshotSpace', { snapshotId: id });
   const seeded = new Set(['AtlassianInstance', 'ForgeInstallation', 'CustomContent', 'DiagramAudience', 'CsatConversation', 'FullscreenRecoveryRequest', 'SiteUsageSnapshot']);
-  for (const { kind, name, where, by } of TARGETS) {
+  for (const target of PLACES) {
+    const { kind, name, where } = target;
     if (kind !== 'd1' || seeded.has(name)) continue;
-    if (by === 'domain') add(name, { clientDomain: site });
+    if (BY_DOMAIN.includes(target)) add(name, { clientDomain: site });
     else if (/^cloud_?id = \?1$/i.test(where)) add(name, { [where.split(' ')[0]]: cloudId });
   }
   return rows;
@@ -163,14 +159,13 @@ export async function seed(env) {
     await Promise.all((page.keys ?? page.objects).map((item) => env[store].delete(item.name ?? item.key)));
   }
   await env.DB.batch([
-    env.DB.prepare('INSERT INTO d1_migrations (id, name, applied_at) VALUES (1, ?, ?)').bind(BACKFILL, BACKFILLED_AT),
-    insert(env.DB, 'ForgeApp', { appId: 'app-lite', seed: 1 }),
+    insert(env.DB, 'ForgeApp', { appId: APP, seed: 1 }),
     insert(env.DB, 'MacroDashboardFirstIngest', { product: 'lite', seed: 1 }),
     ...siteRows(env, TARGET, 3),
     ...siteRows(env, NEIGHBOUR, 2),
-    insert(env.DB, 'CustomContent', { cloudId: null, appId: 'app-lite', contentId: 'unattributed', seed: 'unattributed' }),
+    insert(env.DB, 'CustomContent', { cloudId: null, appId: APP, contentId: 'unattributed', seed: 'unattributed' }),
   ]);
-  await Promise.all(TARGETS.filter((t) => t.kind === 'kv' || t.kind === 'r2').flatMap((target) => [TARGET, NEIGHBOUR]
+  await Promise.all(PLACES.filter((t) => t.kind === 'kv' || t.kind === 'r2').flatMap((target) => [TARGET, NEIGHBOUR]
     .map((cloudId) => env[target.store].put(`${target.prefix(idOf(target, cloudId))}${target.exact ? '' : 'synthetic'}`, 'synthetic'))));
   // A domain that starts with the target's domain belongs to another site.
   await env.KV_FEATURE_FLAGS.put('insert-hint:site:example-gone-too', 'synthetic');
@@ -194,7 +189,7 @@ export const dailyHistory = (installed, others = () => []) => Object.fromEntries
     at: NOW - daysAgo * DAY, daysAgo, complete: true, rows: [row(NEIGHBOUR), ...(installed(product, daysAgo) ? [row(TARGET)] : []), ...others(daysAgo)],
   }))]));
 
-/** Every row and object by table and store, without those of one site when `cloudId` is given. */
+/** Every row and object by table and store. With `cloudId`, without what a deletion of that site must remove. */
 export async function everything(env, cloudId) {
   const site = SITES[cloudId];
   const id = ROW_ID[cloudId];
@@ -203,11 +198,11 @@ export async function everything(env, cloudId) {
   const all = {};
   const { results: tables } = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'").all();
   const rows = await env.DB.batch(tables.map(({ name }) => env.DB.prepare(`SELECT * FROM ${name}`)));
-  tables.forEach(({ name }, i) => { all[name] = rows[i].results.filter((item) => !mine(item)); });
+  tables.forEach(({ name }, i) => { all[name] = rows[i].results.filter((item) => BY_DOMAIN.some((target) => target.name === name) || !mine(item)); });
   for (const store of [...stores('kv'), ...stores('r2')]) {
     const page = await env[store].list();
     all[store] = (page.keys ?? page.objects).map((item) => item.name ?? item.key)
-      .filter((key) => !cloudId || !(key.includes(cloudId) || new RegExp(`:${site}(?![\\w-])`).test(key)));
+      .filter((key) => !cloudId || !key.includes(cloudId));
   }
   all.licenseIndex = JSON.parse(await env.SPACE_LICENSE_KV.get('license-index')).filter((entry) => entry.cloudId !== cloudId);
   return all;

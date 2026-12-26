@@ -1,6 +1,6 @@
 # Delete the data of uninstalled sites
 
-The privacy policy promises to delete our copy of a site's data within 90 days after it uninstalls. `scripts/delete-site-data/cli.mjs` deletes what a Confluence site, named by its cloudId, left in our production D1, KV and R2. A daily run finds the sites that are due.
+The privacy policy promises to delete our copy of a site's data within 90 days after it uninstalls. `scripts/delete-site-data/cli.mjs` deletes what a Confluence site, named by its cloudId, left in our production D1, KV and R2, when the data has the cloudId. A daily run finds the sites that are due.
 
 ```bash
 node scripts/delete-site-data/cli.mjs --rehearse                      # synthetic sites in a local database
@@ -20,7 +20,8 @@ It runs on the owner's computer after the daily job that saves the [install list
 | Situation | Result | Exit code |
 |---|---|---|
 | No site is due | Prints how many are waiting and the next date | 0 |
-| A due site was deleted completely | Prints what was deleted, and the data found by domain that was skipped | 0 |
+| A due site was deleted, and no data is found by its domain | Prints what was deleted | 0 |
+| A due site was deleted, and data is [found only by its domain](#data-found-only-by-a-domain) | Prints that data once, for a person; the site is finished | 1 |
 | A due site was not deleted: count only, refused, failed, data left, or diagrams [excluded](#diagrams-it-excludes) | Handled again on the next run | 1 |
 | One of the four lists of today is missing or incomplete | Nothing is counted or deleted; prints the age of the last complete list | 1 |
 | More than 10 sites are due | Nothing is deleted | 1 |
@@ -42,29 +43,35 @@ It runs on the owner's computer after the daily job that saves the [install list
 | `uninstalled-too-recently` | The site is known to be gone for less than 80 days | Yes |
 | `active-after-uninstall` | D1 has an installation or a saved diagram later than the first list without the site | Yes |
 
-Data that names the site only by domain is deleted only when the site had one domain and no other cloudId has it. Otherwise the run deletes what it finds by cloudId, keeps the rest, and prints the reason and the domains. Handle those by hand from that output: the records that link the cloudId to the domain are gone afterwards.
-
 We receive no reliable uninstall event, so the date comes from the lists. Lists saved before 2026-12-24 have no cloudId; a row in them counts for a site when its installation or domain matches.
 
 ## What it deletes
 
-[`targets.mjs`](../../scripts/delete-site-data/targets.mjs) lists each table, KV prefix and R2 prefix, and how the cloudId finds it. It also lists each table that the tool leaves alone, with the reason. A test fails when a migration adds a table to neither list.
+[`targets.mjs`](../../scripts/delete-site-data/targets.mjs) lists each table, KV prefix and R2 prefix, and how the cloudId finds it. It also lists the places that are only reported, and each table that the tool leaves alone, with the reason. A test fails when a migration adds a table to none of these lists.
 
 If a run stops, run the same command again. The two tables that identify the site go last, after a count shows that nothing else is left, so the next run still finds the site. KV can list a deleted key for about a minute; if only KV entries are left, wait and run again.
 
 `license-index` is one shared list. The tool reads it, removes the site's entries and writes it back, like the app does. A license saved in the same second could lose its entry in the list; the license itself is not affected.
 
-Each execution adds lines to `~/.local/share/zenuml/site-deletions.jsonl`: time, SHA-256 of the cloudId, table, row counts, whether data found by domain was skipped, and the final count. The daily run also reads this file to leave out sites that are done. To prove a deletion, hash the cloudId that the customer gives.
+Each execution adds lines to `~/.local/share/zenuml/site-deletions.jsonl`: time, SHA-256 of the cloudId, table, row counts, the final count, and how many rows and keys only the domain finds. The daily run also reads this file to leave out sites that are done. To prove a deletion, hash the cloudId that the customer gives.
 
 ## Diagrams it excludes
 
 The tool deletes a diagram, with all its versions, only when its ownership is proven. All of this must be true:
 
-- The row has the cloudId, and the diagram was made more than one day after migration 0023 (`d1_migrations.applied_at`). That migration filled in cloudIds, and nothing marks the rows it filled, so an older row does not show that its cloudId comes from a save.
-- Each version has the same `createdAt` as the row. Versions saved since 2026-12 have their own save date, so a diagram edited since then is not proven.
+- The row has the cloudId, and the diagram was made on or after 2026-12-24 in Lite, Diagramly or AsyncAPI. Before [#1724](https://github.com/ZenUml/conf-app/pull/1724) each version got the creation date of its diagram, so on older diagrams equal dates prove nothing. The backend of these three apps has that change since 2026-12-23 19:02 UTC. **All Full diagrams stay**: the Full backend does not have it yet. After its release, add Full in `targets.mjs`.
+- Each version has the same `createdAt` as the row. A later version has its own save date, so an edited diagram is not proven.
 - The view records of the diagram (`DiagramAudience`) name no other cloudId.
 
 All other diagrams stay, with all their versions. The count and `--execute` print `EXCLUDED` with the number and the reasons, and the record has the number. The site is then not reported as finished: it stays due, a new run does not help, and it counts toward the limit of 10. **Its data stays longer than the 90 days that the policy promises, until a person decides about it.**
+
+These are strict signs, not a full proof: a version has no cloudId of its own. Saving the cloudId with each version would give one.
+
+## Data found only by a domain
+
+`ClientInstallation`, `AnalyticsDailyCsat`, `MacroIconRequest` and four kinds of KV keys name a site only by its domain. A domain can change hands, so it does not prove whose data this is. The tool never deletes it. Each run counts it for each domain the site had and prints `NOT DELETED, found only by the domain`.
+
+Handle it by hand from that output. After a deletion, the records that link the cloudId to the domain are gone, and the next run does not print it again.
 
 ## What it does not find
 
@@ -90,7 +97,7 @@ All other diagrams stay, with all their versions. The count and `--execute` prin
 | 16,311 from the Connect era (`appId` is a number) | Often. `AppInstance` gives the domain of each `appId`; 430 of its 487 domains match exactly one cloudId in `AtlassianInstance` |
 | 44,150 from Forge | Sometimes. `DiagramAudience` has the cloudId of diagrams that someone viewed: 129 of 1,000 sampled Lite rows and 112 of 1,000 Full rows match exactly one. The others have only content, page and space IDs, which do not name a site |
 
-A later change can fill in `cloudId` from both sources. The tool still excludes those rows, until that change also records where the cloudId comes from. A diagram gets its cloudId when it is saved again.
+A later change can fill in `cloudId` from both sources. The tool excludes such a row when the diagram was made before 2026-12-24, but **not** when it was made later: a filled-in cloudId then looks like one from a save. So that change must record which cloudIds it filled in, and this tool must exclude those rows, before it writes any. A diagram gets its cloudId when it is saved again.
 
 ### AI repair inputs in Diagramly.ai
 

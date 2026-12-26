@@ -449,7 +449,7 @@ describe('element pins (item 279)', () => {
     ['same version: drawn at its stored position, nothing to look up', '&px=10&py=20&dv=4', undefined, { at: { x: 10, y: 20 }, follow: false, staleReason: null }],
     ['newer version, element found: drawn on it, solid', '&px=10&py=20&dv=3', { x: 30, y: 40, certain: true }, { at: { x: 30, y: 40 }, follow: true, staleReason: null }],
     ['newer version, element changed or gone: amber at the stored position', '&px=10&py=20&dv=3', null, { at: { x: 10, y: 20 }, follow: true, staleReason: 'element' }],
-    ['newer version, not looked up yet: amber at the stored position', '&px=10&py=20&dv=3', undefined, { at: { x: 10, y: 20 }, follow: true, staleReason: 'element' }],
+    ['newer version, not looked up yet: nothing is claimed about the element', '&px=10&py=20&dv=3', undefined, { at: { x: 10, y: 20 }, follow: true, staleReason: null }],
     ['newer version, identical twins: amber on the first match', '&px=10&py=20&dv=3', { x: 30, y: 40, certain: false }, { at: { x: 30, y: 40 }, follow: true, staleReason: 'twin' }],
   ])('%s', async (_name, query, located, expected) => {
     confluence([thread('1', '9', `${query}${ANCHOR}`)])

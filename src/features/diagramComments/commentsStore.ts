@@ -115,7 +115,7 @@ export function createCommentsStore(setup: CommentsSetup, surface: 'viewer' | 'm
       const follow = edited && !!pin.anchor;
       const located = follow ? state.located[thread.root.id] : undefined;
       const staleReason = !pin ? null
-        : follow ? (located?.certain ? null : located ? 'twin' : 'element')
+        : follow ? (located === undefined || located?.certain ? null : located ? 'twin' : 'element') // undefined: not looked up
           : edited ? 'version'
             : !!pin.refined !== !!setup.refined ? 'layout'
               : null;

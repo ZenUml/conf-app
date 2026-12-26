@@ -141,7 +141,7 @@ function measure() {
 function locateElementPins(content: Box) {
   if (!props.anchors || content.width <= 0 || content.height <= 0) return;
   for (const thread of store.view.value) {
-    if (!thread.follow || thread.resolved || thread.elsewhere) continue;
+    if (!thread.follow || thread.elsewhere) continue;
     const anchor = thread.pin!.anchor!;
     const found = props.anchors.find(anchor);
     const point = found && pointOn(found.element, anchor);

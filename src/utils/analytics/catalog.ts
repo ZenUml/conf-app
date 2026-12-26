@@ -30,6 +30,10 @@ export type FeatureArea =
   // modal, then one macro at the top of the page. Its own area because it runs
   // on pages that carry no diagram yet and measures first contact.
   | "title_draft"
+  // Diagram comments (#1047): page footer comments that link to one diagram,
+  // listed and posted from the viewer's Comment button. Its own area because it
+  // measures reader-to-author discussion, not a macro lifecycle step.
+  | "diagram_comments"
   // Full variant: the "no active license" watermark and upgrade strip in the
   // viewer. Its own area because it measures a licensing notice, not a macro
   // lifecycle step.
@@ -494,7 +498,8 @@ export type InlineEditRejection =
 // `feedback_dialog` records the Feedback modal iframe itself, which starts at
 // 100% on init (the viewer's `feedback` source covers only the trigger click).
 // `license_notice` records the explicit start requested when the Full
-// "No active license" notice is shown (license_notice_shown).
+// "No active license" notice or the Lite site-policy notice is shown
+// (license_notice_shown): 5% of browser x site x UTC days, one per day at most.
 // `timeout` means the Forge flag download did not settle within
 // SESSION_REPLAY_CONFIG_TIMEOUT_MS (#707) so replay was forced off; `off` is
 // reserved for "the flag/policy said off".
@@ -517,13 +522,14 @@ export type SessionReplayEventSource =
 // asynchronously. `returned` records only that the call did not synchronously
 // throw; it is not proof that a replay was uploaded. `$mp_replay_id` on a later
 // event is the outcome evidence. `skipped_sampled` means the call was never
-// made for this event: authoring replay is sampled, and this event was outside
-// the current sample. It does not prove that a recorder is inactive (an earlier
-// event or an SDK-resumed recording may already have started one). Its share
-// of authoring events is the live measurement of the sampling rate.
+// made for this event: authoring replay and the license notice are sampled, and
+// this event was outside the current sample. It does not prove that a recorder
+// is inactive (an earlier event or an SDK-resumed recording may already have
+// started one). Its share of authoring events is the live measurement of the
+// authoring sampling rate.
 // `skipped_daily_cap` means a license notice did not force a recording because
-// this browser already had its one forced license-notice replay for the site
-// today (or cannot remember the day).
+// this browser already made its one license-notice replay decision for the site
+// today, whether that decision was to record or not (or cannot remember the day).
 export type SessionReplayStartCallOutcome =
   | "returned"
   | "threw"
@@ -1647,6 +1653,25 @@ export type AnalyticsEventName =
   // the round trip took; a value near the TTL is a page slow enough that the
   // next one would have missed it.
   | "diagram_revealed"
+  // Diagram comments (#1047, pins; feature_area "diagram_comments"; surface
+  // "viewer" in the macro, "modal" in the small-macro Forge modal).
+  // thread_opened: a pin or list row opened a thread. load_failed: the
+  // comments, the page property or the authors could not be read (http_status
+  // when Confluence answered); failure_reason "permissions" when the reader's
+  // operations read failed before anything else loaded. posted: comment_kind thread | reply; a thread
+  // also carries has_pin (false for list-only types) and has_creator_mention;
+  // is_read_back is true when the post got a 5xx or no answer and the
+  // read-back found it. post_failed: comment_kind and failure_reason rejected
+  // (4xx, nothing saved), not_saved (uncertain answer, read-back did not find
+  // it), unconfirmed (the read-back itself failed). state_changed and
+  // state_change_failed: state_change resolved | reopened | pin_moved (the
+  // page property write). Never the comment text, an author or an account id.
+  | "diagram_comment_thread_opened"
+  | "diagram_comment_load_failed"
+  | "diagram_comment_posted"
+  | "diagram_comment_post_failed"
+  | "diagram_comment_state_changed"
+  | "diagram_comment_state_change_failed"
   // Two independent producers, disambiguated by `failure_stage` (reliability
   // audit 2026-08-06 §3/§4/§12 items 1-2, conf-app#149/#150):
   // - unset/'syntax': GenericViewer's `$store.state.error` watcher — client-

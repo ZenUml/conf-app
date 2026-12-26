@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, posix } from 'node:path';
 import { localScope, ignoredPath, outsideForgeApp, pathsFromNameStatus } from './pr-basic-scope.mjs';
 
 const ns = lines => lines.join('\n') + '\n';
@@ -41,7 +41,18 @@ const environmentCases = [
   { name: 'app file moved into ink-display', diff: ['R100\tsrc/app.ts\tink-display/app.ts'], devEnvironment: true },
   { name: 'Markdown that ships in dist/', diff: ['M\tpublic/EULA.md'], devEnvironment: true },
   { name: 'folder that only starts with the same name', diff: ['M\tink-display-2/a.ts'], devEnvironment: true },
-  { name: 'workflow file', diff: ['M\t.github/workflows/client-usage-radar.yml'], devEnvironment: true },
+  // 2026-12-26: 8 of the 16 open PR environments held an app identical to main.
+  { name: 'Cloudflare Pages backend only', diff: ['M\tfunctions/agent-link/mcp.ts', 'M\tfunctions/service/bundleCheckout.ts'], devEnvironment: false },
+  { name: 'tests only', diff: ['M\ttests/e2e-tests/tests/byline.spec.ts'], devEnvironment: false },
+  { name: 'other workflows and tooling', diff: ['M\t.github/workflows/client-usage-radar.yml', 'M\tscripts/find-diagram-owners.mjs', 'M\tscripts/ci/flake-download.mjs'], devEnvironment: false },
+  { name: 'backend file the MCP app imports', diff: ['M\tfunctions/agent-link/detectDiagramType.ts'], devEnvironment: true },
+  { name: 'vite plugin', diff: ['M\tscripts/build/zenumlCoreClosureGuard.mjs'], devEnvironment: true },
+  { name: 'Studio build script', diff: ['M\tscripts/build-studio.sh'], devEnvironment: true },
+  { name: 'welcome preview check', diff: ['M\tscripts/welcome-previews/check.mjs'], devEnvironment: true },
+  { name: 'Forge CLI wrapper', diff: ['M\tscripts/forgex'], devEnvironment: true },
+  { name: 'manifest edits', diff: ['M\tscripts/ci/manifest-edits.mjs'], devEnvironment: true },
+  { name: 'this environment workflow', diff: ['M\t.github/workflows/pr-dev-environment.yml'], devEnvironment: true },
+  { name: 'environment creation script', diff: ['M\tscripts/ci/pr-dev-env-create.mjs'], devEnvironment: true },
 ];
 for (const { name, diff, devEnvironment } of environmentCases) {
   test(`PR environment: ${name} -> ${devEnvironment ? 'build' : 'skip'}`, () => {
@@ -79,4 +90,24 @@ test('the CLI decides from the local merge commit with zero GitHub API calls', (
     assert.equal(readFileSync(output, 'utf8'), 'run=false\ndev-environment=false\n');
     assert.doesNotMatch(result.stdout + result.stderr, /GitHub API called/);
   } finally { rmSync(repo, { recursive: true, force: true }); }
+});
+
+// A folder on the skip list must not hide a file the build reads: every relative
+// import that leaves src/, or that the Vite configs make, stays on the build side.
+test('files the build imports from skipped folders build the environment', () => {
+  const root = new URL('../../', import.meta.url);
+  const files = execFileSync('git', ['ls-files', 'src', 'vite.config.mjs', 'vite.mcp-app.config.mjs'], { cwd: root, encoding: 'utf8' })
+    .split('\n').filter(f => /\.(m?[jt]sx?|vue)$/.test(f) && !/\.(spec|test|stories)\./.test(f));
+  const imported = [];
+  for (const file of files) {
+    for (const [, spec] of readFileSync(new URL(file, root), 'utf8').matchAll(/^(?:import|export)\s[^'"]*?from\s+['"](\.[^'"]+)['"]/gm)) {
+      const path = posix.join(posix.dirname(file), spec);
+      if (/^(functions|scripts|tests)\//.test(path)) imported.push(path);
+    }
+  }
+  assert.ok(imported.length >= 2, `expected the known imports, found ${imported}`);
+  for (const path of imported) {
+    const file = ['', '.ts', '.js', '.mjs'].map(ext => path + ext).find(candidate => existsSync(new URL(candidate, root)));
+    assert.equal(outsideForgeApp(file), false, `${file} is imported by the build`);
+  }
 });

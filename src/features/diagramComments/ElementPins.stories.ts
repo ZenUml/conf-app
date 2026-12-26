@@ -188,7 +188,7 @@ const body = (ctx: Ctx) => ctx.canvasElement.ownerDocument.body
 
 /** The pin's point, and the centre of the element it should be on. */
 async function pinOn(ctx: Ctx, threadId: string, target: Target) {
-  const pin = await within(body(ctx)).findByTestId('diagram-comment-pin', {}, { timeout: 5000 })
+  const pin = await within(body(ctx)).findAllByTestId('diagram-comment-pin', {}, { timeout: 5000 })
     .then(() => body(ctx).querySelector<HTMLElement>(`[data-testid="diagram-comment-pin"][data-thread-id="${threadId}"]`)!)
   const point = { x: parseFloat(pin.style.left), y: parseFloat(pin.style.top) }
   const box = target(body(ctx)).getBoundingClientRect()

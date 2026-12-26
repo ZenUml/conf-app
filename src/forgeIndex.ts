@@ -709,7 +709,7 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
           maybeBackfillSnapshot({
             hostPageId: String(pageId),
             ccId: String(ccId),
-            ccPageId: customContentContainerId(loaded.customContent),
+            home: backupHomeOf(loaded.customContent),
             diagram: fresh,
             ccVersion: loaded.customContent!.version?.number,
             isDisplayMode: globals.apWrapper.isDisplayMode(),
@@ -835,11 +835,11 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
     }
 
     // Diagram source snapshot attachments (docs/superpowers/plans/
-    // 2026-07-18-diagram-source-snapshot-attachments.md, Task 4): when this
-    // editor surface is previewing a cross-page alias (the CC's own pageId
-    // differs from the page hosting THIS macro), backfill a snapshot onto
-    // the host page — write permission here is guaranteed (editor surface),
-    // unlike a plain viewer render. Fire-and-forget: never on the critical
+    // 2026-07-18-diagram-source-snapshot-attachments.md, Task 4): keep a copy
+    // of the source on the page hosting THIS macro. A diagram that lives on
+    // another page gets one while this page is being edited or when
+    // the author of its current version opens the published page
+    // (src/lib/pageBackupRule.ts). Fire-and-forget: never on the critical
     // rendering path, and maybeBackfillSnapshot itself never throws.
     if (doc && loaded.customContent) {
       rememberLoadedCustomContentVersion(customContentId, loaded.customContent.version?.number);
@@ -848,7 +848,7 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
         maybeBackfillSnapshot({
           hostPageId: String(recoveryPageId),
           ccId: String(customContentId),
-          ccPageId: customContentContainerId(loaded.customContent),
+          home: backupHomeOf(loaded.customContent),
           diagram: doc!,
           ccVersion: loaded.customContent!.version?.number,
           isDisplayMode: globals.apWrapper.isDisplayMode(),
@@ -1559,7 +1559,7 @@ EventBus.$on('edit', async () => {
 // top of the page; each editor's mount logic emits the event on reopen.
 import { installRestoreDraftBanner } from '@/utils/restoreDraftBanner';
 import { resolveEffectiveCustomContentId } from '@/utils/effectiveCustomContentId';
-import { customContentContainerId } from '@/utils/customContentContainer';
+import { backupHomeOf } from '@/lib/pageBackupRule';
 import { rememberLoadedCustomContentVersion } from '@/features/feedback/loadedCustomContentVersion';
 import { classifyPublishFailure, diagnoseSaveFailure, GENERIC_SAVE_FAILED_MESSAGE, isTransientAccessGiveUp, saveWithTransientRetry } from '@/model/saveFailureDiagnosis';
 import { isLocalFirstSyncEnabled } from '@/apis/aiTitleFeatureFlag';

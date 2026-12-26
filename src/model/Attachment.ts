@@ -1,4 +1,5 @@
 import { captureBlob } from '@/model/captureBlob';
+import { isEditingHostPage, loadedBackupHome, editingOrPublishing, mayWritePageBackup, pageBackupScopeHere, recoveredContentId } from '@/utils/pageBackup';
 import { captureMacroType, captureStageOf, describeCaptureError } from '@/model/captureFailure';
 import md5 from 'md5';
 import {trackEvent} from '@/utils/window';
@@ -936,12 +937,17 @@ async function uploadAttachmentViaApp(
   progress?: AttachmentWriteProgress,
 ): Promise<AttachmentMeta> {
   const dataBase64 = await blobToBase64(file);
+  // The backup is named after the id the macro refers to. When that diagram is
+  // gone and a copy on this page stands in, the backend checks the copy.
+  const contentId = recoveredContentId(file.name.replace(/^zenuml-|\.(png|json)$/g, ''));
   let raw: unknown;
   try {
     raw = await callRemote('/forge-upload-attachment', 'POST', {
       pageId,
       ...(target.attachmentId ? { attachmentId: target.attachmentId } : {}),
       attachmentName: file.name,
+      ...(isEditingHostPage() ? { editing: true } : {}),
+      ...(contentId ? { contentId } : {}),
       hash: effectiveHash,
       versionNumber: target.versionNumber,
       ...(attemptId ? { pngAttemptId: attemptId } : {}),
@@ -1204,6 +1210,13 @@ async function createAttachmentIfContentChanged(
     return;
   }
 
+  // A diagram that lives on another page is backed up here by editors and the
+  // current publisher (src/lib/pageBackupRule.ts). Two cases are on this page by
+  // construction: a save, which creates a new record for a diagram of another
+  // page (saveCustomContentV2), and a legacy macro (checked above).
+  const home = loadedBackupHome(macroCustomContentId);
+  const scope = opts?.fromSave || legacyUuid ? 'here' : pageBackupScopeHere(attachmentPageId, home);
+
   // Ensure this method will NOT be called multiple times at the same time.
   // There's an issue when diagram is edited through page edit, multiple 'diagramLoaded'
   // events are fired afterwards, thus multiple calls to this method at (almost) same time,
@@ -1277,6 +1290,7 @@ async function createAttachmentIfContentChanged(
   let pngCaptureCompleted = false;
 
   try {
+    if (scope === 'not_editing' && !(await editingOrPublishing(attachmentPageId))) return;
     const attachment = await tryGetAttachment(identifierOverride);
     // metaKey encodes content, diagramType, and a version token so that:
     // (a) existing pre-iTXt attachments get one forced re-upload to backfill
@@ -1287,6 +1301,7 @@ async function createAttachmentIfContentChanged(
     // When diagramType is absent injection is skipped, so no version token.
     const metaKey = diagramType ? `${hash}|${diagramType}|itxt:v1` : hash;
     if (!attachment || metaKey !== attachment.comment) {
+      if (scope !== 'here' && !(await mayWritePageBackup(attachmentPageId, macroCustomContentId, home))) return;
       // Denial already known: this page load first (memory, then the macro
       // iframes' shared in-flight attempt), then the 24 h localStorage memo.
       // Several macros on one page start together; only the first uploads,

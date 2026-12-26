@@ -30,6 +30,8 @@ import { isValidCustomContentId } from '@/utils/customContentId';
 import { WRITE_CONTAINER_ID, assertCanEditPageForWrite, customContentWritePageId, isCustomContentWrite } from '@/features/titleDraft/canEdit';
 import { isUsablePageId } from '@/utils/pageId';
 import { customContentContainerId } from '@/utils/customContentContainer';
+import { backupHomeOf } from '@/lib/pageBackupRule';
+import { rememberBackupHome } from '@/utils/pageBackup';
 import { classifyCreateNotFound, parseContentOperations, parseSpaceProbe, SaveFailureDiagnosis } from '@/model/saveFailureDiagnosis';
 import { responseMetaOf } from '@/utils/responseMeta';
 import { forgetOrphanOutcome, recallOrphanOutcome, rememberOrphanOutcome } from '@/model/orphanRecoveryMemo';
@@ -338,9 +340,7 @@ export default class ApWrapper2 {
     }
   }
 
-  // All document types will be using the same content key.
-  // Old documents that uses the old content key will not be migrated.
-  // We may migrate them in the future.
+  // Existing documents keep their original content key.
   // AsyncAPI variant is a special case: it ships its own custom-content
   // module (`async-api-doc`) because it was merged in from the standalone
   // AsyncAPI-Conf-V2 app. The key + connect prefix match what that app
@@ -882,6 +882,7 @@ export default class ApWrapper2 {
     }
 
     const containerId = customContentContainerId(customContent);
+    rememberBackupHome(id, backupHomeOf(customContent));
     const verdict = opts?.copyCheckMode === 'cross-page-only'
       ? await this.detectCrossPageCopy(containerId)
       : await this.detectCopy(id, containerId);
@@ -1168,6 +1169,7 @@ export default class ApWrapper2 {
     if (memo?.recoveredId) {
       const remembered = await this.getCustomContentByIdV2(memo.recoveredId);
       if (remembered) {
+        rememberBackupHome(customContentId, backupHomeOf(remembered), memo.recoveredId);
         return {
           customContent: remembered,
           recoveredFromOrphanId: customContentId,
@@ -1214,6 +1216,7 @@ export default class ApWrapper2 {
       return { customContent: undefined, probeResult, directFetchStatus: 'not_found', ...directDiagnostics };
     }
     rememberOrphanOutcome(String(pageId), String(customContentId), { recoveredId: String(recoveredId) });
+    rememberBackupHome(customContentId, backupHomeOf(recovered), recoveredId);
     return {
       customContent: recovered,
       recoveredFromOrphanId: customContentId,

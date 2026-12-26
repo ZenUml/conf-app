@@ -10,7 +10,8 @@ import { DiagramType } from './Diagram/Diagram';
 // own POST, which these tests deny, so uploadSnapshot reruns the write as the
 // app through callRemote (/forge-upload-attachment).
 const { mockGetAttachmentsV2, mockRequestConfluence, mockCallRemote, mockTrackAnalyticsEvent, forgeCtx } = vi.hoisted(() => ({
-  forgeCtx: { accountId: 'acc-viewer' as string | undefined },
+  // The page editor shows the macro (extension.isEditing) unless a test reads the page.
+  forgeCtx: { accountId: 'acc-viewer' as string | undefined, extension: { isEditing: true } },
   mockGetAttachmentsV2: vi.fn(),
   mockRequestConfluence: vi.fn(),
   mockCallRemote: vi.fn(),
@@ -39,10 +40,13 @@ vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({
 }));
 
 import { maybeBackfillSnapshot } from './SnapshotAttachment';
+import { _resetForTesting as resetPageBackup } from '@/utils/pageBackup';
 
 // The viewer's own write is denied (403), so the app write under test runs.
 // A GET is fetchSnapshot's download of `downloaded` (none by default).
 let downloaded: unknown;
+/** What Confluence says about viewing limits on the page that holds the diagram. */
+let sourceState: unknown;
 const serveDownload = (snapshot: unknown) => { downloaded = snapshot; };
 const userPosts = () => mockRequestConfluence.mock.calls.filter(([, init]) => init?.method === 'POST');
 
@@ -52,7 +56,7 @@ function baseOpts(overrides: Partial<Parameters<typeof maybeBackfillSnapshot>[0]
   return {
     hostPageId: 'host-page',
     ccId: '12345',
-    ccPageId: 'source-page',
+    home: { id: 'source-page', kind: 'page' as const },
     diagram,
     ccVersion: 5,
     isDisplayMode: false,
@@ -68,7 +72,13 @@ describe('maybeBackfillSnapshot', () => {
     mockTrackAnalyticsEvent.mockReset();
     downloaded = undefined;
     forgeCtx.accountId = 'acc-viewer';
-    mockRequestConfluence.mockImplementation(async (_url: string, init?: { method?: string }) => (init?.method === 'POST'
+    forgeCtx.extension.isEditing = true;
+    sourceState = { state: 'OPEN' };
+    resetPageBackup();
+    mockRequestConfluence.mockImplementation(async (url: string, init?: { method?: string }) => (url.includes('/restriction-state')
+      ? sourceState instanceof Error ? Promise.reject(sourceState) : Response.json(sourceState)
+      : url.includes('/ancestors') ? Response.json({ results: [], _links: {} })
+      : init?.method === 'POST'
       ? { ok: false, status: 403, text: async () => '{"statusCode":403,"message":"com.atlassian.confluence.api.service.exceptions.api.PermissionException: not permitted"}' }
       : { ok: true, text: async () => JSON.stringify(downloaded) }));
     // The #387 denial memo persists in localStorage across calls by design —
@@ -111,7 +121,7 @@ describe('maybeBackfillSnapshot', () => {
     mockGetAttachmentsV2.mockResolvedValue([]); // fetchSnapshot AND uploadSnapshot's existence check: nothing exists yet
     mockCallRemote.mockResolvedValue({ ok: true, attachmentId: 'att-new-2', versionNumber: 1 });
 
-    await maybeBackfillSnapshot(baseOpts({ isDisplayMode: true, ccPageId: 'host-page' })); // same page as host — no alias
+    await maybeBackfillSnapshot(baseOpts({ isDisplayMode: true, home: { id: 'host-page', kind: 'page' as const } })); // same page as host — no alias
 
     expect(mockGetAttachmentsV2).toHaveBeenCalledWith('host-page', { filename: 'zenuml-12345.json' }, { throwOnHttpError: true });
     expect(mockCallRemote).toHaveBeenCalledTimes(1);
@@ -132,7 +142,7 @@ describe('maybeBackfillSnapshot', () => {
     mockGetAttachmentsV2.mockResolvedValue([{ _links: { download: '/download/attachments/1/zenuml-12345.json' } }]);
     serveDownload(existingSnapshot);
 
-    await maybeBackfillSnapshot(baseOpts({ isDisplayMode: true, ccPageId: 'host-page', ccVersion: 5 }));
+    await maybeBackfillSnapshot(baseOpts({ isDisplayMode: true, home: { id: 'host-page', kind: 'page' as const }, ccVersion: 5 }));
 
     expect(mockCallRemote).not.toHaveBeenCalled();
     expect(mockTrackAnalyticsEvent).not.toHaveBeenCalled();
@@ -142,7 +152,7 @@ describe('maybeBackfillSnapshot', () => {
     mockGetAttachmentsV2.mockResolvedValue([]);
     mockCallRemote.mockResolvedValue({ ok: false, status: 500, body: 'boom' });
 
-    await expect(maybeBackfillSnapshot(baseOpts({ isDisplayMode: true, ccPageId: 'host-page' }))).resolves.toBeUndefined();
+    await expect(maybeBackfillSnapshot(baseOpts({ isDisplayMode: true, home: { id: 'host-page', kind: 'page' as const } }))).resolves.toBeUndefined();
     expect(mockTrackAnalyticsEvent).toHaveBeenCalledWith('snapshot_create_failed', expect.objectContaining({
       feature_area: 'macro', surface: 'viewer', snapshot_trigger: 'viewer_backfill', custom_content_id: '12345',
       failure_reason: expect.stringContaining('500'),
@@ -157,7 +167,7 @@ describe('maybeBackfillSnapshot', () => {
     mockGetAttachmentsV2.mockResolvedValue([]);
     mockCallRemote.mockResolvedValue({ ok: false, status: 403, body: '{"statusCode":403,"message":"PermissionException"}' });
 
-    await expect(maybeBackfillSnapshot(baseOpts({ isDisplayMode: true, ccPageId: 'host-page' }))).resolves.toBeUndefined();
+    await expect(maybeBackfillSnapshot(baseOpts({ isDisplayMode: true, home: { id: 'host-page', kind: 'page' as const } }))).resolves.toBeUndefined();
     expect(mockTrackAnalyticsEvent).toHaveBeenCalledWith('snapshot_backfill_skipped', expect.objectContaining({
       feature_area: 'macro', surface: 'viewer', snapshot_trigger: 'viewer_backfill', custom_content_id: '12345',
       snapshot_skip_reason: 'no_write_permission',
@@ -169,7 +179,7 @@ describe('maybeBackfillSnapshot', () => {
     mockGetAttachmentsV2.mockResolvedValue([]);
     mockCallRemote.mockResolvedValue({ ok: false, status: 401, body: 'missing x-forge-oauth-user header' });
 
-    await maybeBackfillSnapshot(baseOpts({ isDisplayMode: true, ccPageId: 'host-page' }));
+    await maybeBackfillSnapshot(baseOpts({ isDisplayMode: true, home: { id: 'host-page', kind: 'page' as const } }));
     expect(mockTrackAnalyticsEvent).toHaveBeenCalledWith('snapshot_backfill_skipped', expect.objectContaining({
       snapshot_skip_reason: 'no_write_permission', surface: 'viewer',
     }));
@@ -182,7 +192,7 @@ describe('maybeBackfillSnapshot', () => {
     mockGetAttachmentsV2.mockResolvedValue([]);
     mockCallRemote.mockResolvedValue({ ok: false, status: 404, body: '{"statusCode":404,"message":"NotFoundException: No content"}' });
 
-    await maybeBackfillSnapshot(baseOpts({ isDisplayMode: true, ccPageId: 'host-page' }));
+    await maybeBackfillSnapshot(baseOpts({ isDisplayMode: true, home: { id: 'host-page', kind: 'page' as const } }));
     expect(mockTrackAnalyticsEvent).toHaveBeenCalledWith('snapshot_backfill_skipped', expect.objectContaining({
       snapshot_skip_reason: 'page_not_published', surface: 'viewer',
     }));
@@ -196,7 +206,7 @@ describe('maybeBackfillSnapshot', () => {
     forgeCtx.accountId = undefined;
     mockGetAttachmentsV2.mockResolvedValue([]);
 
-    await maybeBackfillSnapshot(baseOpts({ isDisplayMode: true, ccPageId: 'host-page' }));
+    await maybeBackfillSnapshot(baseOpts({ isDisplayMode: true, home: { id: 'host-page', kind: 'page' as const } }));
 
     expect(userPosts()).toHaveLength(0);
     expect(mockCallRemote).not.toHaveBeenCalled();
@@ -208,14 +218,14 @@ describe('maybeBackfillSnapshot', () => {
   // save time on every save after the first successful one, so an editor
   // preview render of a same-page macro must NOT re-upload.
   it('editor surface still skips when the macro is on the same page as the custom content (no alias) — unchanged', async () => {
-    await maybeBackfillSnapshot(baseOpts({ ccPageId: 'host-page' }));
+    await maybeBackfillSnapshot(baseOpts({ home: { id: 'host-page', kind: 'page' as const } }));
     expect(mockGetAttachmentsV2).not.toHaveBeenCalled();
     expect(mockRequestConfluence).not.toHaveBeenCalled();
     expect(mockCallRemote).not.toHaveBeenCalled();
   });
 
-  it('skips when ccPageId is missing (cannot tell if this is a cross-page alias)', async () => {
-    await maybeBackfillSnapshot(baseOpts({ ccPageId: undefined }));
+  it('skips when the home page is missing (cannot tell if this is a cross-page alias)', async () => {
+    await maybeBackfillSnapshot(baseOpts({ home: undefined }));
     expect(mockGetAttachmentsV2).not.toHaveBeenCalled();
   });
 
@@ -277,6 +287,82 @@ describe('maybeBackfillSnapshot', () => {
     expect(mockTrackAnalyticsEvent).not.toHaveBeenCalled();
   });
 
+  describe('a diagram that lives on another page', () => {
+    beforeEach(() => {
+      mockGetAttachmentsV2.mockResolvedValue([]);
+      mockCallRemote.mockResolvedValue({ ok: true, attachmentId: 'att-new-1', versionNumber: 1 });
+    });
+    const inlinePreview = () => maybeBackfillSnapshot(baseOpts({ isDisplayMode: true }));
+
+    it('checks the publisher once and skips attachment lookups for other readers', async () => {
+      forgeCtx.extension.isEditing = false;
+      mockRequestConfluence.mockResolvedValueOnce(Response.json({ version: { authorId: 'other' } }));
+      await inlinePreview();
+      await maybeBackfillSnapshot(baseOpts());
+      expect(mockGetAttachmentsV2).not.toHaveBeenCalled();
+      expect(mockRequestConfluence.mock.calls.map(([url]) => url)).toEqual(['/wiki/api/v2/pages/host-page']);
+      expect(mockCallRemote).not.toHaveBeenCalled();
+    });
+
+    it('backfills on first publication for the current version author', async () => {
+      forgeCtx.extension.isEditing = false;
+      mockRequestConfluence.mockResolvedValueOnce(Response.json({ version: { authorId: 'acc-viewer' } }));
+      await inlinePreview();
+      expect(userPosts()).toHaveLength(1);
+      expect(mockCallRemote).toHaveBeenCalledWith('/forge-upload-attachment', 'POST', expect.not.objectContaining({ editing: true }));
+    });
+
+    it('skips when the publisher lookup fails', async () => {
+      forgeCtx.extension.isEditing = false;
+      mockRequestConfluence.mockRejectedValueOnce(new Error('network'));
+      await inlinePreview();
+      expect(mockGetAttachmentsV2).not.toHaveBeenCalled();
+      expect(userPosts()).toHaveLength(0);
+    });
+
+    it('checks the source for the publisher too', async () => {
+      forgeCtx.extension.isEditing = false;
+      sourceState = { state: 'VIEW_RESTRICTED' };
+      mockRequestConfluence.mockResolvedValueOnce(Response.json({ version: { authorId: 'acc-viewer' } }));
+      await inlinePreview();
+      expect(userPosts()).toHaveLength(0);
+      expect(mockCallRemote).not.toHaveBeenCalled();
+    });
+
+    it('is written from the preview inside the page editor', async () => {
+      await inlinePreview();
+      expect(userPosts()).toHaveLength(1);
+      expect(mockTrackAnalyticsEvent).toHaveBeenCalledWith('snapshot_created', expect.anything());
+    });
+
+    it.each([
+      ['limits who can view it', { state: 'VIEW_RESTRICTED' }],
+      ['cannot be checked', new Error('network')],
+    ])('is not written when its page %s', async (_name, state) => {
+      sourceState = state;
+      await inlinePreview();
+      expect(userPosts()).toHaveLength(0);
+      expect(mockCallRemote).not.toHaveBeenCalled();
+      expect(mockTrackAnalyticsEvent).not.toHaveBeenCalled();
+    });
+
+    it('is not checked when the page already has a current snapshot', async () => {
+      mockGetAttachmentsV2.mockResolvedValue([{ _links: { download: '/download/attachments/1/zenuml-12345.json' } }]);
+      serveDownload({ version: 1, ccId: '12345', ccVersion: 5, diagramType: DiagramType.Mermaid, dsl: 'x', snapshotAt: '' });
+      await inlinePreview();
+      expect(mockRequestConfluence.mock.calls.map(([url]) => url)).toEqual([expect.stringContaining('/download/')]);
+    });
+  });
+
+  it('a diagram on this page is written for a reader with no extra check', async () => {
+    forgeCtx.extension.isEditing = false;
+    mockGetAttachmentsV2.mockResolvedValue([]);
+    mockCallRemote.mockResolvedValue({ ok: true, attachmentId: 'att-new-2', versionNumber: 1 });
+    await maybeBackfillSnapshot(baseOpts({ isDisplayMode: true, home: { id: 'host-page', kind: 'page' } }));
+    expect(mockRequestConfluence.mock.calls.some(([url]) => /restriction-state|ancestors|custom-content/.test(url))).toBe(false);
+    expect(mockTrackAnalyticsEvent).toHaveBeenCalledWith('snapshot_created', expect.anything());
+  });
+
   // #387: viewer_backfill flooded snapshot_create_failed (later reclassified
   // to snapshot_backfill_skipped by fa29db93/dfe0f9a3) because a page whose
   // app-authenticated write is denied gets re-attempted — and re-403s — on
@@ -292,7 +378,7 @@ describe('maybeBackfillSnapshot', () => {
       mockGetAttachmentsV2.mockResolvedValue([]);
       mockCallRemote.mockResolvedValue({ ok: false, status: 403, body: '{"statusCode":403,"message":"PermissionException"}' });
 
-      await maybeBackfillSnapshot(baseOpts({ isDisplayMode: true, ccPageId: 'host-page' }));
+      await maybeBackfillSnapshot(baseOpts({ isDisplayMode: true, home: { id: 'host-page', kind: 'page' as const } }));
       expect(mockCallRemote).toHaveBeenCalledTimes(1); // the confirming attempt
       expect(mockTrackAnalyticsEvent).toHaveBeenCalledWith('snapshot_backfill_skipped', expect.objectContaining({
         snapshot_skip_reason: 'no_write_permission',
@@ -305,7 +391,7 @@ describe('maybeBackfillSnapshot', () => {
       // Second view of the SAME page: on origin/main (no memo) this repeats
       // the fetchSnapshot GET + the 403'ing upload attempt — the exact
       // repeat-attempt flood #387 reports. With the memo, nothing is attempted.
-      await maybeBackfillSnapshot(baseOpts({ isDisplayMode: true, ccPageId: 'host-page' }));
+      await maybeBackfillSnapshot(baseOpts({ isDisplayMode: true, home: { id: 'host-page', kind: 'page' as const } }));
       expect(mockGetAttachmentsV2).not.toHaveBeenCalled();
       expect(mockCallRemote).not.toHaveBeenCalled();
       expect(mockTrackAnalyticsEvent).not.toHaveBeenCalled();
@@ -319,7 +405,7 @@ describe('maybeBackfillSnapshot', () => {
       mockGetAttachmentsV2.mockResolvedValue([]);
       mockCallRemote.mockResolvedValue({ ok: true, attachmentId: 'att-1', versionNumber: 1 });
 
-      await maybeBackfillSnapshot(baseOpts({ isDisplayMode: true, ccPageId: 'host-page' }));
+      await maybeBackfillSnapshot(baseOpts({ isDisplayMode: true, home: { id: 'host-page', kind: 'page' as const } }));
 
       expect(userPosts()).toHaveLength(1);
     });
@@ -328,10 +414,10 @@ describe('maybeBackfillSnapshot', () => {
       mockGetAttachmentsV2.mockResolvedValue([]);
       mockCallRemote.mockResolvedValue({ ok: false, status: 401, body: 'missing x-forge-oauth-user header' });
 
-      await maybeBackfillSnapshot(baseOpts({ isDisplayMode: true, ccPageId: 'host-page' }));
+      await maybeBackfillSnapshot(baseOpts({ isDisplayMode: true, home: { id: 'host-page', kind: 'page' as const } }));
       mockCallRemote.mockClear();
 
-      await maybeBackfillSnapshot(baseOpts({ isDisplayMode: true, ccPageId: 'host-page' }));
+      await maybeBackfillSnapshot(baseOpts({ isDisplayMode: true, home: { id: 'host-page', kind: 'page' as const } }));
       expect(mockCallRemote).not.toHaveBeenCalled();
     });
 
@@ -339,28 +425,28 @@ describe('maybeBackfillSnapshot', () => {
       mockGetAttachmentsV2.mockResolvedValue([]);
       mockCallRemote.mockResolvedValue({ ok: false, status: 404, body: '{"statusCode":404,"message":"NotFoundException: No content"}' });
 
-      await maybeBackfillSnapshot(baseOpts({ isDisplayMode: true, ccPageId: 'host-page' }));
+      await maybeBackfillSnapshot(baseOpts({ isDisplayMode: true, home: { id: 'host-page', kind: 'page' as const } }));
       mockGetAttachmentsV2.mockClear();
       mockCallRemote.mockClear();
 
-      await maybeBackfillSnapshot(baseOpts({ isDisplayMode: true, ccPageId: 'host-page' }));
+      await maybeBackfillSnapshot(baseOpts({ isDisplayMode: true, home: { id: 'host-page', kind: 'page' as const } }));
       expect(mockCallRemote).toHaveBeenCalledTimes(1); // retried, not memoed
     });
 
     it('a denial on one page does not memo a different page', async () => {
       mockGetAttachmentsV2.mockResolvedValue([]);
       mockCallRemote.mockResolvedValue({ ok: false, status: 403, body: '{"statusCode":403,"message":"PermissionException"}' });
-      await maybeBackfillSnapshot(baseOpts({ isDisplayMode: true, ccPageId: 'host-page', hostPageId: 'host-page' }));
+      await maybeBackfillSnapshot(baseOpts({ isDisplayMode: true, home: { id: 'host-page', kind: 'page' as const }, hostPageId: 'host-page' }));
       mockCallRemote.mockClear();
 
-      await maybeBackfillSnapshot(baseOpts({ isDisplayMode: true, ccPageId: 'other-page', hostPageId: 'other-page' }));
+      await maybeBackfillSnapshot(baseOpts({ isDisplayMode: true, home: { id: 'other-page', kind: 'page' as const }, hostPageId: 'other-page' }));
       expect(mockCallRemote).toHaveBeenCalledTimes(1); // different page, not memoed
     });
 
     it('the editor surface is unaffected by a viewer-surface denial memo on the same page', async () => {
       mockGetAttachmentsV2.mockResolvedValue([]);
       mockCallRemote.mockResolvedValue({ ok: false, status: 403, body: '{"statusCode":403,"message":"PermissionException"}' });
-      await maybeBackfillSnapshot(baseOpts({ isDisplayMode: true, ccPageId: 'host-page' }));
+      await maybeBackfillSnapshot(baseOpts({ isDisplayMode: true, home: { id: 'host-page', kind: 'page' as const } }));
 
       mockGetAttachmentsV2.mockClear();
       mockCallRemote.mockClear();
@@ -368,7 +454,7 @@ describe('maybeBackfillSnapshot', () => {
 
       // Editor surface, cross-page alias — must still attempt (editor writes
       // don't go through the viewer denial memo).
-      await maybeBackfillSnapshot(baseOpts({ isDisplayMode: false, ccPageId: 'source-page', hostPageId: 'host-page' }));
+      await maybeBackfillSnapshot(baseOpts({ isDisplayMode: false, home: { id: 'source-page', kind: 'page' as const }, hostPageId: 'host-page' }));
       expect(mockCallRemote).toHaveBeenCalledTimes(1);
     });
   });

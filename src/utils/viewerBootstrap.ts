@@ -22,6 +22,7 @@ import type { DiagramAttribution } from '@/model/DiagramAttribution';
 import { getContext as initForgeContext } from '@/model/globals/forgeGlobal';
 import { getCachedContent, putCachedContent, hashContent } from '@/utils/renderCache/contentCacheStore';
 import { getBoardDocumentLoadError } from '@/utils/graph/boardDocument';
+import { waitForViewerBackup } from '@/utils/viewerBackupReady';
 
 // Slice 1 of the content-opening unification: `loadDiagram` implementations
 // are migrating from returning a plain `Diagram | undefined` to the wrapped
@@ -44,7 +45,8 @@ export interface ViewerBootstrapOptions {
   content: Component;
   contentProps?: Record<string, unknown>;
   loadDiagram: () => Promise<ViewerLoadDiagramResult>;
-  afterLoad?: (doc: Diagram | undefined) => void | Promise<void>;
+  /** Background backup, once both authoritative content and its rendered DOM are ready. */
+  backupAfterRender?: (doc: Diagram) => void | Promise<void>;
   onError?: (error: unknown) => void;
   /**
    * Content-SWR opt-in (see utils/renderCache/contentCacheStore.ts and the
@@ -76,10 +78,12 @@ function normalizeViewerLoadResult(
 }
 
 export async function bootstrapForgeViewer(options: ViewerBootstrapOptions): Promise<void> {
+  let confirmBackup: ReturnType<typeof waitForViewerBackup> | undefined;
   try {
     await globals.apWrapper.initializeContext();
     if (globals.apWrapper.isDisplayMode()) {
       setViewerLoadState('loading', null);
+      if (options.backupAfterRender) confirmBackup = waitForViewerBackup(options.backupAfterRender);
     }
     // Export entry is exempt, exactly as in forgeIndex's sequence-family path:
     // the user pressed Export PNG, which is ungated on the inline surface, and
@@ -139,12 +143,13 @@ export async function bootstrapForgeViewer(options: ViewerBootstrapOptions): Pro
             }
             mountRoot(cachedDoc, options.content, options.contentProps);
             publishLoadedDiagram(cachedDoc);
+            publishDiagramAttribution(cached.attribution);
             renderPerf.markContentSource('swr_cache');
             // Revalidate in the background — never awaited on the critical
-            // path. `afterLoad` (orphan reporting is inline in loadDiagram;
+            // path. `backupAfterRender` (orphan reporting is inline in loadDiagram;
             // attachment backfill needs a real fetch result) is deferred to
             // the revalidate's own completion, same reasoning as forgeIndex.
-            void revalidateViewer(customContentId, cached.hash, options);
+            void revalidateViewer(customContentId, cached.hash, options, confirmBackup);
             return; // rendered from cache — skip the live-fetch + mount path entirely
           } catch (e) {
             console.warn('[content-swr] cache hit failed to render; falling back to live fetch', e);
@@ -164,7 +169,7 @@ export async function bootstrapForgeViewer(options: ViewerBootstrapOptions): Pro
     // parent, so `duration_ms` could no longer be attributed.
     //
     // Scope is content resolution only: the deferred PNG/attachment work runs
-    // in `afterLoad`, outside the timer. `renderPerf.time` is first-wins, so
+    // in `backupAfterRender`, outside the timer. `renderPerf.time` is first-wins, so
     // the sequence family — which never bootstraps through here — is untouched.
     const loadResult = normalizeViewerLoadResult(
       await renderPerf.time('fetch', () => options.loadDiagram()),
@@ -182,11 +187,12 @@ export async function bootstrapForgeViewer(options: ViewerBootstrapOptions): Pro
       // publishLoadedDiagram's normalizeCompressedGraphDoc runs on every
       // publish, cache hit included above) so its hash matches a future
       // fetch's raw value for change detection.
-      putCachedContent(customContentId, JSON.stringify(loadResult.doc));
+      putCachedContent(customContentId, JSON.stringify(loadResult.doc), loadResult.attribution);
       renderPerf.markContentSource('fetch');
     }
-    await options.afterLoad?.(doc);
+    confirmBackup?.(doc.loadError ? undefined : loadResult.doc);
   } catch (error) {
+    confirmBackup?.(undefined);
     if (globals.apWrapper.isDisplayMode()) {
       applyViewerLoadOutcome({
         doc: undefined,
@@ -216,15 +222,20 @@ async function revalidateViewer(
   customContentId: string,
   cachedHash: string,
   options: ViewerBootstrapOptions,
+  confirmBackup?: ReturnType<typeof waitForViewerBackup>,
 ): Promise<void> {
   try {
     const loadResult = normalizeViewerLoadResult(
       await renderPerf.time('fetch', () => options.loadDiagram()),
     );
-    publishDiagramAttribution(loadResult.attribution);
+    // A failed fetch has no attribution: the cached render keeps its footer.
+    if (loadResult.attribution) publishDiagramAttribution(loadResult.attribution);
     // content unreadable now (undefined doc, or a structured loadError with no
     // doc) — keep the last-known-good cached render rather than publish a miss.
-    if (!loadResult.doc) return;
+    if (!loadResult.doc) {
+      confirmBackup?.(undefined);
+      return;
+    }
     // A TERMINAL error means the fetched doc is not the representation the
     // macro asked for (an invalid Board document behind a renderable legacy
     // graphXml). The cached render currently on screen is showing content the
@@ -232,6 +243,7 @@ async function revalidateViewer(
     // the cache mask it — this is what makes the Board cache safe to keep.
     // Do not cache a doc we just classified as unrenderable.
     if (loadResult.loadError?.terminal) {
+      confirmBackup?.(undefined);
       renderPerf.markContentSource('fetch');
       applyViewerLoadOutcome({
         doc: loadResult.doc,
@@ -242,13 +254,14 @@ async function revalidateViewer(
       return;
     }
     const serialized = JSON.stringify(loadResult.doc);
-    putCachedContent(customContentId, serialized);
+    putCachedContent(customContentId, serialized, loadResult.attribution);
     if (hashContent(serialized) !== cachedHash) {
       renderPerf.markContentSource('fetch');
       publishLoadedDiagram(loadResult.doc);
     }
-    await options.afterLoad?.(loadResult.doc);
+    confirmBackup?.(loadResult.doc);
   } catch (e) {
+    confirmBackup?.(undefined);
     console.warn('[content-swr] background revalidate failed; cached render stands', e);
   }
 }

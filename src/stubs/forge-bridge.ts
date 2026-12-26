@@ -20,6 +20,7 @@ export const view = {
   getContext: async () => null,
   submit: async (_opts: any) => {},
   close: async () => {},
+  onClose: async (_callback: () => Promise<void>) => {},
 }
 
 // The real router and Modal methods return Promises and app code chains on them
@@ -38,7 +39,7 @@ export const router = {
  * module, so both specifiers resolve to one instance.
  */
 export const stubResponses: {
-  /** GET /wiki/rest/api/user?accountId=… keyed by accountId. */
+  /** Profiles that POST /wiki/api/v2/users-bulk returns, keyed by accountId. */
   users: Record<string, { displayName: string }>
   /** Response body for any invokeRemote() call, keyed by a substring of its path. */
   remote: Array<{ match: string; status?: number; body: any }>
@@ -48,7 +49,7 @@ export const stubResponses: {
    * Lets a story drive a component that pages through Confluence REST (the
    * Plan and usage "Where diagrams are used" list) with realistic data.
    */
-  confluence: Array<{ match: string; status?: number; body: any }>
+  confluence: Array<{ match: string; status?: number; body: any; delayMs?: number }>
   /** Every requestConfluence() URL since the last reset, so a story can count requests. */
   seen: string[]
 } = { users: {}, remote: [], confluence: [], seen: [] }
@@ -60,19 +61,20 @@ export function resetStubResponses(): void {
   stubResponses.seen = []
 }
 
-export const requestConfluence = async (url: string, _opts?: any) => {
+export const requestConfluence = async (url: string, opts?: any) => {
   stubResponses.seen.push(url)
   const stubbed = stubResponses.confluence.find((r) => url.includes(r.match))
   if (stubbed) {
+    if (stubbed.delayMs) await new Promise((resolve) => setTimeout(resolve, stubbed.delayMs))
     return new Response(JSON.stringify(stubbed.body), {
       status: stubbed.status ?? 200,
       headers: { 'content-type': 'application/json' },
     })
   }
-  const accountId = /accountId=([^&]+)/.exec(url)?.[1]
-  if (accountId) {
-    const user = stubResponses.users[decodeURIComponent(accountId)]
-    if (user) return new Response(JSON.stringify(user), { status: 200 })
+  if (url.includes('/users-bulk')) {
+    const { accountIds } = JSON.parse(opts.body) as { accountIds: string[] }
+    const results = accountIds.filter(id => stubResponses.users[id]).map(accountId => ({ accountId, ...stubResponses.users[accountId] }))
+    return new Response(JSON.stringify({ results }), { status: 200 })
   }
   return new Response('{}', { status: 200 })
 }

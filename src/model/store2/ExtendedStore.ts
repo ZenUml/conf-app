@@ -3,6 +3,7 @@ import { RootState} from "@/model/store2/types";
 import {DiagramType, NULL_DIAGRAM} from "@/model/Diagram/Diagram";
 import globals from "@/model/globals";
 import type { DiagramAttribution } from '@/model/DiagramAttribution';
+import type { Snapshot } from '@/features/diffViewer/document';
 
 const ExtendedStore: StoreOptions<RootState> = {
   mutations: {
@@ -15,6 +16,10 @@ const ExtendedStore: StoreOptions<RootState> = {
     },
     updateCode2(state: any, payload: any) {
       state.diagram.code = payload
+    },
+    // Apply the entire review patch together without initializing a new tab.
+    restoreReviewedChanges(state: RootState, patch: Partial<Omit<Snapshot, 'diagramType'>>) {
+      Object.assign(state.diagram, patch)
     },
     updateMermaidCode(state: any, payload: any) {
       state.diagram.mermaidCode = payload
@@ -35,7 +40,8 @@ const ExtendedStore: StoreOptions<RootState> = {
       state.diagram.diagramType = payload
     },
     updateTitle(state: any, payload: any) {
-      state.diagram.title = payload.trim()
+      // OpenAPI mirrors info.title exactly, including whitespace and explicit empty strings.
+      state.diagram.title = state.diagram.diagramType === DiagramType.OpenApi ? payload : payload.trim()
     },
     updateMetadata(state: any, payload: any) {
       state.diagram.metadata = payload

@@ -80,11 +80,15 @@ Output: the page URL followed by `pageId=... customContentIds=...`. Hand the URL
 
 ## What it does internally
 
-1. `POST /wiki/rest/api/content` — create empty page (storage representation)
-2. For each `--macro`: `POST /wiki/rest/api/content` — create custom content of the right type, with the type-specific body (`graphXml`, `code`, `mermaidCode`, or `plantUmlCode`) in `raw` representation, container = the new page
-3. `PUT /wiki/rest/api/content/{pageId}` — update page with `atlas_doc_format` body containing a Forge `extension` ADF node per macro, with `guestParams['custom-content-id']` pointing at each created custom content
+All calls use the Confluence REST API v2. Confluence removed the v1 `/wiki/rest/api/content` routes; they answer 410 Gone.
 
-4. Read the page ADF and each custom-content body back. The command checks extension keys, custom-content IDs, content types, and diagram types before printing success.
+1. `GET /wiki/api/v2/spaces?keys={key}` — resolve the space key to the space ID that v2 needs
+2. `POST /wiki/api/v2/pages` — create the page with a placeholder body (storage representation)
+3. For each `--macro`: `POST /wiki/api/v2/custom-content` — create custom content of the right type, with the type-specific body (`graphXml`, `code`, `mermaidCode`, or `plantUmlCode`) in `raw` representation and `pageId` = the new page
+4. `PUT /wiki/api/v2/pages/{pageId}` — update page with `atlas_doc_format` body containing a Forge `extension` ADF node per macro, with `guestParams['custom-content-id']` pointing at each created custom content
+5. Read the page (`?body-format=atlas_doc_format`) and each custom content (`?body-format=raw`) back. The command checks page title, space, extension keys, custom-content IDs, content types, and the exact stored bodies before printing success.
+
+Tests: `node --test .claude/skills/create-test-page/scripts/*.node-test.mjs` (stubbed API, no network).
 
 Auth: Basic with `FORGE_EMAIL` + `FORGE_API_TOKEN`. The token still needs access to the selected site; AsyncAPI may require a different credential profile.
 

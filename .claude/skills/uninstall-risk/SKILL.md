@@ -26,11 +26,14 @@ python3 -m unittest discover -s .claude/skills/uninstall-risk/scripts -p 'test_*
 | `--no-usage` | skip Mixpanel (usage columns show `-`) |
 | `--state PATH` / `UNINSTALL_RISK_STATE` | state file; default `private/operations/uninstall-risk/state.json` (untracked; names tenants) |
 | `--no-save` | compare with state, do not update it. Use with any test or replay run |
-| `--snapshot FILE` | use a saved Forge snapshot instead of a fresh read (marked "not refreshed") |
+| `--snapshot FILE` | use a saved Forge snapshot instead of a fresh read (marked "not refreshed", and "not count-checked" when it has no total) |
 | `--db PATH` / `--today YYYY-MM-DD` | other Marketplace SQLite / reference date for replays |
 
-The script runs `forge-installs/scripts/check.py lite` itself. If that read fails it exits 2 and names the
-newest cached snapshot; it never treats a cached snapshot as the current install list on its own.
+The script runs `forge-installs/scripts/check.py lite` itself. That read counts only when it is complete (see the
+`forge-installs` skill). If it fails, the script exits 2, says that the installation status is unknown and why, names
+the last snapshot, and leaves the state as it was. No site is removed or at risk because of that run: do not delete a
+notice key or draft a message from it. It never treats a cached snapshot as the current install list on its own. A
+`--snapshot` file saved without a total is marked "not count-checked": it may miss installed sites, so use `--no-save`.
 A Forge snapshot older than the one the state was built from is refused.
 
 ## Read the output

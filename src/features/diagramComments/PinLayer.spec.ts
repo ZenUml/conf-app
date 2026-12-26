@@ -189,6 +189,22 @@ describe('PinLayer: a macro too short for the card grows while it is open', () =
     expect(view.brought).toHaveLength(1)
   })
 
+  // Round 10 (PR #1575): the modal composer could post before it had its pin.
+  // The composer in the macro is drawn from the draft pin, so it never shows
+  // without one: comment mode alone draws no text box.
+  it('comment mode without a pin draws no composer; placing the pin draws it', async () => {
+    const store = mountWith({})
+    await runFrames(2)
+    store.startPlacing()
+    await runFrames(2)
+    await flushPromises()
+    expect(document.querySelector('[data-testid="diagram-comment-composer"]')).toBeNull()
+    store.placeAt({ x: 30, y: 30 })
+    await runFrames(2)
+    await flushPromises()
+    expect(document.querySelector('.dc-card-place [data-testid="diagram-comment-composer"]')).not.toBeNull()
+  })
+
   // N2 (round-2 user test): a pin could be placed only with a pointer.
   it('keyboard: Enter in comment mode places the pin at the centre of the visible drawing, arrows nudge it, Enter on a button does not place', async () => {
     const store = mountWith({})

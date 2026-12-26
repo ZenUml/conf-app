@@ -90,8 +90,7 @@ describe("eventSampling", () => {
         "new_diagram_link_seeded", "macro_type_changed",
         "editor_starter_shown", "editor_template_gallery_opened", "editor_template_applied",
         "get_started_route_accessed",
-        "get_started_create_embed", "get_started_create_first_diagram", "get_started_create_graph",
-        "get_started_create_mermaid", "get_started_create_openapi", "get_started_create_sequence",
+        "app_page_viewed", "app_page_section_shown", "app_page_action_clicked",
         "byline_create_clicked", "byline_diagram_created", "byline_create_cancelled",
         "byline_editor_deeplinked",
       ];
@@ -157,6 +156,18 @@ describe("eventSampling", () => {
       }
     });
 
+    it("keeps the macro version history funnel at full rate", () => {
+      for (const name of [
+        "version_history_opened", "version_history_selected", "version_history_mode_changed",
+        "version_history_code_copied", "version_restore_succeeded", "version_restore_failed",
+        "version_restore_undone",
+      ]) {
+        expect(OCTOBER_RETAINED_EVENTS.has(name)).toBe(true);
+        expect(sampleRateFor(name, Date.parse("2026-12-19T00:00:00Z"))).toBe(1);
+        expect(sampleRateFor(name, Date.parse("2027-01-01T00:00:00Z"))).toBe(1);
+      }
+    });
+
     it("keeps the complete AI Chat and AI Repair event families at full rate", () => {
       const names = [
         "ai_chat_button_shown",
@@ -183,8 +194,12 @@ describe("eventSampling", () => {
         "ai_repair_requested",
         "ai_repair_succeeded",
         "ai_repair_failed",
+        "ai_repair_failure_dismissed",
         "ai_repair_applied",
         "ai_repair_dismissed",
+        "ai_repair_preview_shown",
+        "ai_repair_preview_closed",
+        "ai_repair_preview_opened",
       ];
 
       for (const name of names) {

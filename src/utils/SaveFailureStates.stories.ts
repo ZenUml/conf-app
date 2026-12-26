@@ -8,6 +8,10 @@ import forgeGlobal from '@/model/globals/forgeGlobal'
 import EventBus from '@/EventBus'
 import { installRestoreDraftBanner } from '@/utils/restoreDraftBanner'
 import { dismissSaveFailureNotice, showSaveFailureNotice, type SaveFailureNoticeKind } from '@/utils/saveFailureNotice'
+import globals from '@/model/globals'
+import { resetStubResponses, stubResponses } from '@/stubs/forge-bridge'
+import { NO_PAGE_EDIT_PERMISSION_MESSAGE, isNoPageEditPermissionError } from '@/features/titleDraft/canEdit'
+import { showNoPageEditPermissionNotice } from '@/features/titleDraft/noPageEditPermissionNotice'
 
 // ADR-0013 release 3, Figma 03.09 (node 823-1181): the four rare-failure
 // states over the real editor. Release 3 only (local-first-sync-enabled ON).
@@ -97,3 +101,36 @@ export const NoLocalCopyAtPublish = noticeStory('local-copy-failed', 'Not saved 
 
 /** P3b · The typing draft could not be written (once per editor session). */
 export const TypingDraftNotKept = noticeStory('draft-write-failed', "This browser isn't keeping a backup", ['Publish', 'Copy code', 'Dismiss'])
+
+/**
+ * Publish by someone who cannot edit the page: the shared write asks
+ * Confluence first, gets "no", and sends nothing. The editor stays open with
+ * a plain message; no "Not synced" state and nothing kept for a later sync.
+ */
+export const NoPageEditPermissionAtPublish: Story = {
+  decorators: [() => {
+    prepare()
+    dismissSaveFailureNotice()
+    resetStubResponses()
+    forgeGlobal.forgeContext = { accountId: 'storybook-page-reader', cloudId: 'storybook-cloud', extension: { content: { id: 'storybook-page' } } } as any
+    stubResponses.confluence.push({ match: '/permission/check', body: { hasPermission: false } })
+    // Any write that got past the check would land here and be visible below.
+    stubResponses.confluence.push({ match: '/custom-content/12345', body: { id: '12345', version: { number: 3 } } })
+    return { template: '<div style="height: 760px;"><story /></div>' }
+  }],
+  play: async () => {
+    await new Promise((r) => setTimeout(r, 300))
+    const existing = { id: '12345', type: 'ac:zenuml-content-sequence', status: 'current', pageId: 'storybook-page', title: 'Checkout sequence', version: { number: 2 } } as any
+    let refused = false
+    try {
+      await globals.apWrapper.updateCustomContentV2(existing, { ...(store.state as any).diagram })
+    } catch (error) {
+      refused = isNoPageEditPermissionError(error)
+      if (refused) showNoPageEditPermissionNotice()
+    }
+    await expect(refused).toBe(true)
+    const canvas = within(document.body)
+    await waitFor(() => expect(canvas.getByText(NO_PAGE_EDIT_PERMISSION_MESSAGE)).toBeInTheDocument())
+    await expect(canvas.queryByText(/Not synced/)).not.toBeInTheDocument()
+  },
+}

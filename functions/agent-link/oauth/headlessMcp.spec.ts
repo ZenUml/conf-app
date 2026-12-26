@@ -270,6 +270,23 @@ describe('headless RPC', () => {
     expect(text.indexOf('list_sites')).toBeLessThan(200);
   });
 
+  it('opens its instructions with when to use these tools, before how', async () => {
+    // Agents connected and never called a tool: of 47 external users who
+    // connected from 2026-12-06 to 2026-12-17, 20 made a call. The render
+    // server's instructions open with when to reach for it; these said only how.
+    const env = makeEnv();
+    const token = await tokenFor(env.store);
+    const res = await call(env, token, 'initialize');
+    const text: string = (await res.json()).result.instructions;
+    const first = text.slice(0, text.indexOf('.') + 1);
+    expect(first).toMatch(/^Use these tools when the user/);
+    expect(first).toMatch(/Confluence link/);
+    // A pasted link names a site by address; list_sites maps it to a cloudId.
+    expect(text).toMatch(/site address matches a site's url/);
+    // More reach must not mean more unasked-for writes.
+    expect(text).toMatch(/Write only when the user asked for a change/);
+  });
+
   it('declares the MCP Apps extension so a host knows a view exists', async () => {
     // Bilateral: if we never declare it, the host still gets a good text result
     // and the missing view looks like a broken render with no error anywhere.

@@ -6,23 +6,23 @@ import {
   recordPublishFlag,
   _resetPublishTimingForTesting,
 } from "@/utils/analytics/publishTiming";
-import { trackAnalyticsEvent } from "@/utils/analytics/trackAnalyticsEvent";
+import { trackBeforeCommit } from "@/utils/analytics/trackAnalyticsEvent";
 
 vi.mock("@/utils/analytics/trackAnalyticsEvent", () => ({
-  trackAnalyticsEvent: vi.fn(),
+  trackBeforeCommit: vi.fn(),
 }));
 
 describe("publishTiming", () => {
   beforeEach(() => {
     _resetPublishTimingForTesting();
-    vi.mocked(trackAnalyticsEvent).mockClear();
+    vi.mocked(trackBeforeCommit).mockClear();
   });
 
   it("emits macro_publish_completed with a numeric publish_duration_ms after a marked click", () => {
     markPublishClicked();
     trackPublishCompleted({ macro_type: "graph", operation_mode: "create" });
 
-    expect(trackAnalyticsEvent).toHaveBeenCalledWith(
+    expect(trackBeforeCommit).toHaveBeenCalledWith(
       "macro_publish_completed",
       expect.objectContaining({
         feature_area: "macro",
@@ -31,23 +31,24 @@ describe("publishTiming", () => {
         operation_mode: "create",
         publish_duration_ms: expect.any(Number),
       }),
+      300,
     );
-    const [, props] = vi.mocked(trackAnalyticsEvent).mock.calls[0];
+    const [, props] = vi.mocked(trackBeforeCommit).mock.calls[0];
     expect((props as any).publish_duration_ms).toBeGreaterThanOrEqual(0);
   });
 
   it("does NOT emit when there was no marked click (e.g. cancel path)", () => {
     trackPublishCompleted({ macro_type: "sequence" });
-    expect(trackAnalyticsEvent).not.toHaveBeenCalled();
+    expect(trackBeforeCommit).not.toHaveBeenCalled();
   });
 
   it("consumes the mark — a second completion without a re-mark does not emit", () => {
     markPublishClicked();
     trackPublishCompleted({ macro_type: "sequence" });
-    vi.mocked(trackAnalyticsEvent).mockClear();
+    vi.mocked(trackBeforeCommit).mockClear();
 
     trackPublishCompleted({ macro_type: "sequence" });
-    expect(trackAnalyticsEvent).not.toHaveBeenCalled();
+    expect(trackBeforeCommit).not.toHaveBeenCalled();
   });
 
   it("caller props override the macro/editor defaults are preserved", () => {
@@ -58,7 +59,7 @@ describe("publishTiming", () => {
       content_id: "123",
       custom_content_id: "123",
     });
-    expect(trackAnalyticsEvent).toHaveBeenCalledWith(
+    expect(trackBeforeCommit).toHaveBeenCalledWith(
       "macro_publish_completed",
       expect.objectContaining({
         macro_type: "openapi",
@@ -66,6 +67,7 @@ describe("publishTiming", () => {
         content_id: "123",
         custom_content_id: "123",
       }),
+      300,
     );
   });
 
@@ -82,7 +84,7 @@ describe("publishTiming", () => {
     });
 
     const emitted = () =>
-      vi.mocked(trackAnalyticsEvent).mock.calls[0][1] as Record<string, unknown>;
+      vi.mocked(trackBeforeCommit).mock.calls[0][1] as Record<string, unknown>;
 
     // A step that takes `ms`: starts now, ends `ms` later on the test clock.
     const runStep = (name: Parameters<typeof recordPublishStep>[0], ms: number) => {
@@ -139,7 +141,7 @@ describe("publishTiming", () => {
       runStep("snapshot_ms", 80);
       trackPublishCompleted({ macro_type: "sequence" });
       expect(emitted()).toHaveProperty("snapshot_ms", 80);
-      vi.mocked(trackAnalyticsEvent).mockClear();
+      vi.mocked(trackBeforeCommit).mockClear();
 
       markPublishClicked();
       trackPublishCompleted({ macro_type: "sequence" });
@@ -161,7 +163,7 @@ describe("publishTiming", () => {
     it("accepts a step with no publish in flight (autosave, viewer-side save) without emitting or leaking", () => {
       runStep("snapshot_ms", 300);
       recordPublishFlag("attachment_timed_out", true);
-      expect(trackAnalyticsEvent).not.toHaveBeenCalled();
+      expect(trackBeforeCommit).not.toHaveBeenCalled();
 
       markPublishClicked();
       trackPublishCompleted({ macro_type: "sequence" });

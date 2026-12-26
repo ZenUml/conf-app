@@ -56,7 +56,7 @@ The backend recognises a development key by this shape, so no registration is ne
 
 ## Per-PR environment (CI)
 
-`.github/workflows/pr-dev-environment.yml` does the steps above for every same-repository PR:
+`.github/workflows/pr-dev-environment.yml` does the steps above for every same-repository PR that can change the app:
 
 | PR #N | Value |
 |---|---|
@@ -66,6 +66,8 @@ The backend recognises a development key by this shape, so no registration is ne
 | In the editor | slash menu entry `Diagram (Mermaid, PlantUML & ZenUML) Lite - pr-N (Dev)` |
 | On every push | remove `pr-N` from lite-dev if present, rebuild, redeploy, install or upgrade on the site |
 | On close (merged or not) | uninstall from every site and delete the environment |
+
+**A PR gets no environment when every changed file is under `ink-display/`, `docs/` or `.claude/`** (`outsideForgeApp` in `scripts/ci/pr-basic-scope.mjs`). The app allows 25 Forge environments in total, and on 2026-12-23 that limit failed the deploy check of a PR that changed only `ink-display/`. The `Decide` job reads the file list from the merge commit; a mixed PR, an empty diff or an unreadable list still gets an environment. An environment built by an earlier push stays until the PR closes. To add a path to the list, first build Lite with and without it from the same commit and check that `dist/` is identical. Root and `public/` Markdown is not on the list: `public/*.md` ships in `dist/`.
 
 It is Forge-only: the app calls the existing `conf-stg-lite` backend. It runs alongside PR validation and takes no staging or PR-slot lock; E2E still runs on the `pr` slot.
 

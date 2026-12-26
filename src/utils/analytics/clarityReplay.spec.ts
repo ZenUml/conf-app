@@ -9,7 +9,7 @@ import {
 const editorContext = {
   cloudId: "cloud-1",
   accountId: "acc-1",
-  environmentType: "STAGING",
+  environmentType: "PRODUCTION",
   moduleKey: "zenuml-sequence-macro",
   extension: { modal: { macroMode: "editor" } },
 };
@@ -109,19 +109,14 @@ describe("startClarityReplay", () => {
   });
 
   it.each([
-    ["https://ZenUml.atlassian.net/wiki", "PRODUCTION", "internal"],
-    ["https://lite-prod.atlassian.net", "PRODUCTION", "internal"],
-    ["https://whimet4.atlassian.net", "DEVELOPMENT", "internal"],
-    ["https://lite-stg.atlassian.net", "STAGING", "internal"],
     ["https://example-tenant.atlassian.net/wiki", "PRODUCTION", "customer"],
-    ["https://example-tenant.atlassian.net", "STAGING", undefined],
     ["https://example-tenant.atlassian.net", undefined, undefined],
     ["https://wiki.example.com", "PRODUCTION", undefined],
     ["https://example-tenant.atlassian.net.example.com", "PRODUCTION", undefined],
     ["http://example-tenant.atlassian.net", "PRODUCTION", undefined],
     ["example-tenant.atlassian.net", "PRODUCTION", undefined],
     [undefined, "PRODUCTION", undefined],
-  ])("classifies %s in %s as %s", async (siteUrl, environmentType, siteType) => {
+  ])("records %s in %s and tags site_type %s", async (siteUrl, environmentType, siteType) => {
     const clarity = fakeClarity();
     const result = await startClarityReplay({
       getForgeContext: async () => ({ ...editorContext, siteUrl, environmentType }),
@@ -138,6 +133,35 @@ describe("startClarityReplay", () => {
       ["moduleKey", editorContext.moduleKey],
     ]);
     expect(clarity.identify).toHaveBeenCalledWith(editorContext.accountId);
+  });
+
+  it.each([
+    ["https://ZenUml.atlassian.net/wiki", "PRODUCTION"],
+    ["https://lite-prod.atlassian.net", "PRODUCTION"],
+    ["https://whimet4.atlassian.net", "DEVELOPMENT"],
+    ["https://lite-stg.atlassian.net", "STAGING"],
+    ["https://lite-dev.atlassian.net", "DEVELOPMENT"],
+    ["https://dia-stg.atlassian.net", "PRODUCTION"],
+    ["https://example-tenant.atlassian.net", "STAGING"],
+    ["https://example-tenant.atlassian.net", "DEVELOPMENT"],
+    [undefined, "STAGING"],
+  ])("never records our own site %s in %s, before any lookup", async (siteUrl, environmentType) => {
+    const loadClarity = vi.fn();
+    const fetchOptOut = vi.fn().mockResolvedValue({ CLARITY_OPT_OUT: false });
+    const fetchGeo = vi.fn().mockResolvedValue(true);
+    const result = await startClarityReplay({
+      getForgeContext: async () => ({ ...editorContext, siteUrl, environmentType }),
+      productType: "lite",
+      fetchOptOut,
+      fetchGeo,
+      loadClarity,
+      storage: memoryStorage(),
+    });
+
+    expect(result).toEqual({ outcome: "skipped_internal" });
+    expect(fetchOptOut).not.toHaveBeenCalled();
+    expect(fetchGeo).not.toHaveBeenCalled();
+    expect(loadClarity).not.toHaveBeenCalled();
   });
 
   it.each([

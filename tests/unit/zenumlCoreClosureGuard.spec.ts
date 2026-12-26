@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 // @ts-expect-error -- plain .mjs build helper without types
 import { findZenumlCoreClosureViolations } from '../../scripts/build/zenumlCoreClosureGuard.mjs';
 
-const CORE = '/repo/node_modules/.pnpm/@zenuml+core@4.13.1/node_modules/@zenuml/core/dist/zenuml.esm.mjs';
+const CORE = '/repo/node_modules/.pnpm/@zenuml+core@4.15.3/node_modules/@zenuml/core/dist/zenuml.esm.mjs';
 const MERMAID_DEFINITION =
   '/repo/node_modules/.pnpm/@mermaid-js+mermaid-zenuml@1.0.0/node_modules/@mermaid-js/mermaid-zenuml/dist/chunks/mermaid-zenuml.core/zenuml-definition-ZCSB3OVJ.mjs';
 const WORKSPACE = '/repo/src/components/Workspace.vue';
@@ -81,8 +81,8 @@ describe('findZenumlCoreClosureViolations', () => {
       'assets/mermaid-zenuml-core.js statically imports the renderer',
     ]);
   });
-  const ICONS = '/repo/node_modules/.pnpm/@zenuml+core@4.13.1/node_modules/@zenuml/core/dist/cloud-icons-w-sGmXgI.js';
-  const PARSER = '/repo/node_modules/.pnpm/@zenuml+core@4.13.1/node_modules/@zenuml/core/dist/parser/index.mjs';
+  const ICONS = '/repo/node_modules/.pnpm/@zenuml+core@4.15.3/node_modules/@zenuml/core/dist/cloud-icons-w-sGmXgI.js';
+  const PARSER = '/repo/node_modules/.pnpm/@zenuml+core@4.15.3/node_modules/@zenuml/core/dist/parser/index.mjs';
   const moduleInfo = (importers: Record<string, { importers?: string[]; dynamicImporters?: string[] }>) => (id: string) =>
     importers[id] ?? null;
 

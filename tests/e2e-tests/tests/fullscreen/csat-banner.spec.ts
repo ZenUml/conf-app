@@ -104,7 +104,7 @@ async function prepareCsatBannerFlow(page: Page): Promise<void> {
 // file per test only when it declares parallel mode).
 test.describe.configure({ mode: 'parallel' });
 
-test.describe('CSAT pageBanner', { tag: ['@test:csat-banner', '@variant:lite', '@variant:full', '@variant:diagramly', '@page-banner', '@fullscreen', '@csat', '@feature:csat', '@interface:page-banner', '@scenario:csat:page-banner'] }, () => {
+test.describe('CSAT pageBanner', { tag: ['@test:csat-banner', '@variant:lite', '@variant:full', '@variant:diagramly', '@page-banner', '@fullscreen', '@csat', '@feature:csat', '@interface:page-banner', '@scenario:csat:page-banner', '@feature:editing', '@interface:inline-viewer', '@scenario:editing:inline-viewer'] }, () => {
   test.skip(!testConfig.isForge, 'pageBanner is Forge-only');
   test.skip(!testConfig.macros.includes('sequence'), 'sequence macro required');
 
@@ -176,13 +176,12 @@ test.describe('CSAT pageBanner', { tag: ['@test:csat-banner', '@variant:lite', '
     // Click score 5 (😍).
     await frame.locator('button').nth(4).click();
 
-    // Type optional feedback text.
-    const input = frame.getByPlaceholder(/optional/i);
-    await expect(input).toBeVisible({ timeout: 5_000 });
-    await input.fill('Great product!');
+    // A high score with no comment keeps the three-second confirmation.
+    await expect(frame.getByPlaceholder(/optional/i)).toBeVisible({ timeout: 5_000 });
 
     // Submit.
     await frame.getByRole('button', { name: /send/i }).click();
+    await expect(frame.getByText(/This helps us improve/)).toBeVisible();
 
     // Banner closes (view.close() called after submit).
     await expectBannerAbsent(page);

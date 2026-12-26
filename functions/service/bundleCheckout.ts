@@ -39,6 +39,7 @@ export interface BundleCheckoutEvent {
   handoff_outcome?: 'served' | 'invalid_ref';
   checkout_trigger?: 'auto' | 'button';
   countdown_stopped?: boolean;
+  checkout_target?: 'session' | 'payment_link';
   bundle_offer?: typeof BLACK_FRIDAY_OFFER;
 }
 
@@ -50,6 +51,11 @@ export interface BundleCheckoutDeps {
   nonce?: string;
   stripePromotionCode?: string | null;
   now?: () => number;
+  /**
+   * Phase 2: creates a Stripe Checkout Session and returns its URL, or null.
+   * Absent when the environment has no session key; the Payment Link is used.
+   */
+  createCheckoutSession?: (input: { clientReferenceId: string; clientDomain: string; spaceKey: string }) => Promise<string | null>;
 }
 
 interface CheckoutParams {
@@ -111,6 +117,9 @@ function escapeHtml(value: string): string {
 
 function goHref(p: CheckoutParams): string {
   const q = new URLSearchParams({ ref: p.ref as string });
+  // `ref` holds the key with `~`, `.` and `@` replaced. The session needs the
+  // real key, or the webhook opens the licence for a space that does not exist.
+  if (p.displaySpace) q.set('space', p.displaySpace);
   if (p.surface) q.set('surface', p.surface);
   if (p.click) q.set('click', p.click);
   if (p.wantsOffer) q.set('offer', BLACK_FRIDAY_OFFER);
@@ -118,11 +127,14 @@ function goHref(p: CheckoutParams): string {
   return `/bundle-checkout/go?${q.toString()}`;
 }
 
-function headers(nonce?: string): Record<string, string> {
+export function headers(nonce?: string): Record<string, string> {
   const script = nonce ? ` script-src 'nonce-${nonce}';` : '';
   return {
     'content-type': 'text/html; charset=utf-8',
-    'cache-control': 'no-store',
+    // no-transform stops Cloudflare Email Address Obfuscation. It replaces the
+    // support address with "[email protected]", and our CSP blocks the script
+    // that shows the address again (seen on staging, 2026-12-26).
+    'cache-control': 'no-store, no-transform',
     'x-robots-tag': 'noindex',
     'x-content-type-options': 'nosniff',
     'referrer-policy': 'no-referrer',
@@ -159,8 +171,9 @@ h1{font-size:24px;line-height:32px;font-weight:600;margin:0}
 [hidden]{display:none!important}
 `;
 
-function shell(title: string, body: string): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>${STYLE}</style></head><body><header class="top"><span class="logo" aria-hidden="true">Z</span>ZenUML</header>${body}</body></html>`;
+/** `extraStyle` is for a page whose layout the shared STYLE does not cover. */
+export function shell(title: string, body: string, extraStyle = ''): string {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>${STYLE}${extraStyle}</style></head><body><header class="top"><span class="logo" aria-hidden="true">Z</span>ZenUML</header>${body}</body></html>`;
 }
 
 function handoffHtml(p: CheckoutParams, nonce: string | undefined, offer: boolean): string {
@@ -221,7 +234,7 @@ function unavailableOffer(p: CheckoutParams): Response {
 </main>`), { status: 409, headers: headers() });
 }
 
-function methodGuard(request: Request): Response | null {
+export function methodGuard(request: Request): Response | null {
   if (request.method === 'GET' || request.method === 'HEAD') return null;
   return new Response('Method Not Allowed', { status: 405, headers: { allow: 'GET, HEAD' } });
 }
@@ -255,16 +268,30 @@ export async function handleBundleCheckoutGo(request: Request, deps: BundleCheck
   if (!p.ref) return new Response(INVALID_HTML, { status: 400, headers: headers() });
   const code = promotionCode(p, deps);
   if (p.wantsOffer && !code) return unavailableOffer(p);
+  // A session is made only for a real GET. A seasonal promotion code stays on
+  // the Payment Link, which takes the code itself; a session needs its id.
+  const sessionUrl = request.method === 'GET' && !code && deps.createCheckoutSession
+    ? await deps.createCheckoutSession({
+      clientReferenceId: p.ref,
+      clientDomain: p.clientDomain as string,
+      spaceKey: p.displaySpace ?? (p.refSpaceKey as string),
+    }).catch(() => null)
+    : null;
   if (request.method === 'GET') {
     await record(deps, {
       ...baseEvent('bundle_checkout_continued', p),
       checkout_trigger: url.searchParams.get('trigger') === 'auto' ? 'auto' : 'button',
       countdown_stopped: url.searchParams.get('stopped') === '1',
+      checkout_target: sessionUrl ? 'session' : 'payment_link',
       ...(code ? { bundle_offer: BLACK_FRIDAY_OFFER } : {}),
     });
   }
-  const target = new URL(BUNDLE_PAYMENT_LINK);
-  target.searchParams.set('client_reference_id', p.ref);
-  if (code) target.searchParams.set('prefilled_promo_code', code);
-  return new Response(null, { status: 302, headers: { location: target.toString(), 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } });
+  let location = sessionUrl;
+  if (!location) {
+    const target = new URL(BUNDLE_PAYMENT_LINK);
+    target.searchParams.set('client_reference_id', p.ref);
+    if (code) target.searchParams.set('prefilled_promo_code', code);
+    location = target.toString();
+  }
+  return new Response(null, { status: 302, headers: { location, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } });
 }

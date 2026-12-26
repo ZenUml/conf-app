@@ -4,7 +4,7 @@ import { EditorView } from '@codemirror/view';
 import type { PasteFenceLanguage } from '@/utils/analytics/catalog';
 import { stripMarkdownFence } from '@/model/Diagram/markdownFence';
 
-export type PasteEditorType = 'sequence' | 'mermaid';
+export type PasteEditorType = 'sequence' | 'mermaid' | 'plantuml';
 export interface DiagramPasteReport {
   editorType: PasteEditorType;
   pastedText: string;

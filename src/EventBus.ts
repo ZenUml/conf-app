@@ -35,7 +35,8 @@ export interface EventMap {
   'closeFullscreen': [];
   'diagramLoaded': [code: string, diagramType: DiagramType];
   'viewerRenderSettled': [renderer: string];
-  'viewerContentReady': [ready: { element: HTMLElement; macroType: MacroTypeValue }];
+  'viewerContentReady': [ready: { element: HTMLElement; macroType: MacroTypeValue; source?: string }];
+  'viewerContentPainted': [painted: { element: HTMLElement; macroType: MacroTypeValue }];
   'updateContent': [diagram: Diagram];
   'open-feedback': [];
 }

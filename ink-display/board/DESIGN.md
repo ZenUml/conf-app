@@ -11,7 +11,7 @@ standalone drawing helpers remain available, not on the screen.
 | Screen section | Top | Height | Rows |
 |---|---:|---:|---:|
 | TOKENS | 0 | 210 | three providers |
-| SIGNALS | 210 | 353 | CUSTOMERS WAITING (left half); FIGMAMCP and DIAGRAMLY daily charts stacked on the right half |
+| SIGNALS | 210 | 353 | 需要你介入的客户 on the left when actionable or degraded; otherwise FIGMAMCP and DIAGRAMLY both use full-height cells |
 | NEW CUSTOMERS | 563 | 330 | funnel rows 52 px apart; up to five latest actual sites in the last 60 Sydney days |
 | REVENUE | 893 | 436 | up to ten transactions, two columns of five |
 | AWS | 1329 | 403 | up to ten VMs; more than five go into two columns |
@@ -21,14 +21,13 @@ SIGNALS (4 December 2026) takes the space freed by the GCP server table (GCP ser
 summary stays, drawn by the same `draw_cloud_summary` as AWS) and by the shorter NEW CUSTOMERS. Cells are
 `layout.SIGNAL_CELLS` (`name -> x, y, w, h`); a third cell can be added by splitting the right half again.
 
-- CUSTOMERS WAITING (`sources/waiting.py`, 5 min): reads `~/.local/share/remarkable-board/inbox/customers-waiting.json`,
-  written by the Conf App bot (`generated_at`, `items[]` of `customer`, `ask`, `waiting_since`, `source`, optional `ref`;
-  optional `errors[]`). Read-only. Big number = count, then `oldest Nd`; under it the counts by source
-  (`tickets` = jira, `email`, `decisions` = queue, anything else = `other`). Up to three two-line rows 62 px apart, oldest first
-  (bold customer + right-aligned days, then the ask), `+N more` on the count line. A solid triangle marks rows waiting
-  over 48 h; when every row qualifies, only rows over 7 days are marked. The header reads `STALE` when `generated_at` is
-  more than 26 weekday hours old (Mon-Fri, Melbourne; weekend hours ignored), and shows `!` when `errors[]` is non-empty.
-  CJK text is drawn with the macOS font Hiragino Sans GB, since Inter has no CJK glyphs.
+- 需要你介入的客户 (`sources/waiting.py`, 5 min): the Conf App bot builds schema 2 in
+  `~/.local/share/remarkable-board/inbox/customers-waiting.json`. The three-line rows give company, what
+  happened and what the owner should do today. Reply ages are counted from when the outstanding reply
+  became actionable. Owner commercial choices and due agreed follow-ups have no minimum wait.
+  A fresh, complete and empty feed gives the space to the daily charts. The panel stays visible when a
+  source is unreadable, facts are unverified or the snapshot is over 26 Melbourne weekday hours old.
+  CJK text uses Hiragino Sans GB on macOS.
 - FIGMAMCP (`sources/figmamcp.py`, 1 h): daily line of installs with tool calls (Mixpanel raw Export API, `px_usage`,
   `product = figmamcp`, `calls_ok + calls_err > 0`, distinct `distinct_id` = the site-worker installId), last 14
   Melbourne days including today, latest value labelled. Includes internal installs.
@@ -41,9 +40,15 @@ summary stays, drawn by the same `draw_cloud_summary` as AWS) and by the shorter
   `query(first_day, last_day, internal_ids) -> {date: count}`.
   A cell whose data has `sample: true` prints SAMPLE in its corner.
 
-The independent CUSTOMERS section and Figma review notes are not displayed. NEW CUSTOMERS has
-numbered funnel steps for two seven-day windows (thick black for this week, thin gray for last week)
-and two-line rows (name, then place/seats); the independent list can fill from older installs.
+The independent CUSTOMERS section and Figma review notes are not displayed. NEW CUSTOMERS keeps the
+five original steps, legend and bars for two seven-day Sydney windows, including today in the current window.
+Installed counts each site at its earliest qualifying new app install. Commercial counts sites in each cohort
+with an active commercial licence in the current Marketplace export. The two cohorts share the same licence
+snapshot. Opened and Created count sites with the original `macro_viewed` and `macro_create_succeeded`
+events, respectively. Active 3d+ counts sites with any view, successful create or successful save on three
+different Sydney calendar days. The previous cohort stops at its own end date. Each latest-site row starts
+on the original install observation interval's earliest day, or the displayed Marketplace start date.
+The latest site rows keep their five stage squares and can fill from older installations and licence starts.
 The token diagonals and observed history remain unchanged. Cloud sections share one renderer,
 including TODAY/YESTERDAY/month/credit summary, 14-day chart, SERVER/MACHINE/DISK/STATUS/USD/H
 table and source timestamps. Up to five VMs use that one table. Six to ten VMs use two
@@ -60,20 +65,47 @@ instances are shown. A runner that starts just after a poll shows as running on 
 5 minutes later, then on the tablet's next pull. Query failures retain the last good cache and eventually mark
 the rail stale. USD/H is a VM price quote, not total cost including disks/network.
 
+| Server | USD/H |
+|---|---|
+| Spot | current Spot price in its zone (`describe-spot-price-history`, every poll) |
+| On-Demand, running or stopped | list price for its type in its region, before discounts, from the public files behind the AWS EC2 pricing page |
+| Not Linux, not shared tenancy, or another purchase model | `—` |
+
+The On-Demand files need no credentials (the profile may not call `pricing:GetProducts`). One file of about
+60 KB holds every Linux type in a region. It is read once a day for each region that has a server and kept in
+`cache/aws-on-demand-<region>.json`, so a new type or region needs no manual step. When a read fails, it is
+tried again at the next poll and the last price stays for up to 7 days, then `—`. AWS does not document these
+files; the documented offer file (250 to 300 MB for each region) is the reference to check them against.
+
 Private inputs in `~/.local/share/remarkable-board/` (not in Git):
 
 - `aws-billing.json`: aware ISO `checked_at`, `credits: [{name, remaining, total}]` from the AWS
-  console. Sum **all** credit types. Amount is an estimate; after 24 hours label CREDIT STALE and
-  retain the actual observation date. Missing/undated observations show unknown. No available
-  Cost Explorer access means TODAY/YESTERDAY/month/trend remain unknown, not zero.
-- `aws-prices.json`: aware ISO `checked_at`, `rates: {"region/instance-type": USD-per-hour}` from
-  official Linux On-Demand pricing. Quotes expire after 24 hours, then show unknown.
-- `gcp-prices.json`: same timestamp rule, keys `region/machine/provisioning-model` (STANDARD/SPOT).
+  console. Sum **all** credit types. It is the base of the estimate below and is never shown on its own.
+  Missing/undated observations show unknown. No available Cost Explorer access means
+  TODAY/YESTERDAY/month/trend remain unknown, not zero.
+- `gcp-prices.json`: aware ISO `checked_at`, `rates` with keys `region/machine/provisioning-model`
+  (STANDARD/SPOT). Quotes expire after 24 hours.
   This prevents applying On-Demand rates to Spot machines. Quotes are official catalog observations,
   not Figma snapshot values. Missing/expired quotes show unknown.
 
-GCP spend stays on the BigQuery billing export, before credits. Credit still comes from the
-existing Kindle-owned `gcp_cost.json`; its observation time is preserved and stale credit is labelled.
+GCP spend stays on the BigQuery billing export, before credits.
+
+**Credit left is an estimate** (`EST CREDIT LEFT`): a dated console figure less the credits applied since.
+
+| Cloud | Base | Less | Failed read |
+|---|---|---|---|
+| AWS | `aws-billing.json` | Cost Explorer `RECORD_TYPE=Credit`, from the UTC date of `checked_at` on, plus late postings (below). It shares the hourly daily-cost read (grouped by record type), so it adds no request. | Last estimate, `EST CREDIT STALE` |
+| GCP | Kindle-owned `gcp_cost.json` | Billing export `PROMOTION` credits with `export_time` after `read_at` | Last GCP section, side tab `STALE` |
+
+With no successful read for the current base, or when more was applied than the base held, the value is `--`.
+The method cannot see a new grant, an expired grant or a console adjustment; take a new console figure
+after any of these.
+
+AWS late postings: the previous UTC day may still be incomplete when the console is read (seen on the
+26 November 2026 base). The base shows what it counted (total less remaining). When Cost Explorer
+shows more for the 90 days before `checked_at`'s date, and the difference is no larger than the last of those
+days, the difference is subtracted too. A larger difference means credits the base does not list, and is
+ignored; then the estimate can overstate what is left by up to that day's credits.
 No Confluence UI is changed, so Storybook/tunnel/staging are not
 applicable; validation is Python tests, full-resolution rendering, and the tablet pull/draw path.
 
@@ -95,11 +127,46 @@ Mac (launchd, port 8766)                          reMarkable 2
 | mixpanel | 1 h | Mixpanel Query API, read-only: daily event counts of project 3373228 without `$mp_session_record`; also writes `cache/mixpanel-burn.json` |
 | fullscreen | 5 min | read-only D1 FullscreenRecoveryRequest + FullscreenRecoveryMailOutbox for private configured cloud UUID |
 | credits | 5 min | private local `~/.local/share/remarkable-board/aws-credits.json` snapshot; no AWS live query |
-| sites | 1 h | `forge install list --json` for Lite, Full, Diagramly and AsyncAPI, the four read at the same time (20 to 26 s measured, at most the 60 s CLI timeout, on the one refresh loop; production only; a (site, app) pair is new when absent from every earlier successful read, kept in the private ledger `~/.local/share/remarkable-board/forge-installs.json`; with no ledger yet it is seeded from the forge-installs skill snapshots in `~/.claude/cache/forge-installs`, oldest first; without them the first read is a baseline, so windows before it show dashes and the list reads "SINCE <date>") + Marketplace licence export (trial and purchase rows, install dates) + one Mixpanel Export per pass (Opened, Created, Active 3d+ only; when it fails those steps are unknown, drawn as a dash, or kept from the last saved section, and the rest still shows). Not in the Mixpanel cooldown group: it catches its own Mixpanel failure. |
+| sites | 1 h | `forge install list --json` (the board’s own pinned CLI in `~/.local/share/remarkable-board/forge-cli`; missing CLI or credentials fail the section with the cause named and keep the last good section) for Lite, Full, Diagramly and AsyncAPI, the four read at the same time (20 to 26 s measured, at most the 60 s CLI timeout, on the one refresh loop; production only; a (site, app) pair is new when absent from every earlier successful read, kept in the private ledger `~/.local/share/remarkable-board/forge-installs.json`; with no ledger yet it is seeded from the forge-installs skill snapshots in `~/.claude/cache/forge-installs`, oldest first; without them the first read is a baseline, so windows before it show dashes and the list reads "SINCE <date>") + Marketplace licence export (install dates, trial and first commercial term events, and active commercial cohort counts). An incomplete Forge read hides the cohort counts while keeping the latest known events. An active commercial licence without a hostname makes the commercial counts unknown for nonempty cohorts. |
 
 Store: `~/.local/share/remarkable-board/cache/<section>.json` = `{"fetched_at": iso, "data": {...}}`.
 A failed fetch keeps the last good file. A section older than 3× its interval is stale: its side tab reads
 `<LABEL> STALE`.
+
+The board reads the audited historical `~/.local/share/remarkable-board/macro-activity.json` snapshot.
+It holds only covered site keys, Sydney dates and original event names, plus its coverage start and observed
+cutoff. A separately audited `macro-activity-bridge.json` can extend each product from that cutoff to its
+verified rollout boundary. The bridge cannot claim coverage for omitted products or sites.
+
+The hourly sites refresh also reads the first-party [macro dashboard API](../../docs/analytics/macro-dashboard.md).
+The production board uses the owner's authorized read-only Keychain helper installed at
+`~/.local/share/remarkable-board/bin/macro-dashboard-keychain`. Its `read` output goes only to the board
+process and supplies the Bearer header over HTTPS. The board does not follow redirects or read Mixpanel.
+It reads Diagramly, Lite and Full from their verified rollout floors. AsyncAPI has no live source. Requests
+use UTC half-open slices of at most seven days and follow every cursor. An event read can include receipts
+that arrived late, so the refresh revisits the last 48 hours. The board caps requests at 45 days of retention.
+
+The owner's local `macro-feed.json` stores the last successful product snapshots atomically with private
+permissions. A failed read, invalid response or incomplete page preserves that product's previous events
+and read range. The board reads events only. Request completion and `read_through` describe the read, without
+certifying ingestion. Historical, bridge and live evidence is unioned by site, Sydney day and original event
+name, so retries, multiple products or overlapping snapshots cannot increase a site's metric twice.
+
+A positive stage remains observable across gaps. An empty successful read can show `Not seen` only inside
+the requested window, after rollout, inside retention and with an unbroken read for every product known
+for the site through Forge or Marketplace. AsyncAPI, gaps and failures leave an unknown rather than
+`Not seen`. A scoped private `macro-feed-gaps.json` can flag known interruptions by product and UTC
+`start`/`end` intervals. The original audited snapshot still supplies observations within its own dates.
+
+Observed behavior totals use `≥N` at the existing left number position, with a matching label at the prior
+week's gray bar tip. Both totals measure the number of sites demonstrably reaching the step. A bar can use a
+compact bound such as `≥1B` for unusually large values. A cohort with no positives shows `Not seen` only when
+all its scoped sites were successfully read; otherwise it shows a dash. For a nonzero observed count, the
+current value includes a parenthesized percentage bound against the verified Installed count. Round down
+with integer division. When Installed is unavailable, the percentage uses a dash. Large bounds can use a
+compact count so the full percentage stays legible in its existing cell. The date legend and right-hand
+square shapes stay the same: filled for positive, outlined
+for not observed, or outlined with a dash when unknown.
 
 Real customer names never go in the repo: tests and fixtures use fictional names.
 
@@ -117,9 +184,14 @@ Real customer names never go in the repo: tests and fixtures use fictional names
 // credits: checked_at is the dashboard observation time, never the local file poll time
 {"status": "PENDING", "checked_at": "2026-11-13T07:36:00+11:00",
  "requested_amount": "$10,000", "applied_date": "12 Nov 2026"}
-// sites: funnel steps Installed, Opened, Created, Active 3d+, Paid; up to 6 rows: newest new sites of the last 14 days, newest first
-{"funnel": {"now": [7, 6, 5, 3, 0], "before": [5, 2, 2, 0, 0]},
- "rows": [{"product": "LITE", "name": "acme-site", "place": "Americas / US", "seats": "85", "steps": [true, true, true, false, false], "recent": true}]}   // steps = Installed, Opened, Created, Active 3d+, Paid reached since install; recent = new in the last 7 days; place is region plus the country shortcode, "" when missing or Unknown
+// sites: all five slots; funnel_status distinguishes a lower bound, not observed and unknown
+{"funnel": {"now": [7, 3, null, null, 0], "before": [5, 1, 1, null, 0]},
+ "funnel_status": {"now": [null, "lower_bound", "unknown", "unknown", null],
+                   "before": [null, "lower_bound", "lower_bound", "not_observed", null]},
+ "forge_marketplace_only": true,
+ "window_labels": ["31 OCT–06 NOV", "24 OCT–30 OCT"],
+ "rows": [{"product": "LITE", "name": "acme-site", "place": "Americas / US", "seats": "85",
+           "steps": [true, null, null, null, false], "recent": true}]}
 // revenue
 {"d30": "$2,316", "d90": "$9,494",
  "rows": [{"product": "FULL", "name": "acme", "amount": "$23.20", "date": "8 Nov", "type": "Renewal", "seats": "40 users"}]}  // up to 10, newest first
@@ -144,9 +216,15 @@ with the body grid and hard-coded numbers, both in the session scratchpad.
 - Draw with Pillow directly. Text is placed by baseline: anchors `ls`, `ms`, `rs`.
 - Side tabs: x 0..40, fill 0x22, label white 24 bold rotated -90°, letter spacing 3.
   The sites section's tab reads NEW CUSTOMERS (data key stays `sites`).
-- New-customers rows: five squares per row, one per funnel step (Installed, Opened, Created, Active 3d+, Paid),
-  black when the site reached that step. A gray dashed line (8 on, 6 off, 2 px) above the first row older than 7 days; no label.
-- After a customer name, the licence region and the country shortcode (`Americas / US`, `EMEA / UK`), then the seat count. Place is 24 regular black; seats stay 24 bold black and are never shortened. A missing or `Unknown` place is omitted. An unmapped country name is kept in full. When the row is tight, the name keeps about half the remaining width and the place takes the rest.
+- New-customers rows keep the five existing squares. A filled square is a confirmed stage, an outline is
+  a known negative and an outline with a dash is unknown. A trial or first commercial term can appear
+  before a matching app installation is observed in the Forge ledger. The product badge refers to the
+  app for the displayed event, with site-level region and seats from Marketplace. A Lite or Full event shows
+  B when the last complete read of each app lists the site. A read is complete when its unique installations equal
+  Forge's own count before and after the list; a failed or incomplete read is tried up to three times and then
+  keeps the last complete answer. A complete read without the site ends B. When the last refresh did not confirm
+  B, the detail line ends with its age, `B as of 13:00`, or `B as of 1 Dec` on a later day. Licences and
+  first-seen pairs do not prove a current install.
 - Sections (y): header 0..209 (rule at 209), customers 210..686, sites 686..1022, revenue 1022..1490, gcp 1490..1872.
 - Header (from Figma): per cell at x0 = 56, 506, 956: name 24 bold top 26; percent 60 bold top 52; countdown 24 top 122;
   reset icon 20×20 at (x0, 158) and reset text 24 at (x0+28, top 154). Chart box x0+170 .. x0+400 wide 230,

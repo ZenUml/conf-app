@@ -3,6 +3,8 @@ import { onMounted, onUnmounted, ref } from 'vue'
 import { setup, type Meta, type StoryObj } from '@storybook/vue3-vite'
 import { expect, waitFor, within } from 'storybook/test'
 import ForgeGraphViewer from './ForgeGraphViewer.vue'
+import ForgeGraphViewerEmbed from './ForgeGraphViewerEmbed.vue'
+import EventBus from '@/EventBus'
 import store from '@/model/store2'
 import globals from '@/model/globals'
 import forgeGlobal from '@/model/globals/forgeGlobal'
@@ -319,6 +321,37 @@ export const RealMathLabels: Story = {
     expect(startup).toHaveLength(1)
     expect(startup[0].origin).toBe(new URL(document.baseURI).origin)
     expect(startup[0].pathname).toContain('/drawio/math4/es5/')
+  },
+}
+
+export const MathEmbedBackupReceipt: Story = {
+  name: 'Draw.io embed reports ready with typeset math labels',
+  render: () => ({
+    components: { ForgeGraphViewerEmbed },
+    setup() {
+      return useRealGraphFixture({ graphXml: MATH_GRAPH, title: 'Math embed', accountId: 'storybook-math-embed-user', contentId: 'storybook-math-embed' })
+    },
+    template: '<div style="width:900px;height:620px;margin:0 auto;background:#fff"><ForgeGraphViewerEmbed v-if="ready" :doc="{graphXml}" /></div>',
+  }),
+  play: async ({ canvasElement }) => {
+    // Vue's first mount waits for the renderer scripts, so subscribe before
+    // the real Draw.io embed can report its first capture-ready canvas.
+    let observed: { mathNodes: number; visible: boolean } | undefined
+    function receive({ element, source }: { element: HTMLElement; source?: string }) {
+      if (source !== MATH_GRAPH || !canvasElement.contains(element)) return
+      const label = [...element.querySelectorAll<HTMLElement>('foreignObject div')]
+        .find(node => node.textContent === 'PLAIN LABEL')
+      observed = {
+        mathNodes: element.querySelectorAll('mjx-container').length,
+        visible: !!label && getComputedStyle(label).visibility === 'visible',
+      }
+    }
+    EventBus.$on('viewerContentReady', receive)
+    try {
+      await waitFor(() => expect(observed).toEqual({ mathNodes: 2, visible: true }), { timeout: 15000 })
+    } finally {
+      EventBus.$off('viewerContentReady', receive)
+    }
   },
 }
 

@@ -218,7 +218,8 @@ describe('isUnchanged', () => {
 });
 
 /** Every message text and participant label of the upstream corpus, with real renders. */
-describe('upstream corpus', () => {
+// Each test renders the entire corpus. CI took 6–8s per pass under Vitest 3.
+describe('upstream corpus', { timeout: 20_000 }, () => {
   it('parity share, reasons and idempotence', async () => {
     const reasons = new Map<string, number>();
     const tally = (kind: string, ok: boolean, reason?: string) => {

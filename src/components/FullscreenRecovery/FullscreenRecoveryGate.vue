@@ -3,8 +3,8 @@
     <div class="recovery__eyebrow">{{ copy.eyebrow }}</div>
 
     <template v-if="view === 'scenarios'">
-      <h1 id="recovery-title">{{ copy.scenariosTitle }}</h1>
-      <p class="recovery__lead">{{ copy.scenariosLead(localSnapshot.limit) }}</p>
+      <h1 id="recovery-title">{{ viewerScenariosCopy?.title ?? copy.scenariosTitle }}</h1>
+      <p class="recovery__lead">{{ viewerScenariosCopy?.lead ?? copy.scenariosLead(localSnapshot.limit) }}<template v-if="viewerScenariosCopy"><br>{{ viewerScenariosCopy.zoomHint }}</template></p>
       <fieldset class="recovery__fieldset">
         <legend>Choose one or more</legend>
         <label v-for="code in scenarioCodes" :key="code" class="recovery__choice">
@@ -104,7 +104,7 @@ import { requestFullscreenRecovery } from '@/apis/fullscreenRecovery'
 import BundleBlackFridayOffer from '@/components/UpgradePrompt/BundleBlackFridayOffer.vue'
 import { useBundleBlackFriday } from '@/utils/paywall/useBundleBlackFriday'
 import RequestSummary from './RequestSummary.vue'
-import { fullLocalDate, recoveryCopy, safeSupportMailto, scenarioLabel } from './recoveryPresentation'
+import { fullLocalDate, fullscreenViewerScenariosCopy, recoveryCopy, safeSupportMailto, scenarioLabel } from './recoveryPresentation'
 
 type View = 'scenarios' | 'contact' | 'ready' | 'expired' | 'request'
 const props = withDefaults(defineProps<{
@@ -141,6 +141,9 @@ watch(() => props.snapshot, (next) => { localSnapshot.value = next; view.value =
 
 const blackFriday = useBundleBlackFriday()
 const copy = computed(() => recoveryCopy[props.feature])
+const viewerScenariosCopy = computed(() =>
+  props.feature === 'fullscreen' && props.surface !== 'dashboard' ? fullscreenViewerScenariosCopy : undefined,
+)
 const definition = computed(() => RECOVERY_FEATURE_DEFINITIONS[props.feature])
 const scenarioCodes = computed(() => definition.value.scenarios as readonly RecoveryScenario[])
 const scenarios = ref<RecoveryScenario[]>([...new Set((props.initialScenarios || []).filter(code => scenarioCodes.value.includes(code)))])

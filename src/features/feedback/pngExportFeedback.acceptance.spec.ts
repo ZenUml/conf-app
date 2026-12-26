@@ -12,7 +12,8 @@ const { captureBlob, exportDiagram } = vi.hoisted(() => ({
   exportDiagram: vi.fn(async () => ({ ok: true })),
 }))
 
-vi.mock('@/model/captureBlob', () => ({ captureBlob, default: captureBlob }))
+vi.mock('@/model/captureBlob', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/model/captureBlob')>()), captureBlob, default: captureBlob }))
 vi.mock('@/components/ExportModal/useExportEngine', async (original) => {
   const actual = await original<typeof import('@/components/ExportModal/useExportEngine')>()
   return {

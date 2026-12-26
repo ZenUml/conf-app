@@ -16,8 +16,9 @@ describe('FullscreenRecoveryGate copy, feature omitted', () => {
   it('scenarios view', () => {
     const wrapper = mount(FullscreenRecoveryGate, { props: { snapshot: base } })
     expect(wrapper.text()).toContain('ZenUML Lite · Fullscreen')
-    expect(wrapper.get('h1').text()).toBe('How will you use Fullscreen?')
-    expect(wrapper.get('.recovery__lead').text()).toBe('This space has reached the free limit of 100 diagrams. Tell us what you need. After your request is saved, you can use Fullscreen for 7 days starting with your first successful opening.')
+    expect(wrapper.get('h1').text()).toBe('Fullscreen needs temporary access')
+    expect(wrapper.get('.recovery__lead').element.firstChild?.textContent).toBe('This space has reached the free limit of 100 diagrams. Request temporary access below. Your 7 days start when you first open a diagram successfully in Fullscreen.')
+    expect(wrapper.get('.recovery__lead br').element.nextSibling?.textContent).toBe('To zoom in on the page, select Back to diagram and use + if available.')
     expect(wrapper.findAll('.recovery__choice').map(label => label.text())).toEqual([
       'Inspect details on my own', 'Present this diagram to others', 'Discuss it with colleagues', 'Something else',
     ])
@@ -25,8 +26,8 @@ describe('FullscreenRecoveryGate copy, feature omitted', () => {
     expect(html(wrapper)).toMatchInlineSnapshot(`
       "<section class="recovery" aria-labelledby="recovery-title" data-testid="fullscreen-recovery-gate">
         <div class="recovery__eyebrow">ZenUML Lite · Fullscreen</div>
-        <h1 id="recovery-title">How will you use Fullscreen?</h1>
-        <p class="recovery__lead">This space has reached the free limit of 100 diagrams. Tell us what you need. After your request is saved, you can use Fullscreen for 7 days starting with your first successful opening.</p>
+        <h1 id="recovery-title">Fullscreen needs temporary access</h1>
+        <p class="recovery__lead">This space has reached the free limit of 100 diagrams. Request temporary access below. Your 7 days start when you first open a diagram successfully in Fullscreen.<br>To zoom in on the page, select Back to diagram and use + if available.</p>
         <fieldset class="recovery__fieldset">
           <legend>Choose one or more</legend> <label class="recovery__choice"><input type="checkbox" value="inspect_details"> <span>Inspect details on my own</span></label><label class="recovery__choice"><input type="checkbox" value="present"> <span>Present this diagram to others</span></label><label class="recovery__choice"><input type="checkbox" value="discuss"> <span>Discuss it with colleagues</span></label><label class="recovery__choice"><input type="checkbox" value="other"> <span>Something else</span></label>
         </fieldset>
@@ -37,6 +38,12 @@ describe('FullscreenRecoveryGate copy, feature omitted', () => {
         <div class="recovery__actions"><button type="button" class="recovery__primary" disabled="">Request temporary access</button> <button type="button" class="recovery__secondary">Plan and usage</button></div> <button type="button" class="recovery__link">Back to diagram</button>
       </section>"
     `)
+  })
+
+  it('keeps the existing scenarios copy in Plan and usage', () => {
+    const wrapper = mount(FullscreenRecoveryGate, { props: { snapshot: base, surface: 'dashboard' } })
+    expect(wrapper.get('h1').text()).toBe('How will you use Fullscreen?')
+    expect(wrapper.get('.recovery__lead').text()).toBe('This space has reached the free limit of 100 diagrams. Tell us what you need. After your request is saved, you can use Fullscreen for 7 days starting with your first successful opening.')
   })
 
   it('contact view', async () => {

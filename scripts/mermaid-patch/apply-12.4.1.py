@@ -14,6 +14,10 @@ from pathlib import Path
 root = Path(sys.argv[1]) / 'dist' / 'chunks'
 CORE = root / 'mermaid.core' / 'chunk-MDAHDJXZ.mjs'
 MIN = root / 'mermaid.esm.min' / 'chunk-MTL3NAOM.mjs'
+CORE_UTILS = root / 'mermaid.core' / 'chunk-OWCVCYLK.mjs'
+MIN_UTILS = root / 'mermaid.esm.min' / 'chunk-3A3SYRXV.mjs'
+CORE_SEQUENCE = root / 'mermaid.core' / 'sequenceDiagram-3LA2ROMG.mjs'
+MIN_SEQUENCE = root / 'mermaid.esm.min' / 'sequenceDiagram-DCJAD4SQ.mjs'
 
 UTF8_BTOA = 'btoa(Array.from(new TextEncoder().encode(JSON.stringify({v})),function(b){{return String.fromCodePoint(b)}}).join(""))'
 
@@ -104,7 +108,62 @@ function __zenumlNearestPointOnPath(p, pathNode) {
 }
 '''
 
+# Blank label lines (mermaid-js/mermaid#8492). WebKit measures the zero-width
+# space on an empty line as 0 x 0, and every engine measures plain spaces as
+# 0 x 0. Only then, measure an em space instead: it has the height of a text
+# line everywhere. Its width is not used. If the em space is 0 x 0 too, the
+# document has no layout and Mermaid's own error still fires.
+# The em space is only a ruler: the drawn text stays as Mermaid wrote it, because
+# inline edit compares drawn lines with the source (codec/parity.ts).
+BLANK_NOTE = '/* conf-app patch (patches/README.md): blank label lines, mermaid-js/mermaid#8492. Remove with Mermaid 13. */'
+EM_SPACE = '"\\u2003"'
+
 EDITS = {
+    CORE_UTILS: [
+        ('        const bBox = (textElem._groups || textElem)[0][0].getBBox();\n',
+         '        let bBox = (textElem._groups || textElem)[0][0].getBBox();\n'
+         f'        {BLANK_NOTE}\n'
+         '        if (bBox.width === 0 && bBox.height === 0 && line.trim() === "") {\n'
+         f'          textElem.select("tspan").text({EM_SPACE});\n'
+         '          bBox = { width: 0, height: (textElem._groups || textElem)[0][0].getBBox().height };\n'
+         '        }\n'),
+    ],
+    MIN_UTILS: [
+        ('_=(ut._groups||ut)[0][0].getBBox();if(',
+         f'_=(ut._groups||ut)[0][0].getBBox();{BLANK_NOTE}_.width===0&&_.height===0&&Gt.trim()===""&&'
+         f'(ut.select("tspan").text({EM_SPACE}),_={{width:0,height:(ut._groups||ut)[0][0].getBBox().height}});if('),
+    ],
+    CORE_SEQUENCE: [
+        # Lines stack by their drawn height, and the note box and loop title add
+        # the heights up again, so drawText keeps a blank line's height for them.
+        ('      textHeight += (textElem._groups || textElem)[0][0].getBBox().height;\n',
+         f'      {BLANK_NOTE}\n'
+         '      const node = (textElem._groups || textElem)[0][0];\n'
+         '      let lineHeight = node.getBBox().height;\n'
+         '      if (lineHeight === 0 && line.trim() === "") {\n'
+         '        const target = textData.tspan ? textElem.select("tspan") : textElem;\n'
+         f'        target.text({EM_SPACE});\n'
+         '        lineHeight = textElem.__zenumlBlankHeight = node.getBBox().height;\n'
+         '        target.text(text);\n'
+         '      }\n'
+         '      textHeight += lineHeight;\n'),
+        ('          textElem.map((te) => (te._groups || te)[0][0].getBBox().height).reduce(',
+         '          textElem.map((te) => te.__zenumlBlankHeight ?? (te._groups || te)[0][0].getBBox().height).reduce('),
+        ('\n    textElem.map((te) => (te._groups || te)[0][0].getBBox().height).reduce(',
+         '\n    textElem.map((te) => te.__zenumlBlankHeight ?? (te._groups || te)[0][0].getBBox().height).reduce('),
+    ],
+    MIN_SEQUENCE: [
+        ('if(t.tspan){let x=g.append("tspan");x.attr("x",t.x),t.fill!==void 0&&x.attr("fill",t.fill),x.text(R)}else g.text(R);'
+         't.valign!==void 0&&t.textMargin!==void 0&&t.textMargin>0&&(r+=(g._groups||g)[0][0].getBBox().height,s=r),i.push(g)',
+         'if(t.tspan){let x=g.append("tspan");x.attr("x",t.x),t.fill!==void 0&&x.attr("fill",t.fill),x.text(R)}else g.text(R);'
+         f'if(t.valign!==void 0&&t.textMargin!==void 0&&t.textMargin>0){{{BLANK_NOTE}'
+         'let __node=(g._groups||g)[0][0],__height=__node.getBBox().height;'
+         'if(__height===0&&f.trim()===""){let __target=t.tspan?g.select("tspan"):g;'
+         f'__target.text({EM_SPACE}),__height=g.__zenumlBlankHeight=__node.getBBox().height,__target.text(R)}}'
+         'r+=__height,s=r}i.push(g)'),
+        ('y.map(L=>(L._groups||L)[0][0].getBBox().height)', 'y.map(L=>L.__zenumlBlankHeight??(L._groups||L)[0][0].getBBox().height)'),
+        ('i.map(d=>(d._groups||d)[0][0].getBBox().height)', 'i.map(d=>d.__zenumlBlankHeight??(d._groups||d)[0][0].getBBox().height)'),
+    ],
     CORE: [
         # UTF-8 safe data-points (mermaid-js/mermaid#8251)
         ('btoa(JSON.stringify(points))', UTF8_BTOA.format(v='points')),

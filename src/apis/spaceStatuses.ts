@@ -1,6 +1,6 @@
 import { callRemote } from '@/utils/requestUtil'
 
-export interface PaidStatus { isPaid: boolean; decisionKnown: boolean }
+export interface PaidStatus { isPaid: boolean; decisionKnown: boolean; paywallExempt?: boolean }
 /** One authenticated Forge request for all rows; omitted/invalid results stay unknown. */
 export async function getSpaceStatuses(spaceKeys: string[]): Promise<Record<string, PaidStatus>> {
   const statuses: Record<string, PaidStatus> = {}

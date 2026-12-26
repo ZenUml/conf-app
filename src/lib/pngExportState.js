@@ -115,7 +115,9 @@ export async function writePngState(request, input, onFailure = () => {}, now = 
   for (let round = 0; round < MAX_WRITE_ROUNDS; round++) {
     const current = await readPngState(request, pageId, customContentId, onFailure, now, deadline);
     if (current.kind === 'error') return false;
-    if (state === 'missing' && expectedVersion !== undefined) {
+    // A viewer that inspected the attachment can claim only the property
+    // revision it observed before that read, including on a 409 re-read.
+    if (expectedVersion !== undefined && (state === 'missing' || isStart)) {
       if (expectedVersion === null ? current.kind !== 'absent'
         : current.kind === 'absent' || current.version !== expectedVersion) return false;
     }

@@ -12,7 +12,8 @@ import { recordPublishStep } from '@/utils/analytics/publishTiming';
 import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
 import { errorMessage } from '@/lib/errors.js';
 import type { Surface } from '@/utils/analytics/catalog';
-import { describePngStateFailure, writePngState } from '@/lib/pngExportState.js';
+import { currentMermaidBackup } from '@/lib/mermaidBackup';
+import { describePngStateFailure, readPngState, writePngState } from '@/lib/pngExportState.js';
 import { legacyMacroUuid } from '@/lib/legacyMacroUuid.js';
 import { isLegacyRestoredOnThisPage } from '@/utils/legacyBackupEligibility';
 import { rateLimitCooldownRemainingMs, startRateLimitCooldown } from '@/utils/attachment/rateLimitCooldown';
@@ -29,12 +30,15 @@ async function recordPngState(
   attemptId: string, startedAt: number, contentHash: string, attachmentId?: string,
   surface: 'editor' | 'viewer' = 'viewer',
   startAttempt = false,
-): Promise<void> {
+  expectedVersion?: number | null,
+): Promise<'written' | 'superseded' | 'unavailable'> {
   try {
   const { requestConfluence } = await import('@forge/bridge');
   // Full reason (`post_http_409`, `property_timeout`) plus `http_status`, the
   // same vocabulary as the backend surfaces. A 404 page is a skip, not a fault.
+  let unavailable = false;
   const reportFailure = (operation: 'read' | 'create' | 'update', error: unknown) => {
+    unavailable = true;
     const { outcome, ...failure } = describePngStateFailure(operation, error);
     trackAnalyticsEvent(outcome === 'skipped' ? 'png_export_state_persistence_skipped' : 'png_export_state_persistence_failed', {
       feature_area: 'macro', surface, page_id: pageId,
@@ -48,7 +52,7 @@ async function recordPngState(
       ...(body ? { body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } } : {}),
     }),
     {
-      pageId, customContentId, state, attemptId, startedAt, contentHash, attachmentId, startAttempt,
+      pageId, customContentId, state, attemptId, startedAt, contentHash, attachmentId, startAttempt, expectedVersion,
       // The editor's save blocks on this write under a 6s cap that must also
       // cover the PNG capture, so it gets no conflict-retry time beyond one request.
       ...(surface === 'editor' ? { deadlineMs: 1500 } : {}),
@@ -59,8 +63,10 @@ async function recordPngState(
     feature_area: 'macro', surface, page_id: pageId,
     custom_content_id: customContentId, png_export_state: state,
   });
+  return ok ? 'written' : unavailable ? 'unavailable' : 'superseded';
   } catch (error) {
     console.warn('PNG export state write failed:', error);
+    return 'unavailable';
   }
 }
 
@@ -319,6 +325,8 @@ async function toPng(diagramType?: string): Promise<Blob | null | undefined> {
     }
 
     node = document.getElementsByClassName('screen-capture-content')[0] as HTMLElement;
+    // The floating zoom toolbar is a sibling of the rendered SVG container.
+    if (diagramType === 'mermaid') node = node?.querySelector<HTMLElement>('.mermaid-diagram') ?? node;
     // AWAIT so an *async* rejection from html-to-image is caught here. Previously
     // toPng returned the toBlob() promise directly; when html-to-image's internal
     // offscreen image fails to load (it throws a DOM `error` Event — common when
@@ -781,6 +789,27 @@ async function resolvePageStatus(pageId: string | undefined): Promise<string> {
 }
 
 /**
+ * The editor owns its PNG until the background worker records the outcome.
+ * A viewer must not replace that attempt with its own "generating" state.
+ * Bound the wait for abandoned attempts. The attachment itself, never a
+ * cached success flag, decides whether backfill is still needed.
+ */
+async function awaitMermaidWriter(pageId: string, id: string) {
+  const { requestConfluence } = await import('@forge/bridge');
+  const lifetime = 30_000;
+  const deadline = Date.now() + lifetime;
+  for (let delay = 250; ; delay = Math.min(delay * 2, 4000)) {
+    const state = await readPngState((path: string) => requestConfluence(path), pageId, id);
+    if (state.kind === 'error') return { expectedVersion: undefined };
+    if (state.kind === 'absent') return { expectedVersion: null };
+    if (state.kind !== 'ok' || state.value.state !== 'generating'
+      || Date.now() - state.value.updatedAt >= lifetime) return { expectedVersion: state.version };
+    if (Date.now() >= deadline) return null; // another active writer took over
+    await new Promise(resolve => setTimeout(resolve, delay));
+  }
+}
+
+/**
  * Try to get existing attachment for current macro.
  * Returns the attachment with highest version number, or false if none found.
  */
@@ -788,7 +817,14 @@ async function tryGetAttachment(identifierOverride?: string): Promise<Attachment
   const pageId = await global.apWrapper._getCurrentPageId();
   const identifier = identifierOverride ?? await getIdentifier();
   const attachmentName = attachmentNameByIdentifier(identifier!);
-  const attachments = await global.apWrapper.getAttachmentsV2(pageId, { filename: attachmentName }) as AttachmentWithLinks[];
+  // A rate-limited lookup (429) must throw: read as "no attachment" it sends a
+  // create that meets the existing name and adds to the limit. A JSON error of
+  // any other status still goes on to the create.
+  const attachments = await global.apWrapper.getAttachmentsV2(pageId, { filename: attachmentName }, { throwOnHttpError: true })
+    .catch((e) => {
+      if (e instanceof ForgeRequestError && !e.nonJson && e.status !== 429) return [];
+      throw e;
+    }) as AttachmentWithLinks[];
   const descending = attachments.sort((a, b) => (b.version?.number ?? 0) - (a.version?.number ?? 0));
   return descending.length > 0 && descending[0];
 }
@@ -800,43 +836,24 @@ function isSameFileNameError(e: unknown): boolean {
   return e instanceof AttachmentUploadHttpError && e.status === 400 && SAME_FILE_NAME_RE.test(e.message);
 }
 
-/**
- * Re-resolve the attachment by name through the v1 API — the API the write
- * goes through — instead of v2, which is what `tryGetAttachment` gates on and
- * which just missed it (#75: v2/v1 visibility lag, or another iframe on the
- * page created the same name a moment ago). Returns the highest version, or
- * undefined when v1 does not list it either.
- */
-async function findAttachmentViaV1(
-  pageId: string,
-  attachmentName: string,
-): Promise<AttachmentWithLinks | undefined> {
-  const url = `${buildAttachmentBasePath(pageId)}?filename=${encodeURIComponent(attachmentName)}&expand=version,metadata`;
-  const response = await forgeRequest(`/wiki${url}`, 'GET');
-  const results: AttachmentWithLinks[] = Array.isArray(response?.results) ? [...response.results] : [];
-  results.sort((a, b) => (b.version?.number ?? 0) - (a.version?.number ?? 0));
-  return results[0];
-}
-
 /** Wait before the second v2 re-read; long enough for the v2 index to catch up. */
 export const SAME_NAME_V2_REREAD_DELAY_MS = 1500;
 
-/**
- * Last resort after a "same file name" 400 when the v1 re-read returned nothing
- * (production, week to 2026-12-04: no same-name 400 recovered through v1, one
- * failure per macro, about half of them seconds after the save-time backend
- * write created the attachment). Re-read through v2, the read the existence
- * gate uses and the one proven through the Forge bridge, now and once more
- * after a short wait. The v1 collection PUT (create-or-update) is not an
- * option here: the Forge bridge answers 404 to PUT on /child/attachment.
- */
+/** Re-read immediately after the create conflict, then once after the index catch-up delay. */
 async function findAttachmentViaV2(
   pageId: string,
   attachmentName: string,
-): Promise<AttachmentWithLinks | undefined> {
+  progress: AttachmentWriteProgress,
+): Promise<AttachmentWithLinks | 'no_match' | 'lookup_failed'> {
+  let lookupFailed = false;
+  progress.lookupHttpStatus = 200;
   const read = async () => {
-    const found = await global.apWrapper.getAttachmentsV2(pageId, { filename: attachmentName })
-      .catch(() => []) as AttachmentWithLinks[];
+    const found = await global.apWrapper.getAttachmentsV2(pageId, { filename: attachmentName }, { throwOnHttpError: true })
+      .catch((e) => {
+        lookupFailed = true;
+        progress.lookupHttpStatus = extractHttpStatus(e);
+        return [];
+      }) as AttachmentWithLinks[];
     return found
       .filter((a) => a?.id && (!a.title || a.title === attachmentName))
       .sort((a, b) => (b.version?.number ?? 0) - (a.version?.number ?? 0))[0];
@@ -844,7 +861,7 @@ async function findAttachmentViaV2(
   const first = await read();
   if (first) return first;
   await new Promise((resolve) => setTimeout(resolve, SAME_NAME_V2_REREAD_DELAY_MS));
-  return read();
+  return (await read()) ?? (lookupFailed ? 'lookup_failed' : 'no_match');
 }
 
 /**
@@ -916,6 +933,7 @@ async function uploadAttachmentViaApp(
   effectiveHash: string,
   opts?: { async?: boolean },
   attemptId?: string,
+  progress?: AttachmentWriteProgress,
 ): Promise<AttachmentMeta> {
   const dataBase64 = await blobToBase64(file);
   let raw: unknown;
@@ -939,6 +957,7 @@ async function uploadAttachmentViaApp(
     throw new AttachmentUploadHttpError(extractHttpStatus(e) ?? 0, `app fallback transport error: ${(e as Error)?.message ?? e}`);
   }
   const result: any = typeof raw === 'string' ? JSON.parse(raw) : raw;
+  if (progress && typeof result?.lookupStatus === 'number') progress.lookupHttpStatus = result.lookupStatus;
   if (!result?.ok) {
     throw new AttachmentUploadHttpError(
       typeof result?.status === 'number' ? result.status : 0,
@@ -978,6 +997,10 @@ async function updateAttachmentProperties(pageId: string, attachmentMeta: Attach
 export interface AttachmentWriteProgress {
   /** Set when the viewer's POST was denied and the app wrote (or tried to). */
   fallbackFromStatus?: number;
+  /** Both reads missed, or at least one failed and neither found a match. */
+  sameNameRecoveryOutcome?: 'no_match' | 'lookup_failed';
+  /** `lookup_http_status` on the outcome events (see analytics/types.ts). */
+  lookupHttpStatus?: number;
 }
 
 export interface AttachmentWriteResult {
@@ -987,8 +1010,6 @@ export interface AttachmentWriteResult {
   viaAppFallback: boolean;
   /** Set when the create POST hit v1's "same file name" 400 and we recovered (#75). */
   recoveredFrom?: 'same_name_400';
-  /** Which re-read resolved the name after a same-name 400. */
-  sameNameReadVia: 'v1' | 'v2';
   /** Another writer already stored this exact comment: nothing more was written. */
   skippedDuplicate: boolean;
 }
@@ -1029,7 +1050,6 @@ export async function writeAttachment(
   let target = w.target;
   let meta: AttachmentMeta;
   let recoveredFrom: 'same_name_400' | undefined;
-  let sameNameReadVia: 'v1' | 'v2' = 'v1';
   let skippedDuplicate = false;
   // Only a denied data POST can rerun the whole write as the app.
   let stage: 'post' | 'put' = 'post';
@@ -1039,20 +1059,16 @@ export async function writeAttachment(
     try {
       meta = await postAndParse(target);
     } catch (createError) {
-      // The existence gate read v2 (or failed) but this write is v1. If v1
-      // already holds the name, retry ONCE as a new version of it. Only the
-      // create path can produce this.
+      // Another writer can take the name after the existence check. Only a
+      // create conflict enters recovery, and only a match can become an update.
       if (target.isUpdate || !isSameFileNameError(createError)) throw createError;
-      let existing = await findAttachmentViaV1(pageId, attachmentName).catch(() => undefined);
-      if (!existing) {
-        const viaV2 = await findAttachmentViaV2(pageId, attachmentName);
-        if (!viaV2) throw createError;
-        sameNameReadVia = 'v2';
-        // v2 carries the upload comment at the top level; v1 under metadata.
-        existing = { ...viaV2, metadata: { ...(viaV2 as any).metadata, comment: viaV2.comment } } as AttachmentWithLinks;
+      const existing = await findAttachmentViaV2(pageId, attachmentName, progress);
+      if (typeof existing === 'string') {
+        progress.sameNameRecoveryOutcome = existing;
+        throw createError;
       }
       recoveredFrom = 'same_name_400';
-      if (existing.metadata?.comment === effectiveHash) {
+      if (existing.comment === effectiveHash) {
         // A racing writer (#75) stored this exact content first; uploading
         // again would add a byte-identical version.
         skippedDuplicate = true;
@@ -1083,14 +1099,14 @@ export async function writeAttachment(
     }
     progress.fallbackFromStatus = e.status;
     w.onAppFallbackStart?.(e.status);
-    meta = await uploadAttachmentViaApp(pageId, target, file, effectiveHash, undefined, w.attemptId);
+    meta = await uploadAttachmentViaApp(pageId, target, file, effectiveHash, undefined, w.attemptId, progress);
     return {
-      meta, target, viaAppFallback: true, sameNameReadVia, skippedDuplicate: false,
+      meta, target, viaAppFallback: true, skippedDuplicate: false,
       ...(recoveredFrom ? { recoveredFrom } : {}),
     };
   }
   return {
-    meta, target, viaAppFallback: false, sameNameReadVia, skippedDuplicate,
+    meta, target, viaAppFallback: false, skippedDuplicate,
     ...(recoveredFrom ? { recoveredFrom } : {}),
   };
 }
@@ -1291,9 +1307,14 @@ async function createAttachmentIfContentChanged(
         });
         return;
       }
-      await recordPngState(attachmentPageId, macroCustomContentId, 'generating',
-        pngAttemptId, pngStartedAt, hash, undefined, opts?.fromSave ? 'editor' : 'viewer', true);
-      pngAttemptStarted = true;
+      const mermaidBackfill = diagramType === 'mermaid' && !opts?.fromSave;
+      const beginAttempt = async (expectedVersion?: number | null) => {
+        const result = await recordPngState(attachmentPageId, macroCustomContentId, 'generating',
+          pngAttemptId, pngStartedAt, hash, undefined, opts?.fromSave ? 'editor' : 'viewer', true, expectedVersion);
+        pngAttemptStarted = result === 'written';
+        return result;
+      };
+      if (!mermaidBackfill) await beginAttempt();
       const isUpdate = Boolean(attachment);
       const pageId = await global.apWrapper._getCurrentPageId();
       const identifier = identifierOverride ?? await getIdentifier();
@@ -1332,6 +1353,24 @@ async function createAttachmentIfContentChanged(
         return;
       }
 
+      if (mermaidBackfill) {
+        // Capture is speculative. Decide ownership against the state at
+        // commit time, including when page properties are unavailable.
+        const claim = await awaitMermaidWriter(pageId, macroCustomContentId);
+        if (!claim) return;
+        if (/^\d+$/.test(macroCustomContentId)) {
+          const { requestConfluence } = await import('@forge/bridge');
+          if (!await currentMermaidBackup(macroCustomContentId, hash, path => requestConfluence('/wiki' + path))) return;
+        }
+        const latest = await tryGetAttachment(identifierOverride);
+        if (latest && (latest.comment === effectiveHash || !attachment
+          || latest.id !== attachment.id || latest.version?.number !== attachment.version?.number)) return;
+        target = uploadTargetFor(pageId, latest || undefined);
+        // A read-only viewer can still use the app fallback. Only an
+        // observed competing claim invalidates the attachment snapshot.
+        if (await beginAttempt(claim.expectedVersion) === 'superseded') return;
+      }
+
       const written = await writeAttachment({
         pageId, target, effectiveHash, attemptId: pngAttemptId,
         file: new File([blob], attachmentName, { type: 'image/png' }),
@@ -1348,7 +1387,7 @@ async function createAttachmentIfContentChanged(
           });
         },
       }, writeProgress);
-      const { meta: attachmentMeta, viaAppFallback, recoveredFrom, sameNameReadVia, skippedDuplicate } = written;
+      const { meta: attachmentMeta, viaAppFallback, recoveredFrom, skippedDuplicate } = written;
       target = written.target;
       if (viaAppFallback) {
         trackEvent(`http_${writeProgress.fallbackFromStatus}`, 'attachment_upload_app_fallback_succeeded', 'export', {
@@ -1367,8 +1406,9 @@ async function createAttachmentIfContentChanged(
         version_number: attachmentMeta.versionNumber,
         attachment_id: attachmentMeta.attachmentId,
         via_app_fallback: viaAppFallback,
-        ...(recoveredFrom ? { recovered_from: recoveredFrom, recovered_read_via: sameNameReadVia } : {}),
+        ...(recoveredFrom ? { recovered_from: recoveredFrom, recovered_read_via: 'v2' } : {}),
         ...(skippedDuplicate ? { skipped_duplicate: true } : {}),
+        ...(writeProgress.lookupHttpStatus !== undefined ? { lookup_http_status: writeProgress.lookupHttpStatus } : {}),
         ...(opts?.fromSave ? { from_save: true } : {}),
       });
       await recordPngState(pageId, macroCustomContentId, 'ready', pngAttemptId,
@@ -1401,6 +1441,7 @@ async function createAttachmentIfContentChanged(
         http_status: 429,
         failed_request: e instanceof ForgeRequestError ? e.endpoint
           : e instanceof AttachmentUploadHttpError ? 'POST attachment data' : 'unknown',
+        ...(writeProgress.lookupHttpStatus !== undefined ? { lookup_http_status: writeProgress.lookupHttpStatus } : {}),
         retry_after_source: cooldown.source,
         ...(cooldown.retryAfterS !== undefined ? { retry_after_s: cooldown.retryAfterS } : {}),
         cooldown_ms: cooldown.cooldownMs,
@@ -1505,6 +1546,7 @@ async function createAttachmentIfContentChanged(
       error_name: errorName,
       error_message: errorMessageText,
       http_status: httpStatus,
+      ...(writeProgress.lookupHttpStatus !== undefined ? { lookup_http_status: writeProgress.lookupHttpStatus } : {}),
       via_app_fallback: viaAppFallback,
       ...(viaAppFallback ? { fallback_from_status: fallbackFromStatus } : {}),
       confluence_error_class: confluenceErrorClass,

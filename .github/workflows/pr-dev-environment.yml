@@ -29,6 +29,10 @@
 #   - Alongside PR validation, not instead of it: E2E still runs on the shared
 #     `pr` slot (pr-validation.yml). This workflow takes no staging or PR-slot lock.
 #   - Same-repository PRs only: fork PRs get no secrets.
+#   - Only PRs that can change the app: the app allows 25 Forge environments in
+#     total. The `scope` job (scripts/ci/pr-basic-scope.mjs) skips the deploy when
+#     every changed file is outside the app, e.g. ink-display/. A mixed PR, or a
+#     file list that cannot be read, still gets an environment.
 #   - On close (merged or not) the environment is uninstalled and deleted
 #     (scripts/ci/pr-dev-env-sweep.mjs). If that run fails or never runs,
 #     pr-dev-environment-sweeper.yml removes the leftover on its daily run.
@@ -59,11 +63,34 @@ env:
   PR_SLOT_SITE: lite-dev.atlassian.net
 
 jobs:
-  deploy:
-    name: 'Deploy: PR dev environment'
+  scope:
+    name: 'Decide: PR dev environment'
     if: >-
       github.event.action != 'closed'
       && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      dev-environment: ${{ steps.scope.outputs.dev-environment }}
+    steps:
+      # The merge commit and its first parent, as in pr-checks.yml.
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      - id: scope
+        run: node scripts/ci/pr-basic-scope.mjs
+
+  # Not a workflow path filter: that would also stop the close event, and an
+  # environment built by an earlier push would stay. A skipped job reports
+  # "skipped" on the PR, which does not block a merge.
+  deploy:
+    name: 'Deploy: PR dev environment'
+    needs: scope
+    if: >-
+      !cancelled()
+      && github.event.action != 'closed'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && needs.scope.outputs.dev-environment != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

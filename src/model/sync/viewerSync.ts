@@ -8,7 +8,8 @@ import type { Diagram } from '@/model/Diagram/Diagram';
 import { runBackgroundSync, type SyncResult } from './backgroundSync';
 import { findContentByDraftKey } from './draftKeyLookup';
 import { readLocalCopy, type LocalCopy, type LocalCopyTarget } from './localCopy';
-import { setSyncStatus } from './syncStatus';
+import { localCopySource, setSyncStatus } from './syncStatus';
+import { canEditPageCached } from '@/features/titleDraft/canEdit';
 import { classifyCreateNotFound } from '@/model/saveFailureDiagnosis';
 import { isLocked, withSyncLock } from './syncLock';
 import { localCopyStorageKey } from './localCopy';
@@ -22,6 +23,7 @@ export interface ViewerSyncInput {
   track: SyncTrack;
   /** Called after a successful create with the new content id (D1 mirror, funnel event). */
   onCreated?: (contentId: string, copy: LocalCopy) => void;
+  onUpdated?: () => void;
   /** Called once the copy is synced (e.g. re-render an edit that was PUT). */
   onSynced?: (result: SyncResult) => void;
 }
@@ -48,7 +50,7 @@ export async function runViewerSync(input: ViewerSyncInput, copy?: LocalCopy | n
   const own: LocalCopy = viewingPageId && String(viewingPageId) !== '0'
     ? { ...found, pageId: String(viewingPageId) }
     : found;
-  setSyncStatus(own.state, own.operation);
+  setSyncStatus(own.state, own.operation, localCopySource(own.body));
   const api = input.apWrapper;
   let current: any = null;
   try {
@@ -82,13 +84,18 @@ export async function runViewerSync(input: ViewerSyncInput, copy?: LocalCopy | n
       },
       updateContent: async (c, nextVersion) => {
         await api.putCustomContentAtVersion(current, { ...(c.body as Diagram), title: c.title || (c.body as any).title }, nextVersion);
+        input.onUpdated?.();
       },
       provesNoCreatePermission: async (error) => {
         if (!(error as any)?.errorShape && !classifyCreateNotFound(error)) return false;
         const d: any = await api.diagnoseCreateNotFound();
         return d?.probe_status === 'ok' && d?.can_create_cc_type === false;
       },
-      onState: (state, c) => setSyncStatus(state, c.operation),
+      // #1604: this page load's answer, the same one request Edit follows.
+      pageEditPermission: () => (latest.pageId && input.context?.accountId
+        ? canEditPageCached(String(latest.pageId), input.context.accountId)
+        : null),
+      onState: (state, c) => setSyncStatus(state, c.operation, localCopySource(c.body)),
       track: input.track,
       surface: 'viewer',
     });
@@ -111,7 +118,7 @@ export async function runViewerSync(input: ViewerSyncInput, copy?: LocalCopy | n
         error_message: String((e as any)?.message ?? e).slice(0, 300),
       });
     } catch { /* telemetry only */ }
-    setSyncStatus(own.state, own.operation);
+    setSyncStatus(own.state, own.operation, localCopySource(own.body));
     return null;
   }
 }

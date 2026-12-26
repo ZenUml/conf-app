@@ -34,7 +34,8 @@
       role="menu"
       :aria-label="menuLabel || triggerLabel"
       class="overflow-menu-popover"
-      :class="[`overflow-menu-popover--${placement}`, { 'overflow-menu-popover--start': alignStart }]"
+      :class="[`overflow-menu-popover--${placement}`, { 'overflow-menu-popover--constrained': compact }]"
+      :style="popoverStyle"
       @keydown="onMenuKeydown"
     >
       <slot :close="close" />
@@ -62,6 +63,19 @@ export default {
   emits: ['opened', 'closed'],
   setup(_props, { emit }) {
     return useMenuPopover(emit)
+  },
+  computed: {
+    // Keeps the popover inside the viewer frame (#1600).
+    popoverStyle() {
+      const { shift, maxWidth, maxHeight } = this.fit
+      if (!shift && maxWidth == null && maxHeight == null) return null
+      return {
+        ...(shift ? { transform: `translateX(${shift}px)` } : {}),
+        ...(maxWidth != null ? { maxWidth: `${maxWidth}px`, minWidth: '0', ...(this.compact ? { width: `${maxWidth}px` } : {}) } : {}),
+        // A short frame: the menu scrolls inside (#1600 round 4, A3).
+        ...(maxHeight != null ? { maxHeight: `${maxHeight}px`, overflowY: 'auto' } : {}),
+      }
+    },
   },
 }
 </script>
@@ -119,9 +133,14 @@ export default {
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.10);
   z-index: 20;
 }
+/* Apply compact layout only after measuring the unwrapped menu. */
+.overflow-menu-popover--constrained {
+  box-sizing: border-box;
+  min-width: 0;
+  container-type: inline-size;
+}
 .overflow-menu-popover--bottom { top: calc(100% + 4px); }
 .overflow-menu-popover--top { bottom: calc(100% + 4px); }
-.overflow-menu-popover--start { right: auto; left: 0; }
 </style>
 
 <style>
@@ -143,6 +162,21 @@ export default {
   cursor: pointer;
   transition: background-color 120ms ease, color 120ms ease;
 }
+.overflow-menu-popover--constrained .overflow-menu-item {
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  height: auto;
+  min-height: 32px;
+  padding: 4px 6px;
+  white-space: normal;
+}
+/* Keep whole words readable when a 99 px frame leaves no room for
+   a leading icon beside the text. Checked state stays visible. */
+@container (width < 110px) {
+  .overflow-menu-popover--constrained .overflow-menu-item { padding-inline: 2px; }
+  .overflow-menu-popover--constrained .overflow-menu-item-icon { display: none; }
+}
+.overflow-menu-popover--constrained .overflow-menu-separator { flex-shrink: 0; }
 .overflow-menu-item:hover {
   background: #F3F4F6;
   color: #111827;
@@ -155,6 +189,13 @@ export default {
 .overflow-menu-item:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+.overflow-menu-item-check {
+  width: 14px;
+  height: 14px;
+  margin-left: auto;
+  color: #0C66E4;
+  flex-shrink: 0;
 }
 .overflow-menu-item-icon {
   display: inline-flex;

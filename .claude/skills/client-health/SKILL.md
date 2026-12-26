@@ -13,13 +13,16 @@ description: >
   "convertibility", "编辑者占比", "可转化性", "这个客户活跃吗". For one
   tenant's paid status, seats or contacts use `tenant`; for revenue,
   renewals and overdue payers use `marketplace`.
+  (3) usage_radar.py is the weekly Slack alert on large usage changes at
+  the biggest sites: "usage alert", "usage radar", "which big clients
+  dropped", "客户用量告警".
 ---
 
 # Client Health
 
-Two tools. `health_score.py` (Lite only) ranks Lite tenants. `editor_share.py`
+Three tools. `health_score.py` (Lite only) ranks Lite tenants. `editor_share.py`
 works for every product: editor share per site or ranked, and `activity` for
-one named site.
+one named site. `usage_radar.py` is the weekly alert on large usage changes.
 
 ## Before you say a site is inactive or that we lack the data
 
@@ -140,6 +143,42 @@ prior window of the same length:
   `mp_report.py sync` in the `--repo` checkout first if the snapshot is old.
   A failure prints `licences: unavailable (<reason>)`, never a guess.
 
+## Usage radar (weekly alert, every product)
+
+`scripts/usage_radar.py` compares each big site's last complete week (Monday to
+Sunday, UTC) with the median of its 4 weeks before. `client-usage-radar.yml`
+runs it every Monday and posts to #github-notifications with the error radar's
+webhook.
+
+| Metric | People counted | Judged when the 4-week median is | Alerts at |
+|---|---|---|---|
+| viewers | `macro_viewed` | 30 or more | 50% and 15 people, up or down |
+| savers | `macro_create_succeeded` or `macro_save_succeeded` | 10 or more | 50% and 5 people, up or down |
+
+- **Shared swings are discounted.** A site must also move that much against the
+  other sites' trend, so a holiday week does not list every client. A move of
+  30% or more across all clients gets its own warning line: read it first, it
+  can be an outage or a tracking change.
+- **Repeats.** A change that alerted in the 3 weeks before is listed as
+  ongoing. A drop alerts again only when it halves again.
+- **Renames.** A renamed site looks like a drop to zero. The message names the
+  new host when most of that host's people came from the old one. Without such a
+  host, check for an uninstall (`customer-lifecycle`) before contacting anyone.
+- "Big" means active people, not seats or revenue.
+- `macro_viewed` sampling does not affect it: first views are always sent.
+- Why the median: over 2026-10-12..12-13 on the 38 largest sites, a 30%
+  week-over-week rule gave 42 alerts, 40% against the median 24, 50% against
+  the median 14, before repeats were suppressed.
+
+```bash
+R=.claude/skills/client-health/scripts/usage_radar.py
+python3 $R                                  # last complete week, names clients
+python3 $R --backtest 6                     # after changing a rule
+gh workflow run client-usage-radar.yml -f week=2026-12-07 -f post=true   # repost a week
+```
+
+The repository's logs are public: in CI always pass `--quiet`.
+
 ## Editor share (embeddedness by page editors)
 
 `scripts/editor_share.py` measures, per site, how many of the people who
@@ -165,10 +204,17 @@ window authors had no `page_updated` row, which showed `active 0%`.
 
 ```bash
 E=.claude/skills/client-health/scripts/editor_share.py
-python3 $E site example-tenant --days 7 --licence          # one site, one table row
-python3 $E rank --min-editors 20 --out /tmp/es.json --top 30 --licence
+P=/opt/homebrew/bin/python3                                # reads the Keychain item SA_Local_Query
+$P $E site example-tenant --days 7 --licence               # one site, one table row
+$P $E rank --min-editors 20 --out /tmp/es.json --top 30 --licence
 # worktree without node_modules: add --repo <checkout with node_modules>
 ```
+
+Mixpanel is read through Raw Export (JQL is refused for our Service Accounts).
+App events before the window are cached per day, for every user, in
+`~/.claude/cache/editor-share/mp-history` (account ids, local only). Days older
+than 7 are never fetched again; the first run downloads everything since
+2025-06-01 and takes much longer. Delete the directory to rebuild it.
 
 Limits:
 
@@ -191,7 +237,8 @@ Limits:
 - `marketplace` — lifetime revenue, renewals, overdue payers, pricing
   (`mp_pricing.py`, reused here for ARR potential).
 - `mixpanel` — event names, project id, internal-domain filter
-  (reused here via `mp_query.py`).
+  (`editor_share.py` reuses its Keychain auth and four-key rule from
+  `mp_events.py`).
 - `tenant` — single-tenant lookup ("is X paying", "how big is X").
 - `paywall` — CSS enrollment and paywall friction mechanics (the
   `paywall_friction` signal here is a coarse count, not the full
@@ -208,9 +255,11 @@ Limits:
 
 This score ranks active Lite sites within its cohort. It does not verify whether the same site already has Full or whether a person can buy. Before an upgrade decision, use `tenant` for cross-product licenses/payments and verify the contact role. Return unknown if that check was not made. For the cross-product check over the whole ranking, pass `--json` output to `customer-followup/scripts/behaviour_targets.py`: it marks sites that pay for another app as `skip` and adds contact and partner fields. Known placeholder accounts are excluded from creator counts; activity window, anonymity and prior-window-zero caveats still apply. Use `customer-followup` for the final decision and authorised action.
 
-Weekly snapshot: `scripts/weekly_snapshot.sh [--dry-run]` syncs the Marketplace
+Weekly snapshot: `scripts/weekly_snapshot.sh [--dry-run] [--until YYYY-MM-DD]` syncs the Marketplace
 snapshot, runs `rank --licence`, and pushes
 `research/editor-share-snapshots/<date>.json` to the private repo's `main`
 (through a temporary worktree, so the `private/` checkout is not touched). A
 launchd job on the owner's machine (`com.pengxiao.editor-share-weekly`) runs it
 on Mondays. The stored weeks are what a later conversion back-test needs.
+`--until` backfills a missed week; its licence column shows the state on the day
+you run it, not on that week.

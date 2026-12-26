@@ -169,11 +169,11 @@ describe('the answer is kept for the UTC day (a repeat view with today\'s answer
     })
     resetSessionReplayFlagsForTests()
     const other = readWithSessionReplayFlags('diagram-comments-enabled', {
-      createClient: async () => fakeClient({}),
+      createClient: async () => fakeClient({ 'diagram-comments-enabled': false }),
       getForgeContext: async () => ({ ...FORGE_CONTEXT, cloudId: 'other-site' }), storage, clock: () => DAY1,
     })
     await getSessionReplayConfig({
-      createClient: async () => fakeClient({}),
+      createClient: async () => fakeClient({ 'diagram-comments-enabled': false }),
       getForgeContext: async () => ({ ...FORGE_CONTEXT, cloudId: 'other-site' }), storage, clock: () => DAY1,
     })
     await expect(other).resolves.toBe(false)
@@ -189,12 +189,12 @@ describe('the answer is kept for the UTC day (a repeat view with today\'s answer
 
     resetSessionReplayFlagsForTests()
     const firstViewNextDay = readWithSessionReplayFlags('diagram-comments-enabled', {
-      createClient: async () => fakeClient({}),
+      createClient: async () => fakeClient({ 'diagram-comments-enabled': false }),
       getForgeContext: async () => FORGE_CONTEXT, storage, clock: () => DAY2,
     })
     // The flag was turned off overnight; the first view of the day reads it.
     await getSessionReplayConfig({
-      createClient: async () => fakeClient({}),
+      createClient: async () => fakeClient({ 'diagram-comments-enabled': false }),
       getForgeContext: async () => FORGE_CONTEXT, storage, clock: () => DAY2,
     })
     await expect(firstViewNextDay).resolves.toBe(false)
@@ -263,18 +263,92 @@ describe('the flag read does not depend on analytics', () => {
     expect(client.initialize).toHaveBeenCalledTimes(1)
   })
 
-  it('a failed read answers false at once (fail closed) and saves nothing; the next iframe reads again', async () => {
+  it('a failed read turns nothing on and saves nothing; the next iframe reads again', async () => {
     const storage = memoryStorage()
     resetSessionReplayFlagsForTests()
     const broken = fakeClient({})
     broken.initialize.mockRejectedValue(new Error('bridge down'))
-    await expect(within(readWithSessionReplayFlags('diagram-comments-enabled', {
+    // Off for now (never true); it waits for another iframe's answer, no retry.
+    expect(await within(readWithSessionReplayFlags('diagram-comments-enabled', {
       createClient: async () => broken, getForgeContext: async () => FORGE_CONTEXT, storage, clock: () => DAY1,
-    }))).resolves.toBe(false)
+    }))).not.toBe(true)
     expect(storage.getItem(`zenuml.flagsOfDay:${FORGE_CONTEXT.cloudId}`)).toBeNull()
     resetSessionReplayFlagsForTests()
     await expect(within(readWithSessionReplayFlags('diagram-comments-enabled', {
       createClient: async () => fakeClient({ 'diagram-comments-enabled': true }), getForgeContext: async () => FORGE_CONTEXT, storage, clock: () => DAY1,
     }))).resolves.toBe(true)
+  })
+})
+
+// Round 7 (PR #1575, head 7a6d62a94): the live failure does not reject. With
+// the flag request aborted, or answered with an empty 200 body, @forge/bridge
+// initialize resolves with an empty configuration and checkFlag returns the
+// default it is given. That was saved as diagram-comments-enabled:false, so
+// comments stayed off for the rest of the UTC day after the network recovered.
+describe('an empty flag configuration (aborted request, empty 200 body) is not an answer', () => {
+  function memoryStorage() {
+    const data = new Map<string, string>()
+    return { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => { data.set(k, v) } }
+  }
+  const DAY1 = Date.parse('2026-12-10T08:00:00Z')
+  const KEY = `zenuml.flagsOfDay:${FORGE_CONTEXT.cloudId}`
+  const within = <T>(p: Promise<T>, ms = 100) =>
+    Promise.race([p, new Promise<'still waiting'>(r => setTimeout(() => r('still waiting'), ms))])
+  /** The live failure shape: initialize resolves, the configuration holds no flags. */
+  const emptyConfiguration = () => fakeClient({})
+
+  it('saves nothing and does not turn comments on', async () => {
+    const storage = memoryStorage()
+    const answer = readWithSessionReplayFlags('diagram-comments-enabled', {
+      createClient: async () => emptyConfiguration(), getForgeContext: async () => FORGE_CONTEXT, storage, clock: () => DAY1,
+    })
+    expect(await within(answer)).not.toBe(true)
+    expect(storage.getItem(KEY)).toBeNull()
+  })
+
+  it('the next load after the network recovers reads again and turns comments on', async () => {
+    const storage = memoryStorage()
+    void readWithSessionReplayFlags('diagram-comments-enabled', {
+      createClient: async () => emptyConfiguration(), getForgeContext: async () => FORGE_CONTEXT, storage, clock: () => DAY1,
+    })
+    await new Promise(r => setTimeout(r, 0))
+    resetSessionReplayFlagsForTests() // reload
+    await expect(within(readWithSessionReplayFlags('diagram-comments-enabled', {
+      createClient: async () => fakeClient({ 'diagram-comments-enabled': true }), getForgeContext: async () => FORGE_CONTEXT, storage, clock: () => DAY1,
+    }))).resolves.toBe(true)
+    expect(storage.getItem(KEY)).toContain('"diagram-comments-enabled":true')
+  })
+
+  it('a flag that really is off is saved as off', async () => {
+    const storage = memoryStorage()
+    await expect(within(readWithSessionReplayFlags('diagram-comments-enabled', {
+      createClient: async () => fakeClient({ 'diagram-comments-enabled': false }), getForgeContext: async () => FORGE_CONTEXT, storage, clock: () => DAY1,
+    }))).resolves.toBe(false)
+    expect(storage.getItem(KEY)).toContain('"diagram-comments-enabled":false')
+  })
+
+  // Mixed page (round 7 run 2): every macro iframe on a page reads on its own.
+  // One whose read failed takes the answer another iframe saves, so all end
+  // with the same answer after one successful read. No retry.
+  it('an iframe whose read failed takes the answer another iframe saves for today', async () => {
+    const storage = memoryStorage()
+    const answer = readWithSessionReplayFlags('diagram-comments-enabled', {
+      createClient: async () => emptyConfiguration(), getForgeContext: async () => FORGE_CONTEXT, storage, clock: () => DAY1,
+    })
+    expect(await within(answer)).toBe('still waiting')
+    const record = JSON.stringify({ d: '2026-12-10', f: { 'diagram-comments-enabled': true } })
+    window.dispatchEvent(new StorageEvent('storage', { key: KEY, newValue: record }))
+    await expect(within(answer)).resolves.toBe(true)
+  })
+
+  it('ignores another site\'s or another day\'s saved answer', async () => {
+    const storage = memoryStorage()
+    const answer = readWithSessionReplayFlags('diagram-comments-enabled', {
+      createClient: async () => emptyConfiguration(), getForgeContext: async () => FORGE_CONTEXT, storage, clock: () => DAY1,
+    })
+    await new Promise(r => setTimeout(r, 0))
+    window.dispatchEvent(new StorageEvent('storage', { key: 'zenuml.flagsOfDay:other-site', newValue: JSON.stringify({ d: '2026-12-10', f: { 'diagram-comments-enabled': true } }) }))
+    window.dispatchEvent(new StorageEvent('storage', { key: KEY, newValue: JSON.stringify({ d: '2026-12-09', f: { 'diagram-comments-enabled': true } }) }))
+    expect(await within(answer)).toBe('still waiting')
   })
 })

@@ -12,6 +12,7 @@
       ],
       "confluence:globalPage": [
         "zenuml-dashboard-page",
+        "zenuml-diagram-gallery-page",
         "zenuml-plan-usage-page"
       ],
       "confluence:globalSettings": [
@@ -26,13 +27,13 @@
       ],
       "endpoint": [
         "remote-connect",
-        "remote-installed-endpoint",
-        "remote-page-behavior-endpoint"
+        "remote-installed-endpoint"
       ],
       "function": [
         "asyncApiExportMacro",
         "exportMacro",
         "macroCountSnapshotFn",
+        "pageBehaviorFn",
         "pageCaptureFn",
         "samplePageBackfillFn",
         "samplePageInstalledFn"
@@ -242,14 +243,14 @@
       ],
       "endpoint": [
         "remote-connect",
-        "remote-installed-endpoint",
-        "remote-page-behavior-endpoint"
+        "remote-installed-endpoint"
       ],
       "function": [
         "asyncApiExportMacro",
         "exportMacro",
         "fullPresenceFn",
         "liteFullConversionFn",
+        "pageBehaviorFn",
         "pageCaptureFn"
       ],
       "macro": [
@@ -452,14 +453,14 @@
       ],
       "endpoint": [
         "remote-connect",
-        "remote-installed-endpoint",
-        "remote-page-behavior-endpoint"
+        "remote-installed-endpoint"
       ],
       "function": [
         "asyncApiExportMacro",
         "createDemoPage",
         "createDemoPageScheduled",
         "exportMacro",
+        "pageBehaviorFn",
         "pageCaptureFn",
         "samplePageBackfillFn",
         "samplePageInstalledFn",
@@ -659,12 +660,12 @@
       ],
       "endpoint": [
         "remote-connect",
-        "remote-installed-endpoint",
-        "remote-page-behavior-endpoint"
+        "remote-installed-endpoint"
       ],
       "function": [
         "asyncApiExportMacro",
         "exportMacro",
+        "pageBehaviorFn",
         "pageCaptureFn"
       ],
       "macro": [

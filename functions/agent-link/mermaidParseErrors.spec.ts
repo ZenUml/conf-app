@@ -93,3 +93,19 @@ describe('update_diagram parse refusal', () => {
     expect(r.message).toContain(`checked with Mermaid ${MERMAID_VERSION}`);
   });
 });
+
+describe('Mermaid guide rule 11 (semicolon in sequence text)', () => {
+  // The guide's own examples must behave as it says: the WRONG block fails with
+  // the semicolon hint, the right block parses. A guide example that is itself
+  // invalid Mermaid would teach the mistake it warns about.
+  it('teaches examples that parse the way it says', async () => {
+    const { MERMAID_DSL_GUIDE } = await import('./mermaidDslGuide');
+    const rule = MERMAID_DSL_GUIDE.slice(MERMAID_DSL_GUIDE.indexOf('### 11.'), MERMAID_DSL_GUIDE.indexOf('## Notes'));
+    const blocks = [...rule.matchAll(/```\n([\s\S]*?)```/g)].map((m) => m[1]);
+    expect(blocks).toHaveLength(2);
+    const [wrong, right] = blocks;
+    expect(wrong).toContain('%% WRONG');
+    expect((await first(wrong)).hint?.id).toBe('semicolon_in_text');
+    expect((await parseDsl('Mermaid', right)).ok).toBe(true);
+  });
+});

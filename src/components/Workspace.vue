@@ -1,19 +1,25 @@
 <template>
-  <div ref="workspaceRoot" class="workspace-container">
-    <div class="content h-screen flex flex-col" style="height: 100vh; overflow: hidden;">
+  <div ref="workspaceRoot" class="workspace-container" :aria-busy="publishing">
+    <div class="content h-screen flex flex-col" :inert="publishing || undefined" style="height: 100vh; overflow: hidden;">
       <div class="flex-shrink-0">
         <Header
+          :open-api="openApi"
+          :saved-diagram="savedDiagram"
+          :pending-sync="pendingSync"
           :ai-chat-open="showAIChat"
           @toggle-ai-chat="toggleAIChat"
+          @saving-change="publishing = $event"
           @template-gallery-visibility="templateGalleryOpen = $event"
         />
       </div>
-      <div class="workspace flex-grow split" style="overflow: hidden; position: relative;">
+      <div class="workspace flex-grow split"
+        :class="{ 'swagger-editor-workspace': openApi, 'code-editor-hidden': openApi && !showCodeEditor }"
+        style="overflow: hidden; position: relative;">
         <div v-if="showAIChat" class="ai-chat-panel-container">
           <AIChatPanel
             :open="showAIChat"
             :code-visible="showCodeEditor"
-            :diagram-type="diagramType"
+            :diagram-type="macroType"
             :syntax-error="syntaxError"
             :syntax-repair-request-id="syntaxRepairRequestId"
             :current-code="currentCode"
@@ -33,35 +39,37 @@
           data-testid="ai-chat-backdrop"
           @click="closeAIChat"
         />
-        <div
-          class="workspace-main flex min-w-0 flex-1 split"
-          :class="{ 'code-editor-hidden': !showCodeEditor }"
-        >
+        <slot>
           <div
-            v-show="showCodeEditor"
-            id="workspace-left"
-            class="editor flex flex-col flex-grow"
-            style="overflow: hidden;"
+            class="workspace-main flex min-w-0 flex-1 split"
+            :class="{ 'code-editor-hidden': !showCodeEditor }"
           >
-            <div class="code-pane-scroll flex-grow overflow-auto" style="min-height: 0;">
-              <editor/>
+            <div
+              v-show="showCodeEditor"
+              id="workspace-left"
+              class="editor flex flex-col flex-grow"
+              style="overflow: hidden;"
+            >
+              <div class="code-pane-scroll flex-grow overflow-auto" style="min-height: 0;">
+                <editor/>
+              </div>
+              <!-- MCP promo, editor tip (useEditorMcpPromo): docked under the
+                   code after sustained manual typing. -->
+              <div v-if="mcpShowTip" class="editor-mcp-tip-dock">
+                <McpPromoCard
+                  variant="tip"
+                  title="Skip the typing — let Claude or Cursor write this diagram from your code."
+                  cta-label="Connect MCP Server"
+                  @cta="mcpOnCta('editor_tip')"
+                  @dismiss="mcpOnDismiss('editor_tip')"
+                />
+              </div>
             </div>
-            <!-- MCP promo, editor tip (useEditorMcpPromo): docked under the
-                 code after sustained manual typing. -->
-            <div v-if="mcpShowTip" class="editor-mcp-tip-dock">
-              <McpPromoCard
-                variant="tip"
-                title="Skip the typing — let Claude or Cursor write this diagram from your code."
-                cta-label="Connect MCP Server"
-                @cta="mcpOnCta('editor_tip')"
-                @dismiss="mcpOnDismiss('editor_tip')"
-              />
+            <div id="workspace-right" class="diagram min-w-0 overflow-auto" style="overflow: auto;">
+              <DiagramPortal :hide-header="true" />
             </div>
           </div>
-          <div id="workspace-right" class="diagram min-w-0 overflow-auto" style="overflow: auto;">
-            <DiagramPortal :hide-header="true" />
-          </div>
-        </div>
+        </slot>
         <!-- MCP promo, new diagram (useEditorMcpPromo): over the preview
              while the starter code is untouched. -->
         <McpPromoCard
@@ -69,10 +77,22 @@
           :ref="mcpNewCardFeedbackClearance"
           class="editor-mcp-new-card"
           title="Start from your code"
-          body="Let Claude, Cursor or VS Code draft this diagram from your codebase, then paste it here."
+          :body="openApi
+            ? 'Let Claude, Cursor or VS Code draft this spec from your codebase, then paste it here.'
+            : 'Let Claude, Cursor or VS Code draft this diagram from your codebase, then paste it here.'"
           cta-label="Generate with AI (MCP)"
           @cta="mcpOnCta('editor_new_diagram')"
           @dismiss="mcpOnDismiss('editor_new_diagram')"
+        />
+        <McpPromoCard
+          v-else-if="openApi && mcpShowTip"
+          :ref="mcpNewCardFeedbackClearance"
+          class="editor-mcp-new-card"
+          variant="tip"
+          title="Skip the manual work — let Claude or Cursor write this from your code."
+          cta-label="Connect MCP Server"
+          @cta="mcpOnCta('editor_tip')"
+          @dismiss="mcpOnDismiss('editor_tip')"
         />
         <!-- Own stacking layer: the code pane stacks above a plain z-index 6
              overlay, which left it undimmed and clickable behind the dialog. -->
@@ -103,6 +123,7 @@
           :aria-label="showCodeEditor ? 'Hide code panel' : 'Show code panel'"
           :aria-expanded="showCodeEditor ? 'true' : 'false'"
           :title="showCodeEditor ? 'Hide code panel' : 'Show code panel'"
+          :aria-controls="openApi ? 'editor-wrapper' : 'workspace-left'"
           data-testid="code-panel-toggle"
           @click="toggleCodePanel('panel_button')"
         >
@@ -116,7 +137,7 @@
         class="sticky bottom-0 left-0 right-0 z-[1000] bg-white flex-shrink-0"
         style="position: sticky !important;"
       >
-        <ForeignDialectHint />
+        <ForeignDialectHint v-if="!openApi" />
         <SyntaxErrorBox @request-ai-chat-repair="requestAIChatSyntaxRepair" />
       </div>
     </div>
@@ -132,6 +153,7 @@
 </template>
 
 <script lang="ts">
+  import '@/assets/code-panel-toggle.css'
   import Editor from '@/components/Editor/Editor.vue'
   import Split from 'split.js'
   import Header from "@/components/Header/Header.vue";
@@ -148,7 +170,8 @@
   import type { CodePanelToggleTrigger } from '@/utils/analytics/catalog'
   import { DiagramType } from '@/model/Diagram/Diagram'
   import { getCodeFromDiagram, getStoreUpdateAction } from '@/model/Diagram/DiagramTypeConfig'
-  import { computed, inject, ref } from 'vue'
+  import type { OpenApiDocument } from '@/components/OpenApi/document'
+  import { computed, inject, ref, type PropType } from 'vue'
   import { useStore } from 'vuex'
   import { editorPaywallContinued } from '@/utils/paywall/editorContinueContext'
   import McpPromoCard from '@/components/AgentLink/McpPromoCard.vue'
@@ -182,6 +205,9 @@
   export default {
     name: 'Workspace',
     props: {
+      openApi: Object as PropType<OpenApiDocument>,
+      savedDiagram: Object,
+      pendingSync: Boolean,
       msg: String
     },
     // Marks the Mermaid renderer below as the editor preview, the only
@@ -202,7 +228,7 @@
         covered: computed(() => showAIChat.value || templateGalleryOpen.value || !!store.state.diagram.loadError),
       })
       const workspaceRoot = ref<HTMLElement | null>(null)
-      const paywallContinued = inject(editorPaywallContinued)
+      const paywallContinued = inject(editorPaywallContinued, undefined)
       const mermaidIntro = useMermaidInlineIntro({
         workspace: workspaceRoot,
         mermaidCode: computed(() => store.state.diagram.diagramType === DiagramType.Mermaid
@@ -234,7 +260,9 @@
     },
     data() {
       return {
+        publishing: false,
         showCodeEditor: true,
+        codeVisibleBeforeChat: true,
         syntaxRepairRequestId: 0,
         aiChatOpenedAt: 0,
         splitInstance: null as ReturnType<typeof Split> | null,
@@ -247,6 +275,9 @@
     computed: {
       diagramType() {
         return this.$store.state.diagram.diagramType
+      },
+      macroType() {
+        return this.openApi ? 'openapi' : this.diagramType
       },
       syntaxError() {
         return this.$store.state.error?.toString() || ''
@@ -298,13 +329,14 @@
       openAIChat(entryPoint: 'ai_prompt' | 'ai_repair') {
         if (this.diagramType === DiagramType.Graph || this.showAIChat) return
         this.destroySplit()
+        this.codeVisibleBeforeChat = this.showCodeEditor
         this.showAIChat = true
         this.showCodeEditor = false
         this.aiChatOpenedAt = Date.now()
         trackAnalyticsEvent('ai_chat_opened', {
           feature_area: 'ai',
           surface: 'editor',
-          macro_type: this.diagramType || 'none',
+          macro_type: this.macroType || 'none',
           entry_point: entryPoint,
         })
       },
@@ -316,12 +348,12 @@
       closeAIChat() {
         if (!this.showAIChat) return
         this.showAIChat = false
-        this.showCodeEditor = true
+        this.showCodeEditor = this.openApi ? this.codeVisibleBeforeChat : true
         this.initializeSplit()
         trackAnalyticsEvent('ai_chat_closed', {
           feature_area: 'ai',
           surface: 'editor',
-          macro_type: this.diagramType || 'none',
+          macro_type: this.macroType || 'none',
           session_duration_ms: this.aiChatOpenedAt
             ? Math.max(0, Date.now() - this.aiChatOpenedAt)
             : 0,
@@ -347,7 +379,7 @@
         trackAnalyticsEvent('editor_code_panel_toggled', {
           feature_area: 'macro',
           surface: 'editor',
-          macro_type: this.diagramType || 'none',
+          macro_type: this.macroType || 'none',
           interaction_state: this.showCodeEditor ? 'shown' : 'hidden',
           code_panel_trigger: trigger,
         })
@@ -388,7 +420,7 @@
         })
       },
       initializeSplit() {
-        if (!this.showCodeEditor || !(window as any).split) return
+        if (this.openApi || !this.showCodeEditor || !(window as any).split) return
         this.$nextTick(() => {
           if (!document.querySelector('#workspace-left') || !document.querySelector('#workspace-right')) return
           this.destroySplit()
@@ -513,38 +545,16 @@
   padding-bottom: 36px;
 }
 
-/* The code panel's toggle. A quiet square that sits in the panel's corner in
-   both states — the workspace is position:relative, which anchors it — so the
-   control never moves out from under the cursor when the panel opens or
-   closes. Icon only: the tooltip and aria-label carry the action. */
-.code-panel-toggle {
-  position: absolute;
-  bottom: 8px;
-  left: 8px;
-  z-index: 20;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 0.375rem;
-  /* Unlike Claude's sidebar toggle this one sits over content, not over
-     chrome — dark CodeMirror on one side, the light diagram canvas on the
-     other — so it carries a quiet chip of its own to stay legible on both. */
-  border: 1px solid #e5e7eb;
-  background-color: rgba(255, 255, 255, 0.88);
-  color: #6b7280;
-  transition: background-color 0.15s ease, color 0.15s ease;
+/* Stack the two controls over the source. Extra scroll room belongs to the
+   editor text, never to a full-width footer under the workspace. */
+.workspace-container:has(.error-restore-slot) .code-panel-toggle {
+  bottom: 44px;
 }
-
-.code-panel-toggle:hover {
-  background-color: #ffffff;
-  color: #374151;
+.workspace-container:has(.error-restore-slot) .code-pane-scroll .cm-content {
+  padding-bottom: 72px;
 }
-
-.code-panel-toggle:focus-visible {
-  outline: 2px solid #6b7280;
-  outline-offset: 1px;
+.workspace-container:has(.error-restore-slot) .editor-mcp-tip-dock {
+  padding-bottom: 80px;
 }
 
 .gutter {

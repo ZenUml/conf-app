@@ -18,6 +18,13 @@ asked that `macro_viewed` stays as it is.
   `magic_layout_feedback_prompt_shown`, `diagram_comment_thread_opened`) from
   `pr-` builds. The PR that adds this file stops the metrics-cache 403 at its
   source (the preview build no longer calls the metrics cache).
+- 2026-12-11 (Conf App division decision, option D below for named events):
+  the same stop set, `PREVIEW_BUILD_STOP_EVENTS` in
+  `src/utils/analytics/eventSampling.ts`, now also holds 12 interaction events
+  and applies to `ci-` (staging) builds as well as `pr-` builds. `macro_viewed`,
+  other error events and every release-build event still send. `ci-` builds no
+  longer send `report_macro_metrics` (about 21 error events per 30 days); test
+  failures there are read from CI output.
 
 ## Measured volume (Raw Export, deduped by `$insert_id`)
 
@@ -48,6 +55,9 @@ Any decision for previews should cover staging at the same time.
 
 Keep A for now, and bring B to the exclusion owner as the proposed next step,
 for `pr-` and staging builds together.
+
+Update 2026-12-11: D was applied for the named interaction events only (see
+Current state); `macro_viewed` is unchanged. B stays the proposed next step.
 
 - A is safe today: the internal-domain filter already excludes whimet6, and
   after #1602 and the metrics-cache fix the remaining volume is real usage

@@ -53,7 +53,7 @@ vi.mock('@/utils/analytics/renderPerf', () => ({
   markContentSource: vi.fn(),
   time: vi.fn(async (_phase, action) => action()),
 }));
-vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({ trackAnalyticsEvent: h.trackAnalyticsEvent }));
+vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({ trackAnalyticsEvent: h.trackAnalyticsEvent, trackBeforeCommit: vi.fn(async () => undefined) }));
 vi.mock('@/utils/cohorts/userCohorts', () => ({ refreshUserCohortsIfStale: vi.fn() }));
 vi.mock('@/utils/whatsNew/state', () => ({ markWhatsNewAudience: vi.fn() }));
 vi.mock('@/utils/renderGate/maybeGateViewerRender', () => ({

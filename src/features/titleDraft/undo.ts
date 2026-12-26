@@ -2,6 +2,7 @@ import forgeGlobal from '@/model/globals/forgeGlobal'
 import { referencedCustomContentId } from '@/model/page/referencedCustomContent'
 import { requestConfluenceJson as request } from '@/utils/byline/confluenceRequest'
 import { deleteTitleDraftRecord } from './pageState'
+import { assertCanEditPageForWrite } from './canEdit'
 
 export interface UndoOutcome {
   result: 'undone' | 'not_found' | 'conflict' | 'forbidden' | 'failed'
@@ -10,6 +11,8 @@ export interface UndoOutcome {
 /** Best effort: delete the custom content. Never throws. */
 export async function discardCustomContent(contentId: string): Promise<void> {
   try {
+    // #1604: a delete is a write of diagram content; same gate as every other.
+    await assertCanEditPageForWrite(forgeGlobal.forgeContext?.extension?.content?.id, forgeGlobal.forgeContext?.accountId)
     await request(`/wiki/api/v2/custom-content/${encodeURIComponent(contentId)}`, 'DELETE')
   } catch (e) {
     console.debug('[title-draft] discard custom content failed', e)

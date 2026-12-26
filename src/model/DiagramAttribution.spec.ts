@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { attributionFromCustomContent } from './DiagramAttribution';
+import { attributionFromCustomContent, editorsFromVersions } from './DiagramAttribution';
 
 describe('attributionFromCustomContent', () => {
   it('extracts immutable creator and current updater IDs without changing diagram content', () => {
@@ -23,5 +23,33 @@ describe('attributionFromCustomContent', () => {
   it('omits missing people and refuses an empty content identity', () => {
     expect(attributionFromCustomContent({ id: 'cc-1', authorId: '', version: {} })).toEqual({ customContentId: 'cc-1' });
     expect(attributionFromCustomContent({ id: '', authorId: 'person-a', version: {} })).toBeNull();
+  });
+
+  it('reads the creation date and stops there for a diagram saved once', () => {
+    expect(attributionFromCustomContent({
+      id: 'cc-1', authorId: 'sam', createdAt: '2026-12-10T01:08:00Z',
+      version: { number: 1, authorId: 'sam', createdAt: '2026-12-10T01:08:01Z' },
+    })).toEqual({
+      customContentId: 'cc-1', createdByAccountId: 'sam', lastUpdatedByAccountId: 'sam',
+      createdAt: '2026-12-10T01:08:00Z',
+    });
+  });
+
+  it('reads the date of the last save after the first one', () => {
+    expect(attributionFromCustomContent({
+      id: 'cc-1', authorId: 'sam', version: { number: 2, authorId: 'maya', createdAt: '2026-12-12T00:00:00Z' },
+    })).toMatchObject({ lastUpdatedByAccountId: 'maya', updatedAt: '2026-12-12T00:00:00Z' });
+  });
+});
+
+describe('editorsFromVersions', () => {
+  it('counts the saves after the first one per person, latest editor first', () => {
+    const save = (number: number, authorId: string) => ({ number, authorId, createdAt: `2026-12-1${number}T00:00:00Z` });
+    // Confluence does not promise an order.
+    expect(editorsFromVersions([save(1, 'sam'), save(3, 'alex'), save(5, 'maya'), save(2, 'maya'), save(4, 'sam')])).toEqual([
+      { accountId: 'maya', edits: 2, lastEditedAt: '2026-12-15T00:00:00Z' },
+      { accountId: 'sam', edits: 1, lastEditedAt: '2026-12-14T00:00:00Z' },
+      { accountId: 'alex', edits: 1, lastEditedAt: '2026-12-13T00:00:00Z' },
+    ]);
   });
 });

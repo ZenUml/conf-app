@@ -281,7 +281,7 @@ export type ForgeRequestData = Record<string, unknown> & {
   forgeContext?: ForgeRequestContext;
 };
 
-async function authenticateForgeRequest(jwt: string, env: any): Promise<ForgeRequestContext> {
+async function authenticateForgeRequest(jwt: string, env: any, observeSite: boolean): Promise<ForgeRequestContext> {
   const allowedForgeAppIds = env.ALLOWED_FORGE_APP_IDS;
   const payload = await validateContextToken(jwt, allowedForgeAppIds);
 
@@ -289,7 +289,7 @@ async function authenticateForgeRequest(jwt: string, env: any): Promise<ForgeReq
   const cloudId = payload.cloudId;
 
   const siteUrl = payload.payload?.context?.siteUrl;
-  if (cloudId && typeof siteUrl === 'string' && siteUrl && env.DB) {
+  if (observeSite && cloudId && typeof siteUrl === 'string' && siteUrl && env.DB) {
     try {
       const domain = new URL(siteUrl).hostname;
       if (domain) {
@@ -322,10 +322,12 @@ export default async function authenticate({
   request,
   env,
   data,
+  observeSite = true,
 }: {
   request: Request;
   env: any;
   data: ForgeRequestData;
+  observeSite?: boolean;
 }) {
   try {
     const jwt = getAuthorizationHeader(request);
@@ -339,7 +341,7 @@ export default async function authenticate({
     }
 
     try {
-      data.forgeContext = await authenticateForgeRequest(jwt, env);
+      data.forgeContext = await authenticateForgeRequest(jwt, env, observeSite);
       return OkResponse();
     } catch (e) {
       console.error('JWT validation failed:', e);

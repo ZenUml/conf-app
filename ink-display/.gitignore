@@ -13,6 +13,7 @@
 !/board/fixtures/
 !/board/fonts/
 !/board/launchd/
+!/board/forge-cli/
 /board/sources/*
 !/board/sources/*.py
 /board/device/*
@@ -27,6 +28,10 @@
 !/board/fonts/Inter.ttf
 !/board/fonts/README.md
 !/board/fonts/OFL.txt
+/board/forge-cli/*
+!/board/forge-cli/install.sh
+!/board/forge-cli/package.json
+!/board/forge-cli/package-lock.json
 /board/launchd/*
 !/board/launchd/com.pengxiao.remarkable-board.plist
 /kindle/*

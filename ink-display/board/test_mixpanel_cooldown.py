@@ -85,11 +85,10 @@ class SharedCooldownTest(unittest.TestCase):
         self.assertEqual(len(self.store.errors), 1)
 
     def test_sites_is_not_held_by_the_mixpanel_cooldown_and_does_not_clear_it(self):
-        """sites reads installs from the Forge CLI and catches its own Mixpanel failure (a partial save), so the
-        cooldown must neither skip it nor be reset by its success."""
+        """sites uses Forge and Marketplace, so a Mixpanel cooldown neither skips it nor resets on its success."""
         def sites():
             self.calls.append("sites")
-            return {"rows": [], "partial": True, "mixpanel_error": "MixpanelUnavailable: Mixpanel HTTP 429"}
+            return {"rows": []}
         self.store.refresh_due(self.fetchers(MIXPANEL_SOURCES), T0)
         until = self.store.cooldown_until("mixpanel")
         self.store.refresh_due({"sites": sites}, T0 + timedelta(minutes=1))

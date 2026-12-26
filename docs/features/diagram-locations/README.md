@@ -22,7 +22,8 @@ distinct; failure keeps the search and filters and offers Retry.
 Everything is read as the viewer through `requestConfluence`, so Confluence
 applies their space and page permissions: a space the viewer cannot see is
 dropped from the list without being named, and a record whose page they
-cannot read is dropped from the rows. `/api/plan-usage` adds `spaces` (every
+cannot read is dropped from the rows. `/api/plan-usage` needs a Forge
+invocation token and reads the site from it. It adds `spaces` (every
 space with a reported count, largest first); the screen resolves those keys
 with one bulk `/api/v2/spaces?keys=` call, then reads each space's custom
 content (100 raw records a fetch, owning pages resolved with bulk

@@ -10,6 +10,7 @@ const NO_LICENSE_NOTICE_FLAG_ID = 'no-license-notice-enabled'
 const INSERT_HINT_FLAG_ID = 'insert-hint-enabled'
 const LOCAL_FIRST_SYNC_FLAG_ID = 'local-first-sync-enabled'
 const DIAGRAM_COMMENTS_FLAG_ID = 'diagram-comments-enabled'
+const APP_PAGE_WORKSPACE_FLAG_ID = 'app-page-workspace-enabled'
 
 let featureFlags: FeatureFlags | undefined
 let initializePromise: Promise<FeatureFlags> | undefined
@@ -307,4 +308,59 @@ export function isLocalFirstSyncEnabled(): Promise<boolean> {
     ])
   }
   return localFirstPromise
+}
+
+/** The app page never waits longer than this on the flag; no answer reads OFF. */
+export const APP_PAGE_WORKSPACE_FLAG_TIMEOUT_MS = 1500
+
+/**
+ * The app page experiment switch (utils/appPageExperiment.ts decides the page):
+ * - `on` / `off`: the Forge flag `app-page-workspace-enabled` for this site.
+ *   It is the experiment's master switch and its exclusion list (a rule that
+ *   serves false to named sites); the half a site falls in comes from its
+ *   cloudId, not from the flag.
+ * - `override_on` / `override_off`: `localStorage['zenuml.appPageWorkspace']`,
+ *   read in development and staging only, forces one page for screenshots and
+ *   reviews.
+ */
+export type AppPageWorkspaceSwitch = 'on' | 'off' | 'override_on' | 'override_off'
+
+async function readAppPageWorkspaceSwitch(): Promise<AppPageWorkspaceSwitch> {
+  let ctx: any
+  try {
+    ctx = await getContext()
+  } catch {
+    ctx = undefined
+  }
+  // Same override rule as local-first sync: only where the environment is
+  // positively development or staging.
+  const env = String(ctx?.environmentType || '').toLowerCase()
+  if (!forgeGlobal.isForge || env === 'development' || env === 'staging') {
+    try {
+      const override = localStorage.getItem('zenuml.appPageWorkspace')
+      if (override === 'on') return 'override_on'
+      if (override === 'off') return 'override_off'
+    } catch {
+      // no override
+    }
+    if (!forgeGlobal.isForge) return 'off'
+  }
+  try {
+    const client = await getFeatureFlagsClient()
+    return (await client.checkFlag(APP_PAGE_WORKSPACE_FLAG_ID, false)) ? 'on' : 'off'
+  } catch (error) {
+    console.error('Failed to load app page workspace feature flag:', error)
+    return 'off'
+  }
+}
+
+/**
+ * Fail-closed and bounded: a missing flag, an error or no answer within
+ * APP_PAGE_WORKSPACE_FLAG_TIMEOUT_MS reads `off` (everyone sees the old page).
+ */
+export function resolveAppPageWorkspaceSwitch(): Promise<AppPageWorkspaceSwitch> {
+  return Promise.race([
+    readAppPageWorkspaceSwitch(),
+    new Promise<AppPageWorkspaceSwitch>((resolve) => setTimeout(() => resolve('off'), APP_PAGE_WORKSPACE_FLAG_TIMEOUT_MS)),
+  ])
 }

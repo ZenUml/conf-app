@@ -1,4 +1,6 @@
+import { toClientDomain } from '../../src/lib/clientDomain';
 import { json } from '../OkResponse';
+import type { ForgeRequestData } from '../utils/authenticate';
 /// <reference types="@cloudflare/workers-types" />
 
 // Site-level usage summary for the "Plan and usage" globalPage (Lite paywall
@@ -7,13 +9,8 @@ import { json } from '../OkResponse';
 // functions/admin/metrics-inspect/index.ts) — no new data pipeline, just a
 // tenant-facing read of data that already exists for internal debugging.
 //
-// Auth: unauthenticated, same trust level as functions/feature-flags.ts (a
-// client-supplied `client` domain, no Forge context-token check). This is
-// deliberate, not an oversight: macro counts are usage telemetry, not
-// financial/PII data — the same trust level this codebase already gives
-// feature-flag reads. Do NOT reuse this pattern for anything that gates a
-// payment or license decision (see space-status.ts's validateContextToken
-// for that stricter bar).
+// Auth: a valid Forge invocation token, checked by functions/_middleware.ts.
+// The site comes from that token, never from the request URL.
 //
 // KNOWN GAP (documented, not fixed here): macro-count snapshots are known to
 // jump between reads (see docs/... paywall skill note on count-source
@@ -43,26 +40,11 @@ function metricsKey(domain: string): string {
   return `metrics:${domain}:lite`;
 }
 
-const CORS_HEADERS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type',
-};
+const NO_STORE = { 'Cache-Control': 'no-store' };
 
-export const onRequestOptions: PagesFunction = async () => {
-  return new Response(null, { headers: CORS_HEADERS });
-};
-
-export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
-  const url = new URL(request.url);
-  const domain = url.searchParams.get('client') || '';
-
-  if (!domain) {
-    return json({ error: 'missing client domain' }, {
-      status: 400,
-      headers: { 'Content-Type': 'application/json', ...CORS_HEADERS },
-    });
-  }
+export const onRequestGet: PagesFunction<Env, string, ForgeRequestData> = async ({ env, data }) => {
+  const domain = toClientDomain(data.forgeContext?.siteUrl ?? '');
+  if (!domain) return json({ error: 'site_unresolved' }, { status: 403, headers: NO_STORE });
 
   let domainData: DomainData | null = null;
   try {
@@ -95,18 +77,15 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
     ? (Date.now() - new Date(lastUpdated).getTime()) / (1000 * 60 * 60)
     : null;
 
-  return new Response(
-    JSON.stringify({
-      domain,
-      hasData: domainData !== null,
-      totalMacros,
-      spaceCount: spaces.length,
-      macrosLimit: MACROS_LIMIT,
-      overLimitSpaces,
-      spaces: spaceSummaries,
-      lastUpdated,
-      isStale: ageHours === null ? null : ageHours > STALE_THRESHOLD_HOURS,
-    }),
-    { headers: { 'Content-Type': 'application/json', ...CORS_HEADERS } }
-  );
+  return json({
+    domain,
+    hasData: domainData !== null,
+    totalMacros,
+    spaceCount: spaces.length,
+    macrosLimit: MACROS_LIMIT,
+    overLimitSpaces,
+    spaces: spaceSummaries,
+    lastUpdated,
+    isStale: ageHours === null ? null : ageHours > STALE_THRESHOLD_HOURS,
+  }, { headers: NO_STORE });
 };

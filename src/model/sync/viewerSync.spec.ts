@@ -137,3 +137,30 @@ describe('withSyncLock fallback', () => {
     }
   });
 });
+
+describe('runViewerSync: no page edit permission (#1604)', () => {
+  beforeEach(() => { localStorage.clear(); sessionStorage.clear(); setSyncStatus(null, null); });
+
+  it('a cached "no" for the page blocks the copy with no request, and the status carries the source to copy', async () => {
+    const { canEditPageCached } = await import('@/features/titleDraft/canEdit');
+    await canEditPageCached('100', 'me', { ask: async () => 'no' });
+    writeLocalCopySync('c1', copy({ operation: 'update', contentId: '42', baseVersion: 3, draftKey: undefined, lastAttemptAt: 0 }));
+    const a = api();
+    const r = await runViewerSync({ context, apWrapper: a as any, target: { contentId: '42' }, track: vi.fn() });
+    expect(r?.state).toBe('no_edit_permission');
+    expect(syncStatus).toMatchObject({ state: 'no_edit_permission', source: 'A->B' });
+    expect(a.request).not.toHaveBeenCalled();
+    expect(a.getCustomContentRawById).not.toHaveBeenCalled();
+    expect(a.putCustomContentAtVersion).not.toHaveBeenCalled();
+    expect(readLocalCopy('c1', { contentId: '42' }, 'me')).toMatchObject({ state: 'no_edit_permission' });
+  });
+
+  it('a write refused by the gate keeps the copy and shows no_edit_permission, not "will retry"', async () => {
+    const { NoPageEditPermissionError } = await import('@/features/titleDraft/canEdit');
+    writeLocalCopySync('c1', copy({ operation: 'update', contentId: '42', baseVersion: 3, draftKey: undefined }));
+    const a = api({ putCustomContentAtVersion: vi.fn(async () => { throw new NoPageEditPermissionError(); }) });
+    await runViewerSync({ context, apWrapper: a as any, target: { contentId: '42' }, track: vi.fn() });
+    expect(syncStatus.state).toBe('no_edit_permission');
+    expect(readLocalCopy('c1', { contentId: '42' }, 'me')).not.toBeNull();
+  });
+});

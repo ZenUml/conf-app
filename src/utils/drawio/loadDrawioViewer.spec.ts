@@ -234,6 +234,23 @@ describe('whenDrawioMathSettled', () => {
 
     await expect(result).resolves.toBe(false);
   });
+
+  it('waits for a new typeset after MathJax has already started', async () => {
+    const { ensureDrawioMathForDocument, whenDrawioMathSettled } = await startMath();
+    ensureDrawioMathForDocument(xmlNode(MATH_DOC));
+    w.Editor!.onMathJaxDone!();
+    await expect(whenDrawioMathSettled()).resolves.toBe(true);
+
+    Object.assign(w.Editor!, { mathJaxRendering: true });
+    let settled = false;
+    const pending = whenDrawioMathSettled().then(value => { settled = true; return value; });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    Object.assign(w.Editor!, { mathJaxRendering: false });
+    w.Editor!.onMathJaxDone!();
+    await expect(pending).resolves.toBe(true);
+  });
 });
 
 describe('viewer-static.min.js internals the MathJax placeholder depends on', () => {

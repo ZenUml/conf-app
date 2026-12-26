@@ -42,7 +42,7 @@ import { readExportSession, writeExportSession } from './exportSession';
 import { isPlantUmlSource } from '@/utils/plantuml/fetchPng';
 import { cropCanvasToBox, measureCaptureCrop } from './captureCrop';
 import { waitForCaptureAssets } from './captureReady';
-import { captureBlob } from '@/model/captureBlob';
+import { captureBlob, keepsDarkSurface } from '@/model/captureBlob';
 import FeedbackHost from '@/features/feedback/FeedbackHost.vue';
 import { captureFeedbackElement } from '@/features/feedback/feedbackCapture';
 import { deriveFeedbackContext } from '@/features/feedback/feedbackContext';
@@ -311,12 +311,17 @@ export default defineComponent({
         // The preview is allowed to fit a small source up to the available
         // canvas. Capture at 2x so that display-only enlargement stays sharp;
         // the export path captures the source independently at native pixels.
-        const previewBlob = await captureBlob(node, {
+        const opaque = state.background.value !== 'transparent';
+        const previewBlob = await captureBlob(node!, {
           skipFonts: true,
           pixelRatio: 2,
           // Keep the cached base transparent. ExportWorkspace paints the
           // selected background behind it, so changing background never
           // leaves the preview baked to the color from initial capture.
+          // A dark diagram is the exception: its own surface stays only on an
+          // opaque background, so it is captured with the one selected and the
+          // watch below captures it again when the selection changes.
+          backgroundColor: opaque && keepsDarkSurface(node!) ? state.resolvedBgColor.value : undefined,
         });
         if (!previewBlob) throw new Error('preview capture returned no blob');
         const dataUrl = await blobDataUrl(previewBlob);
@@ -379,6 +384,11 @@ export default defineComponent({
         restoreFocus();
       }
     }, { immediate: true });
+
+    watch(state.resolvedBgColor, () => {
+      const node = resolveCaptureNode();
+      if (props.visible && props.captureReady && node && keepsDarkSurface(node)) capturePreview();
+    });
 
     watch(() => props.captureReady, (ready) => {
       if (ready && props.visible) capturePreview();

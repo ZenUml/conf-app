@@ -225,7 +225,7 @@ describe("ForeignDialectHint — mermaid", () => {
     await wrapper.find('[data-testid="foreign-dialect-switch"]').trigger("click");
     await wrapper.vm.$nextTick();
 
-    expect(store.state.diagram[field]).toBe(pasted());
+    expect(store.state.diagram[field as 'mermaidCode' | 'plantUmlCode']).toBe(pasted());
   });
 
   it("switching again with the same source does not append it twice", async () => {

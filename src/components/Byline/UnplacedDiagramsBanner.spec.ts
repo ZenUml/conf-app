@@ -25,7 +25,12 @@ vi.mock('@/utils/byline/unplacedProperty', async (importOriginal) => ({
 
 // The cross-iframe half of the banner priority order.
 const higherPriorityBannerPending = vi.hoisted(() => vi.fn(() => null as string | null));
-vi.mock('@/utils/banners/priority', () => ({ higherPriorityBannerPending }));
+const paywall = vi.hoisted(() => ({ unknown: false }));
+vi.mock('@/utils/banners/priority', () => ({
+  resolveHigherPriorityBanner: async () => ({
+    choice: higherPriorityBannerPending(), ...(paywall.unknown ? { paywallUnknown: true } : {}),
+  }),
+}));
 
 // The shared place-then-reload step. Its ordering (record rewritten before the
 // reload, note withdrawn when the reload fails) is covered in placeDiagram.spec.
@@ -440,6 +445,22 @@ describe('UnplacedDiagramsBanner', () => {
         result: 'yielded',
         suppressed_by: 'csat',
       });
+    });
+
+    it('stands down when its own paywall check got no answer', async () => {
+      // The host sends a separate check and may be showing the warning already.
+      paywall.unknown = true;
+      try {
+        readUnplacedProperty.mockResolvedValue(propertyHolding([STRAY]));
+        const wrapper = await mountBanner({ source: 'property' });
+        expect(wrapper.find('[data-testid="unplaced-banner"]').exists()).toBe(false);
+        expect(viewClose).toHaveBeenCalled();
+        expect(events('unplaced_banner_evaluated')[0][1]).toMatchObject({
+          result: 'yielded', suppressed_by: 'paywall-unknown',
+        });
+      } finally {
+        paywall.unknown = false;
+      }
     });
 
     it('yields BEFORE reading the record, so it costs nothing', async () => {

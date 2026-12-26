@@ -3,7 +3,7 @@
     :class="titleError ? 'bg-red-50 border border-red-400' : isFocused ? 'bg-white border border-transparent shadow-[inset_0_0_0_1px_rgba(9,30,66,.16),0_0_0_1px_rgba(9,30,66,.55),0_2px_10px_rgba(9,30,66,.06)]' : 'border border-transparent hover:bg-gray-200'">
 
     <button v-if="aiTitleEnabled || autoNameAnimationDone" type="button"
-      class="rounded p-0.5 flex-shrink-0 focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_#fff,0_0_0_4px_#0C66E4] text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors duration-200"
+      class="order-1 rounded p-0.5 flex-shrink-0 focus-visible:outline-none focus-visible:shadow-[0_0_0_2px_#fff,0_0_0_4px_#0C66E4] text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors duration-200"
       :class="[
         (isGeneratingTitle || showSpark) && !sparkFadingOut ? 'autoname-spark-in text-purple-500' : '',
         sparkFadingOut ? 'autoname-spark-out' : '',
@@ -74,7 +74,7 @@ const WIDTH_PADDING_PX = 4
 
 const {
   aiTitleEnabled, isGeneratingTitle, isAnimating, displayedTitle,
-  showSpark, sparkFadingOut, showDismiss, autoNameAnimationDone,
+  showSpark, sparkFadingOut, showDismiss, autoNameAnimationDone, hasManuallyEditedTitle,
   generate, dismiss, markManualEdit, onTitleCleared, clearSavedRefusalTitle, reset,
 } = useAutoTitle()
 
@@ -99,6 +99,15 @@ const measureText = computed<string>(() => displayValue.value || PLACEHOLDER_TEX
 const sparkAlwaysVisible = computed<boolean>(() => !inputValue.value || showSpark.value)
 
 let debounceTimer: ReturnType<typeof setTimeout> | undefined
+
+defineExpose({
+  cancelGeneration() {
+    clearTimeout(debounceTimer)
+    reset()
+    // A restored empty title is intentional, even when the code also changes.
+    hasManuallyEditedTitle.value = true
+  },
+})
 
 function scheduleAutoGenerate() {
   if (debounceTimer) clearTimeout(debounceTimer)

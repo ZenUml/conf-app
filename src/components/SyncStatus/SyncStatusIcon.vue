@@ -12,6 +12,8 @@
     @mouseleave="open = false"
     @focus="open = true"
     @blur="open = false"
+    @click="runAction"
+    @keydown.enter.prevent="runAction"
   >
     <!-- ADS core glyphs, verbatim (@atlaskit/icon 22.28.0): cloud-arrow-up, refresh. -->
     <svg v-if="tooltip.icon === 'not-synced'" class="sync-status-glyph" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
@@ -21,7 +23,7 @@
       <path stroke="currentcolor" stroke-linejoin="round" stroke-width="1.5" d="M6.25 6V1.75H2m5.5 12.48c-3.218-.254-5.75-2.447-5.75-5.73 0-3.368 2.42-4.921 4-6.29m4 7.77v4.25H14M8.5 1.75c3.218.255 5.75 2.447 5.75 5.73 0 3.352-2.397 4.906-3.977 6.27"/>
     </svg>
     <span v-if="open" class="sync-status-tip" role="tooltip" data-testid="sync-status-tooltip">
-      <span class="sync-status-tip-title">{{ tooltip.title }}</span>
+      <span class="sync-status-tip-title">{{ copied ? SYNC_COPY.copied : tooltip.title }}</span>
       <span v-if="tooltip.body" class="sync-status-tip-body">{{ tooltip.body }}</span>
     </span>
   </span>
@@ -29,12 +31,33 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { syncStatus, syncTooltip, type SyncStatus } from '@/model/sync/syncStatus';
+import { SYNC_COPY, syncStatus, syncTooltip, type SyncStatus } from '@/model/sync/syncStatus';
 
 const props = defineProps<{ status?: SyncStatus }>();
 const status = computed(() => props.status ?? syncStatus);
 const tooltip = computed(() => syncTooltip(status.value));
 const open = ref(false);
+const copied = ref(false);
+
+// #1604: the kept copy cannot be synced (no edit permission), so the person
+// can copy its source and paste it somewhere they can edit.
+async function runAction() {
+  if (tooltip.value?.action !== 'copy-source') return;
+  const text = status.value.source ?? '';
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const area = document.createElement('textarea');
+    area.value = text;
+    document.body.appendChild(area);
+    area.select();
+    try { document.execCommand('copy'); } catch { /* nothing more to try */ }
+    area.remove();
+  }
+  copied.value = true;
+  open.value = true;
+  setTimeout(() => { copied.value = false; }, 2000);
+}
 </script>
 
 <style scoped>
@@ -50,6 +73,7 @@ const open = ref(false);
   border-radius: 4px;
   outline: none;
 }
+.sync-status[data-sync-state="no_edit_permission"] { cursor: pointer; }
 .sync-status:focus-visible { box-shadow: 0 0 0 2px var(--ds-border-focused, #4688EC); }
 .sync-status--not-synced { color: var(--ds-icon-danger, #C9372C); background: var(--ds-background-danger, #FFECEB); }
 .sync-status--syncing { color: var(--ds-icon-subtle, #505258); }

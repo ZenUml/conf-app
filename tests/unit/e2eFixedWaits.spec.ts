@@ -21,7 +21,7 @@ const LITERAL_SLEEP = /waitForTimeout\(\s*[\d_]+\s*\)/g;
 
 const ALLOWED_LITERAL_SLEEPS: Record<string, number> = {
   'helpers/MacroFlowHelper.ts': 2,
-  'helpers/ViewerActionsHelper.ts': 3,
+  'helpers/ViewerActionsHelper.ts': 2,
   'helpers/agentLink.ts': 3,
   'helpers/byline.ts': 5,
   'helpers/editorFocus.ts': 2,

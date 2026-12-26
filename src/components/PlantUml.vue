@@ -249,7 +249,7 @@ export default {
         this.loading = false;
         await this.$nextTick();
         if (!this.error && this.svg && this.plantUmlCode === code) {
-          reportDiagramReady(this.$el, 'plantuml');
+          reportDiagramReady(this.$el, 'plantuml', code);
         }
       }
     },

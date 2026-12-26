@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // View-time backup PNG × content-SWR cache hit, driven through the real
 // forgeIndex boot (harness from forgeIndex.stalenessHint.spec.ts).
@@ -59,10 +59,15 @@ vi.mock('@/utils/orphanTelemetry', () => ({
   reportOrphanMacroRepaired: vi.fn(),
 }));
 vi.mock('@/model/Attachment', () => ({ default: h.writeBackup }));
-vi.mock('@/model/SnapshotAttachment', () => ({ maybeBackfillSnapshot: vi.fn(async () => undefined) }));
+vi.mock('@/model/SnapshotAttachment', async importOriginal => ({
+  ...await importOriginal<typeof import('@/model/SnapshotAttachment')>(),
+  fetchSnapshot: vi.fn(async () => undefined),
+  maybeBackfillSnapshot: vi.fn(async () => undefined),
+}));
 vi.mock('@/utils/paywall/mountPaywallGate', () => ({ tryFullscreenViewerPaywall: vi.fn().mockResolvedValue(false), tryPageEditorPaywall: vi.fn().mockResolvedValue(false) }));
 vi.mock('@/mount-root', () => ({ mountRoot: h.mountRoot }));
 vi.mock('@/components/DiagramPortal.vue', () => ({ default: {} }));
+vi.mock('@/components/Viewer/ForgeEmbedViewer.vue', () => ({ default: {} }));
 vi.mock('@/forge-graph-viewer', () => ({ default: Promise.resolve() }));
 vi.mock('@/features/feedback/mountFeedback', () => ({ installFeedbackHost: vi.fn() }));
 vi.mock('@/utils/byline/revealDiagram', () => ({
@@ -73,6 +78,9 @@ vi.mock('@/utils/byline/revealDiagram', () => ({
 vi.mock('@/EventBus', () => ({
   default: {
     $on: vi.fn((event: string, handler: (...args: any[]) => unknown) => { h.handlers[event] = handler; }),
+    $off: vi.fn((event: string, handler: (...args: any[]) => unknown) => {
+      if (h.handlers[event] === handler) delete h.handlers[event];
+    }),
     $emit: vi.fn(),
   },
 }));
@@ -102,7 +110,15 @@ async function bootWithCache(cachedBody: unknown) {
 }
 
 // What a mounted viewer does once it has drawn a source.
-const diagramLoaded = (code: string, type: string) => h.handlers.diagramLoaded(code, type);
+const diagramLoaded = (code: string, type: string) => h.handlers.diagramLoaded?.(code, type);
+
+function renderMermaidEmbed() {
+  const element = document.createElement('div');
+  element.className = 'screen-capture-content';
+  document.body.appendChild(element);
+  h.handlers.viewerContentReady?.({ element, macroType: 'mermaid', source: OLD.mermaidCode });
+  diagramLoaded(OLD.mermaidCode, 'mermaid');
+}
 
 describe('forgeIndex — view-time backup on a content-cache hit', { timeout: 30_000 }, () => {
   let debug: ReturnType<typeof vi.spyOn>;
@@ -111,6 +127,7 @@ describe('forgeIndex — view-time backup on a content-cache hit', { timeout: 30
     vi.clearAllMocks();
     vi.resetModules();
     localStorage.clear();
+    h.mountRoot.mockReset();
     h.handlers = {};
     debug = vi.spyOn(console, 'debug').mockImplementation(() => undefined);
     h.context = {
@@ -123,6 +140,42 @@ describe('forgeIndex — view-time backup on a content-cache hit', { timeout: 30
         config: { customContentId: 'cc-1' },
       },
     };
+  });
+
+  afterEach(() => {
+    window.dispatchEvent(new Event('pagehide'));
+    document.querySelectorAll('.screen-capture-content').forEach(node => node.remove());
+    vi.useRealTimers();
+    debug.mockRestore();
+  });
+
+  it('keeps the cached embed visible without backing it up after a failed authoritative read', async () => {
+    h.context.moduleKey = 'zenuml-embed-macro-lite';
+    let finishRead!: (value: unknown) => void;
+    h.load.mockReturnValue(new Promise(resolve => { finishRead = resolve; }));
+    await bootWithCache(OLD);
+    expect(h.mountRoot).toHaveBeenCalledWith(expect.objectContaining(OLD), expect.anything(), undefined);
+    vi.useFakeTimers();
+
+    renderMermaidEmbed();
+    finishRead({ directFetchStatus: 'other_error', httpStatus: 503 });
+    await vi.advanceTimersByTimeAsync(1501);
+    expect(h.mountRoot).toHaveBeenCalledTimes(1);
+    expect(h.writeBackup).not.toHaveBeenCalled();
+  });
+
+  it('backs up a healthy cached embed exactly once, after successful revalidation', async () => {
+    h.context.moduleKey = 'zenuml-embed-macro-lite';
+    let finishRead!: (value: unknown) => void;
+    h.load.mockReturnValue(new Promise(resolve => { finishRead = resolve; }));
+    await bootWithCache(OLD);
+    vi.useFakeTimers();
+
+    renderMermaidEmbed();
+    expect(h.writeBackup).not.toHaveBeenCalled();
+    finishRead({ customContent: customContent(OLD), directFetchStatus: 'ok' });
+    await vi.advanceTimersByTimeAsync(1501);
+    expect(h.writeBackup.mock.calls).toEqual([[OLD.mermaidCode, 'mermaid']]);
   });
 
   it('backs up the fetched source, not the older cached one', async () => {

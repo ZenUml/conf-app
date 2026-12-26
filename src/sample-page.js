@@ -5,7 +5,7 @@ import { InvocationError, InvocationErrorCode } from '@forge/events';
 import { createDraftPage, createCustomContentForMacro, publishDraft } from './createDemoPage';
 import { heading, paragraph, macroExtension } from './demoPageContent';
 import { variantForAppId, isHoldout, USAGE_PRODUCTS, SHARED_USAGE, samplePageTitles } from './sample-page-variants';
-import { chooseMostActiveSpace } from './sample-page-space';
+import { chooseFallbackSpace, chooseMostActiveSpace } from './sample-page-space';
 import { trackSamplePageEvent } from './sample-page-analytics';
 
 // One sample page per site, created asApp when the app is newly installed
@@ -17,7 +17,7 @@ import { trackSamplePageEvent } from './sample-page-analytics';
 // Marker (Forge KVS, per installation), key MARKER_KEY:
 //   { state: 'claimed', at }                         an invocation is working
 //   { state: 'done', pageId, spaceKey, createdAt }   terminal
-//   { state: 'skipped', reason, at }                 terminal (existing_usage,
+//   { state: 'skipped', reason, at, spaceSelectionVersion? } terminal (existing_usage,
 //                                                    existing_sample_page,
 //                                                    holdout, no_space)
 //   { state: 'retry_pending', guards, at }           a Forge retry is due
@@ -47,8 +47,15 @@ export const MAX_RETRIES = 3;
 const RETRY_AFTER_SECONDS = 120;
 // A claim older than this belongs to a crashed invocation.
 const CLAIM_STALE_MS = 10 * 60 * 1000;
+const BACKFILL_SPACE_VERSION = 2;
+const LEGACY_NO_SPACE_RECLAIM_KEY = 'sample-page:backfill-no-space:v2:claim';
+const LEGACY_NO_SPACE_RULE = 'Backfill batch 1';
 
 const TERMINAL = new Set(['done', 'skipped']);
+
+function isLegacyNoSpace(marker) {
+  return marker?.state === 'skipped' && marker.reason === 'no_space' && marker.spaceSelectionVersion == null;
+}
 
 class StepError extends Error {
   constructor(step, status, detail) {
@@ -62,19 +69,18 @@ function log(event, fields) {
   console.log(JSON.stringify({ event: `sample_page_${event}`, ...fields }));
 }
 
-// installed: plain flag value. backfill: on only when a backfill rule
-// matched (see BACKFILL_RULE_PATTERN).
-async function isFlagOn(installContext, environmentType, trigger = TRIGGER_INSTALLED) {
+async function evaluateSamplePageFlag(installContext, environmentType, trigger) {
   const flags = new FeatureFlags();
   try {
     await flags.initialize({ environment: String(environmentType || 'development').toLowerCase() });
     const user = { identifiers: { installContext }, attributes: { installContext, trigger } };
-    if (trigger !== TRIGGER_BACKFILL) return flags.checkFlag(user, FLAG_ID, false);
+    if (trigger !== TRIGGER_BACKFILL) return { enabled: flags.checkFlag(user, FLAG_ID, false) };
     const result = flags.getFlag(user, FLAG_ID);
-    return !!(result && result.value && BACKFILL_RULE_PATTERN.test(String(result.matchedRule || '')));
+    const matchedRule = String(result?.matchedRule || '');
+    return { enabled: !!result?.value && BACKFILL_RULE_PATTERN.test(matchedRule), matchedRule };
   } catch (e) {
     log('flag_error', { error: String(e && e.message) });
-    return false;
+    return { enabled: false };
   } finally {
     try {
       flags.shutdown();
@@ -82,6 +88,24 @@ async function isFlagOn(installContext, environmentType, trigger = TRIGGER_INSTA
       // ignore
     }
   }
+}
+
+// The old skip already occupies MARKER_KEY. Take a separate atomic lease,
+// re-read the marker under it, then move it to the normal claimed state.
+// Expiry lets a later tick retry if this one stops before updating MARKER_KEY.
+async function claimLegacyNoSpace() {
+  try {
+    await kvs.set(LEGACY_NO_SPACE_RECLAIM_KEY, true, {
+      keyPolicy: 'FAIL_IF_EXISTS',
+      ttl: { value: CLAIM_STALE_MS / 1000, unit: 'SECONDS' },
+    });
+  } catch (error) {
+    if (await kvs.get(LEGACY_NO_SPACE_RECLAIM_KEY)) return false;
+    throw error;
+  }
+  if (!isLegacyNoSpace(await kvs.get(MARKER_KEY))) return false;
+  await kvs.set(MARKER_KEY, { state: 'claimed', at: new Date(Date.now()).toISOString() });
+  return true;
 }
 
 // Atomic claim. Returns null when this invocation owns the claim, else the
@@ -250,13 +274,17 @@ function baseProps(variant, context, event, trigger) {
 
 async function finishSkipped(reason, variant, context, event, terminal, extra = {}, trigger = TRIGGER_INSTALLED) {
   if (terminal) {
-    await kvs.set(MARKER_KEY, { state: 'skipped', reason, at: new Date(Date.now()).toISOString() });
+    const marker = { state: 'skipped', reason, at: new Date(Date.now()).toISOString() };
+    if (reason === 'no_space') marker.spaceSelectionVersion = BACKFILL_SPACE_VERSION;
+    await kvs.set(MARKER_KEY, marker);
   }
   await trackSamplePageEvent(
     'sample_page_skipped',
     distinctIdFor(event, context),
     { ...baseProps(variant, context, event, trigger), reason, ...extra },
-    [String(context.installContext), reason],
+    reason === 'no_space' && trigger === TRIGGER_BACKFILL
+      ? [String(context.installContext), reason, String(BACKFILL_SPACE_VERSION)]
+      : [String(context.installContext), reason],
   );
   log('skipped', { reason, trigger, installContext: context.installContext });
   return { outcome: 'skipped', reason };
@@ -288,7 +316,8 @@ export async function handleInstalled(event, context = {}) {
     return { outcome: 'no_install_context' };
   }
 
-  if (!(await isFlagOn(installContext, appCtx.environmentType, TRIGGER_INSTALLED))) {
+  const flag = await evaluateSamplePageFlag(installContext, appCtx.environmentType, TRIGGER_INSTALLED);
+  if (!flag.enabled) {
     return finishSkipped('flag_off', variant, context, event, false);
   }
   return runSamplePage({ trigger: TRIGGER_INSTALLED, event, context, retryCount, variant, appCtx });
@@ -297,8 +326,8 @@ export async function handleInstalled(event, context = {}) {
 // Scheduled trigger, once per installation per interval. Forge calls it with
 // (request, context): request.context.cloudId, context.installContext; there
 // is no event and no retry (an error is dropped). Cheap no-op first: a site
-// with any marker costs one KVS read and nothing else, and a site outside a
-// backfill rule costs one flag evaluation and sends no event.
+// with a terminal marker costs one KVS read except for legacy Diagramly
+// no_space markers, which batch 1 can revisit once.
 export async function handleBackfill(request, context = {}) {
   const appCtx = getAppContext();
   const variant = variantForAppId(appCtx && appCtx.appAri && appCtx.appAri.appId);
@@ -309,7 +338,8 @@ export async function handleBackfill(request, context = {}) {
     return { outcome: 'no_install_context' };
   }
   const marker = await kvs.get(MARKER_KEY);
-  if (marker) {
+  const legacyNoSpace = variant.productType === 'diagramly' && isLegacyNoSpace(marker);
+  if (marker && !legacyNoSpace) {
     // 'failed' is terminal for the backfill: the install path or an earlier
     // tick already used up its attempts.
     if (TERMINAL.has(marker.state) || marker.state === 'failed') {
@@ -319,9 +349,16 @@ export async function handleBackfill(request, context = {}) {
     const age = Date.now() - Date.parse(marker.at || 0);
     if (Number.isFinite(age) && age < CLAIM_STALE_MS) return { outcome: 'in_progress' };
   }
-  if (!(await isFlagOn(installContext, appCtx.environmentType, TRIGGER_BACKFILL))) {
+  const flag = await evaluateSamplePageFlag(installContext, appCtx.environmentType, TRIGGER_BACKFILL);
+  if (!flag.enabled) {
     log('backfill_noop', { reason: 'flag_off' });
     return { outcome: 'flag_off' };
+  }
+  if (legacyNoSpace) {
+    // Old markers did not record their trigger. Only reopen those still
+    // targeted by the batch that used the old scheduled chooser.
+    if (flag.matchedRule !== LEGACY_NO_SPACE_RULE) return { outcome: 'already_done', state: marker.state };
+    if (!(await claimLegacyNoSpace())) return { outcome: 'in_progress' };
   }
   const cloudId = (request && request.context && request.context.cloudId) || context.cloudId;
   const installationId = appCtx.installationAri && appCtx.installationAri.installationId;
@@ -333,20 +370,21 @@ export async function handleBackfill(request, context = {}) {
     retryCount: (marker && marker.attempts) || 0,
     variant,
     appCtx,
+    alreadyClaimed: legacyNoSpace,
   });
 }
 
 // The pipeline shared by both triggers: claim, guards, holdout, create.
 // retryCount: Forge's retry count (installed) or attempts already made by
 // earlier ticks (backfill).
-async function runSamplePage({ trigger, event, context, retryCount, variant, appCtx }) {
+async function runSamplePage({ trigger, event, context, retryCount, variant, appCtx, alreadyClaimed = false }) {
   const installContext = context.installContext;
   const backfill = trigger === TRIGGER_BACKFILL;
   const skip = (reason, terminal, extra = {}) => finishSkipped(reason, variant, context, event, terminal, extra, trigger);
   const fail = (e, guards) => retryOrFail(e, retryCount, variant, context, event, guards, trigger);
   let blocking;
   try {
-    blocking = await claim();
+    if (!alreadyClaimed) blocking = await claim();
   } catch (e) {
     return fail(e, null);
   }
@@ -376,10 +414,10 @@ async function runSamplePage({ trigger, event, context, retryCount, variant, app
       // app user may not see content yet (life-cycle docs), and then every
       // search below would come back empty and look like a new site.
       const choice = await chooseMostActiveSpace(Date.now());
-      if (choice.pagesSeen === 0) {
+      if (!backfill && choice.pagesSeen === 0) {
         // Only a fresh install can be waiting for the app user to see
-        // content; an existing installation that sees no pages has none.
-        if (!backfill && retryCount < MAX_RETRIES) throw new StepError('empty_listing', 200);
+        // content; backfill checks for a usable space independently.
+        if (retryCount < MAX_RETRIES) throw new StepError('empty_listing', 200);
         return skip('no_space', true);
       }
       // Sample page first: its diagrams would otherwise read as usage.
@@ -391,8 +429,11 @@ async function runSamplePage({ trigger, event, context, retryCount, variant, app
           existing_via: usage.via,
         });
       }
-      if (!choice.space) return skip('no_space', true);
-      guards = { space: choice.space, editors: choice.editors };
+      const fallback = backfill && !choice.space;
+      const target = fallback ? await chooseFallbackSpace(choice.activity) : choice;
+      if (fallback) log('backfill_fallback', { pagesSeen: choice.pagesSeen, foundSpace: Boolean(target?.space) });
+      if (!target?.space) return skip('no_space', true);
+      guards = { space: target.space, editors: target.editors };
     } catch (e) {
       return fail(e, null);
     }

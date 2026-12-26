@@ -14,7 +14,7 @@
 // Samples come from api-budget-sample.yml and from every PR validation run, so a
 // peak is a lower bound. Exit code 2 when a window's peak is above --alert-above.
 import process from 'node:process';
-import { execFileSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 
@@ -71,9 +71,31 @@ export function parseArgs(argv) {
 
 export const rateLimited = text => /API rate limit exceeded|secondary rate limit/i.test(text);
 
-function gh(path, { raw = false } = {}) {
-  const out = execFileSync('gh', ['api', path], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
-  return raw ? out : JSON.parse(out);
+// GitHub answers a listing page with HTTP 500 and an empty body now and then (13 of 60
+// reads on 2026-12-23, sometimes twice in a row). `gh` then prints only "unexpected end of
+// JSON input", so --include is used to see the status. A 5xx or an unreadable 2xx body is
+// read again after each wait below; every other failure (401, 403, 404, ...) is final.
+const RETRY_WAITS_MS = [1000, 2000, 4000, 8000];
+const pause = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+export function gh(path, { raw = false, sleep = pause } = {}) {
+  for (let attempt = 1; ; attempt++) {
+    const { error, status: exit, stdout, stderr } = spawnSync('gh', ['api', '--include', path], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+    if (error) throw error;
+    const status = Number(/^HTTP\/\S+ (\d+)/.exec(stdout)?.[1]);
+    const body = stdout.slice(stdout.indexOf('\r\n\r\n') + 4);
+    let reason = stderr.trim();
+    if (exit === 0) {
+      if (raw) return body;
+      try { return JSON.parse(body); } catch { reason = 'invalid JSON'; }
+    }
+    if (status && !body.trim()) reason = 'empty body';
+    const failure = status ? `HTTP ${status}, ${reason}` : reason;
+    const wait = exit === 0 || status >= 500 ? RETRY_WAITS_MS[attempt - 1] : undefined;
+    if (wait === undefined) throw new Error(`gh api ${path} failed after ${attempt} attempt${attempt > 1 ? 's' : ''}: ${failure}`);
+    console.error(`gh api ${path}: ${failure}; attempt ${attempt} failed, next in ${wait / 1000} s`);
+    sleep(wait);
+  }
 }
 
 // The listing is only roughly newest first (a sample uploaded at 04:46 was listed

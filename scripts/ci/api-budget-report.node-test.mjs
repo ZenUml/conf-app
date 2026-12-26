@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
 import yaml from 'js-yaml';
 import { sampleName, parseSampleName, hourlyPeaks, rateLimited, hoursWithoutSamples, alerts, parseArgs } from './api-budget-report.mjs';
 
@@ -115,4 +117,76 @@ test('the artifact listing is only roughly newest first: a sample on a later pag
   assert.deepEqual(samples.map(s => s.used), [391]);
   // Stops once a whole page is more than a day older than the range.
   assert.deepEqual(seen, [1, 2, 3]);
+});
+
+// Puts a fake `gh` first on PATH. `replies` maps a page number to its replies in order,
+// as [status, body]; the last one repeats. It prints what gh 2.72 prints: headers only with
+// --include, and for an error status with an empty body "unexpected end of JSON input".
+async function withGhReplies(replies, run) {
+  const directory = mkdtempSync(join(tmpdir(), 'gh-replies-'));
+  const log = join(directory, 'calls');
+  const path = process.env.PATH;
+  writeFileSync(log, '');
+  writeFileSync(join(directory, 'gh'), `#!${process.execPath}
+const fs = require('node:fs');
+const page = /[?&]page=(\\d+)/.exec(process.argv.at(-1))[1];
+fs.appendFileSync(${JSON.stringify(log)}, page + '\\n');
+const nth = fs.readFileSync(${JSON.stringify(log)}, 'utf8').split('\\n').filter(p => p === page).length;
+const list = ${JSON.stringify(replies)}[page];
+const [status, body] = list[Math.min(nth, list.length) - 1];
+let out = process.argv.includes('--include') ? 'HTTP/2.0 ' + status + ' X\\nContent-Type: application/json\\r\\n\\r\\n' : '';
+if (status >= 400) {
+  let message = 'unexpected end of JSON input';
+  try { message = 'gh: ' + JSON.parse(body).message + ' (HTTP ' + status + ')'; out += body; } catch {}
+  console.error(message);
+  process.exitCode = 1;
+} else out += body;
+fs.writeSync(1, out);
+`);
+  chmodSync(join(directory, 'gh'), 0o755);
+  process.env.PATH = `${directory}${delimiter}${path}`;
+  try {
+    return await run(() => readFileSync(log, 'utf8').split('\n').filter(Boolean).map(Number));
+  } finally {
+    process.env.PATH = path;
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+const RANGE = ['o/r', '2026-12-10T04:00:00Z', '2026-12-10T05:00:00Z'];
+const artifactPage = (used, count) => JSON.stringify({ artifacts: Array.from({ length: count }, (_, i) => ({
+  name: i ? 'e2e' : sampleName({ at: `2026-12-10T04:${used}:00Z`, used, remaining: 5000 - used, reset: 1796880539 }), created_at: '2026-12-10T04:47:47Z' })) });
+
+test('page 2 answers HTTP 500 with an empty body once: the read is repeated and the list is complete', async () => {
+  const { listSamples } = await import('./api-budget-report.mjs');
+  await withGhReplies({ 1: [[200, artifactPage(11, 100)]], 2: [[500, ''], [200, artifactPage(22, 1)]] }, calls => {
+    assert.deepEqual(listSamples(...RANGE).map(s => s.used), [11, 22]);
+    assert.deepEqual(calls(), [1, 2, 2]);
+  });
+});
+
+test('page 2 never answers: a bounded number of attempts and waits, then an error naming the page and the count', async () => {
+  const { gh, listSamples } = await import('./api-budget-report.mjs');
+  for (const [reply, reason] of [[[500, ''], /HTTP 500, empty body/], [[200, ''], /HTTP 200, empty body/], [[200, '{"artifacts":[{"na'], /HTTP 200, invalid JSON/]]) {
+    await withGhReplies({ 1: [[200, artifactPage(11, 100)]], 2: [reply] }, calls => {
+      const waits = [];
+      assert.throws(() => listSamples(...RANGE, { gh: path => gh(path, { sleep: ms => waits.push(ms) }) }), error => {
+        assert.match(error.message, /artifacts\?per_page=100&page=2 failed after 5 attempts/);
+        assert.match(error.message, reason);
+        return true;
+      });
+      assert.deepEqual(calls(), [1, 2, 2, 2, 2, 2]);
+      assert.deepEqual(waits, [1000, 2000, 4000, 8000]);
+    });
+  }
+});
+
+test('401, 403 and 404 fail at once, also when the body is empty', async () => {
+  const { gh } = await import('./api-budget-report.mjs');
+  for (const status of [401, 403, 404]) for (const body of ['', '{"message":"No"}']) {
+    await withGhReplies({ 1: [[status, body]] }, calls => {
+      assert.throws(() => gh('repos/o/r/x?page=1', { sleep: () => assert.fail('must not wait') }), new RegExp(`failed after 1 attempt: HTTP ${status}`));
+      assert.deepEqual(calls(), [1]);
+    });
+  }
 });

@@ -22,6 +22,9 @@ vi.mock('@/utils/byline/confluenceRequest', () => ({
 }))
 const state = vi.hoisted(() => ({ diagram: {}, diagramAttribution: null as null | Record<string, string> }))
 
+const follow = vi.hoisted(() => vi.fn())
+vi.mock('@/features/diagramLink/linkReveal', () => ({ followDiagramLinks: async (ctx: unknown) => { follow(ctx) } }))
+
 vi.mock('@/apis/aiTitleFeatureFlag', () => ({
   isDiagramCommentsEnabled: async () => { flag.read(); return flag.on },
 }))
@@ -76,6 +79,7 @@ describe('installFeedbackHost: the diagram-comments gate', () => {
     confluence.status = 200
     confluence.operations = [{ operation: 'create', targetType: 'comment' }]
     confluence.request.mockClear()
+    follow.mockClear()
     track.mockClear()
     headerComments.value = null
     ;(store.state as any).diagramAttribution = { customContentId: '9', createdByAccountId: 'creator-1' }
@@ -88,6 +92,8 @@ describe('installFeedbackHost: the diagram-comments gate', () => {
     expect(flag.read).toHaveBeenCalledTimes(1)
     expect(comments.loaded).toBe(0)
     expect(comments.start).not.toHaveBeenCalled()
+    // main does not follow later same-tab link clicks: nothing polls the page url.
+    expect(follow).not.toHaveBeenCalled()
     expect(headerComments.value).toBeNull()
     expect(document.querySelector('[data-testid="comment-trigger"]')).toBeNull()
     expect(document.querySelector('[data-testid="feedback-trigger"]')?.getAttribute('aria-label')).toBe('Send feedback')
@@ -107,6 +113,8 @@ describe('installFeedbackHost: the diagram-comments gate', () => {
     installFeedbackHost(viewer())
     await settle()
     expect(comments.start).toHaveBeenCalledTimes(1)
+    // A same-tab click on a comment's back-link does not reload the macro (F1).
+    expect(follow).toHaveBeenCalledTimes(1)
     // The viewer header shows the Comment button (Figma 07.10); not the feedback host.
     expect(headerComments.value?.canComment).toBe(true)
     expect(document.querySelector('#zenuml-feedback-host [data-testid="comment-trigger"]')).toBeNull()

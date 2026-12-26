@@ -168,6 +168,7 @@ type EditorMutationSessionDependencies = {
 };
 
 type ActiveEditorMutationSession = EditorMutationSessionConfig & {
+  review?: Pick<AnalyticsProperties, 'diff_reviewed' | 'diff_change_count' | 'diff_tab_count'>;
   initialEditableCode: string;
   latestCode: string;
   lastReplacementCode: string | null;
@@ -279,6 +280,10 @@ export function recordEditorTransaction(transaction: Transaction): void {
   });
 }
 
+export function setPublishReview(review: ActiveEditorMutationSession['review']) {
+  if (activeSession) activeSession.review = review;
+}
+
 export function getEditorMutationSummary(): Partial<AnalyticsProperties> {
   if (!activeSession) return {};
 
@@ -290,6 +295,7 @@ export function getEditorMutationSummary(): Partial<AnalyticsProperties> {
   return {
     journey_id: activeSession.journeyId,
     session_id: activeSession.sessionId,
+    ...activeSession.review,
     had_global_replace: activeSession.replaceCount > 0,
     global_replace_count: activeSession.replaceCount,
     post_replace_local_edit_count: activeSession.postReplaceLocalEditCount,

@@ -9,13 +9,29 @@ import type { LocalCopyOperation } from './localCopy';
 export interface SyncStatus {
   state: SyncState | null;
   operation: LocalCopyOperation | null;
+  /** Source text of the kept copy, for the copy action of no_edit_permission. */
+  source?: string | null;
 }
 
-export const syncStatus = reactive<SyncStatus>({ state: null, operation: null });
+export const syncStatus = reactive<SyncStatus>({ state: null, operation: null, source: null });
 
-export function setSyncStatus(state: SyncState | null, operation: LocalCopyOperation | null = syncStatus.operation): void {
+export function setSyncStatus(
+  state: SyncState | null,
+  operation: LocalCopyOperation | null = syncStatus.operation,
+  source: string | null | undefined = syncStatus.source,
+): void {
   syncStatus.state = state === 'synced' ? null : state;
   syncStatus.operation = syncStatus.state ? operation : null;
+  syncStatus.source = syncStatus.state ? (source ?? null) : null;
+}
+
+/** The text a person would paste back into the editor: the diagram source. */
+export function localCopySource(body: Record<string, any> | null | undefined): string {
+  if (!body) return '';
+  for (const key of ['code', 'mermaidCode', 'graphXml']) {
+    if (typeof body[key] === 'string' && body[key]) return body[key];
+  }
+  return JSON.stringify(body, null, 2);
 }
 
 export const SYNC_COPY = {
@@ -29,6 +45,10 @@ export const SYNC_COPY = {
   conflictTitle: 'Newer version on Confluence',
   conflict: 'Someone published this diagram after your change. Open it to keep yours or theirs.',
   refused: "Confluence didn't accept this version. Open the diagram to copy your changes or send feedback.",
+  // #1604: the write gate answered "cannot update" for this page.
+  noEditPermissionTitle: 'No edit permission',
+  noEditPermission: 'You no longer have permission to edit this page. Your unsynced change is kept in this browser. Click to copy its source.',
+  copied: 'Source copied',
 } as const;
 
 // The two P3 interruptions and the refusal at Publish are the editor notice
@@ -38,6 +58,8 @@ export interface SyncTooltip {
   icon: 'syncing' | 'not-synced';
   title: string;
   body?: string;
+  /** A click on the icon runs this. */
+  action?: 'copy-source';
 }
 
 export function syncTooltip(status: SyncStatus): SyncTooltip | null {
@@ -57,6 +79,8 @@ export function syncTooltip(status: SyncStatus): SyncTooltip | null {
       };
     case 'failed':
       return { icon: 'not-synced', title: SYNC_COPY.failedTitle, body: SYNC_COPY.failedNoPermission };
+    case 'no_edit_permission':
+      return { icon: 'not-synced', title: SYNC_COPY.noEditPermissionTitle, body: SYNC_COPY.noEditPermission, action: 'copy-source' };
     default:
       return null;
   }

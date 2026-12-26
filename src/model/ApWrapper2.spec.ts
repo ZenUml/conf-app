@@ -28,6 +28,12 @@ vi.mock('@forge/bridge', () => ({
   requestConfluence: vi.fn(),
 }));
 
+const assertCanEditPageForWrite = vi.hoisted(() => vi.fn());
+vi.mock('@/features/titleDraft/canEdit', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/titleDraft/canEdit')>()),
+  assertCanEditPageForWrite,
+}));
+
 vi.mock('@/model/page/AtlasPage', () => ({
   AtlasPage: vi.fn().mockImplementation(() => ({
     getPageId: vi.fn().mockResolvedValue('456'),
@@ -67,6 +73,9 @@ describe('ApWrapper2', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    // orphanRecoveryMemo remembers probe outcomes in localStorage; start each
+    // test without one so a memo from an earlier test does not skip a probe.
+    localStorage.clear();
     wrapper = new ApWrapper2();
   });
 
@@ -159,6 +168,77 @@ describe('ApWrapper2', () => {
         (forgeGlobalMod.default as any).isLite = false;
       }
     });
+  });
+
+  describe('every diagram write — page edit permission', () => {
+    const setAccount = async (ctx: any) => {
+      const forgeGlobalMod = await import('@/model/globals/forgeGlobal');
+      (forgeGlobalMod.default as any).forgeContext = ctx;
+    };
+    beforeEach(() => assertCanEditPageForWrite.mockReset());
+    afterEach(() => setAccount(null));
+
+    it('an update asks about the page that holds the diagram, before the write', async () => {
+      await setAccount({ accountId: 'acct-1' });
+      vi.mocked(forgeRequest).mockResolvedValueOnce({ id: '123', version: { number: 6 } });
+      await wrapper.updateCustomContentV2(buildContent(5), buildDiagram());
+      expect(assertCanEditPageForWrite).toHaveBeenCalledWith('456', 'acct-1');
+      expect(assertCanEditPageForWrite.mock.invocationCallOrder[0])
+        .toBeLessThan(vi.mocked(forgeRequest).mock.invocationCallOrder[0]);
+    });
+
+    it('writes nothing when the user cannot edit the page', async () => {
+      const { NoPageEditPermissionError } = await import('@/features/titleDraft/canEdit');
+      assertCanEditPageForWrite.mockRejectedValueOnce(new NoPageEditPermissionError());
+      await expect(wrapper.updateCustomContentV2(buildContent(5), buildDiagram()))
+        .rejects.toBeInstanceOf(NoPageEditPermissionError);
+      expect(forgeRequest).not.toHaveBeenCalled();
+    });
+
+    it('does not fall back to creating a new diagram when the update is refused', async () => {
+      const { NoPageEditPermissionError } = await import('@/features/titleDraft/canEdit');
+      vi.mocked(forgeRequest).mockResolvedValueOnce(buildContent(5)); // existence check
+      assertCanEditPageForWrite.mockRejectedValueOnce(new NoPageEditPermissionError());
+      await expect(wrapper.saveCustomContentV2('123', buildDiagram()))
+        .rejects.toBeInstanceOf(NoPageEditPermissionError);
+      const writes = vi.mocked(forgeRequest).mock.calls.filter(([, method]) => method === 'PUT' || method === 'POST');
+      expect(writes).toEqual([]);
+    });
+
+    it('a background-sync write (putCustomContentAtVersion) is gated too', async () => {
+      await setAccount({ accountId: 'acct-1' });
+      const { NoPageEditPermissionError } = await import('@/features/titleDraft/canEdit');
+      assertCanEditPageForWrite.mockRejectedValueOnce(new NoPageEditPermissionError());
+      await expect(wrapper.putCustomContentAtVersion(buildContent(5) as any, buildDiagram(), 6))
+        .rejects.toBeInstanceOf(NoPageEditPermissionError);
+      expect(assertCanEditPageForWrite).toHaveBeenCalledWith('456', 'acct-1');
+      expect(forgeRequest).not.toHaveBeenCalled();
+    });
+
+    it('a create asks about the page it creates under, and creates nothing on "no"', async () => {
+      await setAccount({ accountId: 'acct-1', extension: { content: { id: '777', type: 'page' } } });
+      const { NoPageEditPermissionError } = await import('@/features/titleDraft/canEdit');
+      assertCanEditPageForWrite.mockRejectedValueOnce(new NoPageEditPermissionError());
+      vi.spyOn(wrapper as any, '_getCurrentPageId').mockResolvedValue('777');
+      await expect(wrapper.createCustomContentV2(buildDiagram()))
+        .rejects.toBeInstanceOf(NoPageEditPermissionError);
+      expect(assertCanEditPageForWrite).toHaveBeenCalledWith('777', 'acct-1');
+      const writes = vi.mocked(forgeRequest).mock.calls.filter(([, method]) => method === 'POST');
+      expect(writes).toEqual([]);
+    });
+
+    it('a read is never gated', async () => {
+      vi.mocked(forgeRequest).mockResolvedValueOnce({ id: '123' });
+      await wrapper.request('/api/v2/custom-content/123?body-format=raw');
+      expect(assertCanEditPageForWrite).not.toHaveBeenCalled();
+    });
+  });
+
+  it('writes the restore comment in the new custom content version', async () => {
+    vi.mocked(forgeRequest).mockResolvedValueOnce({ id: '123', version: { number: 6 } });
+    await wrapper.putCustomContentAtVersion(buildContent(5) as any, buildDiagram(), 6, 'Restore note');
+    expect(forgeRequest).toHaveBeenCalledWith('/wiki/api/v2/custom-content/123', 'PUT',
+      expect.objectContaining({ version: { number: 6, message: 'Restore note' } }));
   });
 
   describe('updateCustomContentV2', () => {
@@ -425,6 +505,19 @@ describe('ApWrapper2', () => {
         'GET',
         undefined,
       );
+    });
+
+    // Who edited the diagram is extra information. Confluence refusing it must
+    // not be able to stop the diagram, so the read does not ask for it.
+    it('reads the diagram without its versions, so a refusal of those cannot block it', async () => {
+      vi.mocked(forgeRequest).mockImplementation(async (url: string) => url.includes('include-versions')
+        ? { errors: [{ status: 400, code: 'INVALID_REQUEST_PARAMETER', title: 'include-versions' }] }
+        : { id: '321', body: { raw: { value: JSON.stringify({ code: 'A.method', diagramType: 'sequence' }) } } });
+
+      expect((await wrapper.getCustomContentByIdV2('321'))?.value?.code).toBe('A.method');
+      expect((await (wrapper as any).fetchCustomContentByIdV2WithStatus('321')).status).toBe('ok');
+      expect(await wrapper.getCustomContentRawById('321')).toHaveProperty('body');
+      for (const [url] of vi.mocked(forgeRequest).mock.calls) expect(url).not.toContain('include-versions');
     });
 
     it('returns undefined when the v2 API responds 404 with an errors array', async () => {
@@ -980,6 +1073,127 @@ describe('ApWrapper2', () => {
 
       expect(result.directFetchStatus).toBe('other_error');
       expect(vi.mocked(forgeRequest).mock.calls.length).toBe(1);
+    });
+
+    // An orphan on a busy page was re-probed (two listings) on every load,
+    // because a viewer cannot persist the recovery. orphanRecoveryMemo keeps
+    // the outcome per page x orphan id in this browser.
+    describe('remembered probe outcome', () => {
+      const listingUrls = () =>
+        vi.mocked(forgeRequest).mock.calls.map(c => String(c[0])).filter(u => u.includes('/custom-content?type='));
+
+      it('reuses a recovered sibling on the next load without listing the page again', async () => {
+        vi.mocked(forgeRequest)
+          .mockResolvedValueOnce({ errors: [{ status: 404, code: 'NOT_FOUND' }] })
+          .mockResolvedValueOnce({ results: [childWith(recoveredId, orphanId)] })
+          .mockResolvedValueOnce({ results: [] })
+          .mockResolvedValueOnce(happyCustomContent(recoveredId));
+        await wrapper.loadCustomContentWithOrphanRecovery(pageId, orphanId);
+        vi.mocked(forgeRequest).mockClear();
+
+        vi.mocked(forgeRequest)
+          .mockResolvedValueOnce({ errors: [{ status: 404, code: 'NOT_FOUND' }] })
+          .mockResolvedValueOnce(happyCustomContent(recoveredId));
+        const second = await wrapper.loadCustomContentWithOrphanRecovery(pageId, orphanId);
+
+        expect(second.customContent?.id).toBe(recoveredId);
+        expect(second.recoveredFromOrphanId).toBe(orphanId);
+        expect(second.probeResult).toMatchObject({ recoverable: true, candidateCount: 1, fromMemo: true });
+        expect(listingUrls()).toEqual([]);
+        expect(vi.mocked(forgeRequest).mock.calls.length).toBe(2);
+      });
+
+      it('still fetches the stored id first, so a restored original wins over the memo', async () => {
+        vi.mocked(forgeRequest)
+          .mockResolvedValueOnce({ errors: [{ status: 404, code: 'NOT_FOUND' }] })
+          .mockResolvedValueOnce({ results: [childWith(recoveredId, orphanId)] })
+          .mockResolvedValueOnce({ results: [] })
+          .mockResolvedValueOnce(happyCustomContent(recoveredId));
+        await wrapper.loadCustomContentWithOrphanRecovery(pageId, orphanId);
+        vi.mocked(forgeRequest).mockClear();
+
+        vi.mocked(forgeRequest).mockResolvedValueOnce(happyCustomContent(orphanId));
+        const second = await wrapper.loadCustomContentWithOrphanRecovery(pageId, orphanId);
+
+        expect(second.customContent?.id).toBe(orphanId);
+        expect(second.recoveredFromOrphanId).toBeUndefined();
+      });
+
+      it('forgets a remembered sibling that no longer loads and probes again on the same load', async () => {
+        vi.mocked(forgeRequest)
+          .mockResolvedValueOnce({ errors: [{ status: 404, code: 'NOT_FOUND' }] })
+          .mockResolvedValueOnce({ results: [childWith(recoveredId, orphanId)] })
+          .mockResolvedValueOnce({ results: [] })
+          .mockResolvedValueOnce(happyCustomContent(recoveredId));
+        await wrapper.loadCustomContentWithOrphanRecovery(pageId, orphanId);
+        vi.mocked(forgeRequest).mockClear();
+
+        vi.mocked(forgeRequest)
+          .mockResolvedValueOnce({ errors: [{ status: 404, code: 'NOT_FOUND' }] })
+          .mockResolvedValueOnce({ errors: [{ status: 404, code: 'NOT_FOUND' }] })
+          .mockResolvedValueOnce({ results: [] })
+          .mockResolvedValueOnce({ results: [] });
+        const second = await wrapper.loadCustomContentWithOrphanRecovery(pageId, orphanId);
+
+        expect(second.customContent).toBeUndefined();
+        expect(second.probeResult).toMatchObject({ recoverable: false });
+        expect(second.probeResult?.fromMemo).toBeUndefined();
+        expect(listingUrls()).toHaveLength(2);
+      });
+
+      it('reuses "no candidate" without listing the page again', async () => {
+        vi.mocked(forgeRequest)
+          .mockResolvedValueOnce({ errors: [{ status: 404, code: 'NOT_FOUND' }] })
+          .mockResolvedValueOnce({ results: [] })
+          .mockResolvedValueOnce({ results: [] });
+        await wrapper.loadCustomContentWithOrphanRecovery(pageId, orphanId);
+        vi.mocked(forgeRequest).mockClear();
+
+        vi.mocked(forgeRequest).mockResolvedValueOnce({ errors: [{ status: 404, code: 'NOT_FOUND' }] });
+        const second = await wrapper.loadCustomContentWithOrphanRecovery(pageId, orphanId);
+
+        expect(second.customContent).toBeUndefined();
+        expect(second.directFetchStatus).toBe('not_found');
+        expect(second.probeResult).toMatchObject({ recoverable: false, fromMemo: true });
+        expect(vi.mocked(forgeRequest).mock.calls.length).toBe(1);
+      });
+
+      it('does not remember a failed probe', async () => {
+        vi.mocked(forgeRequest)
+          .mockResolvedValueOnce({ errors: [{ status: 404, code: 'NOT_FOUND' }] })
+          .mockResolvedValueOnce({ errors: [{ status: 403, code: 'FORBIDDEN' }] })
+          .mockResolvedValueOnce({ results: [] });
+        await wrapper.loadCustomContentWithOrphanRecovery(pageId, orphanId);
+        vi.mocked(forgeRequest).mockClear();
+
+        vi.mocked(forgeRequest)
+          .mockResolvedValueOnce({ errors: [{ status: 404, code: 'NOT_FOUND' }] })
+          .mockResolvedValueOnce({ results: [] })
+          .mockResolvedValueOnce({ results: [] });
+        const second = await wrapper.loadCustomContentWithOrphanRecovery(pageId, orphanId);
+
+        expect(second.probeResult?.fromMemo).toBeUndefined();
+        expect(listingUrls()).toHaveLength(2);
+      });
+
+      it('keeps outcomes per host page', async () => {
+        vi.mocked(forgeRequest)
+          .mockResolvedValueOnce({ errors: [{ status: 404, code: 'NOT_FOUND' }] })
+          .mockResolvedValueOnce({ results: [] })
+          .mockResolvedValueOnce({ results: [] });
+        await wrapper.loadCustomContentWithOrphanRecovery(pageId, orphanId);
+        vi.mocked(forgeRequest).mockClear();
+
+        vi.mocked(forgeRequest)
+          .mockResolvedValueOnce({ errors: [{ status: 404, code: 'NOT_FOUND' }] })
+          .mockResolvedValueOnce({ results: [childWith(recoveredId, orphanId)] })
+          .mockResolvedValueOnce({ results: [] })
+          .mockResolvedValueOnce(happyCustomContent(recoveredId));
+        const other = await wrapper.loadCustomContentWithOrphanRecovery('999', orphanId);
+
+        expect(other.customContent?.id).toBe(recoveredId);
+        expect(listingUrls()).toHaveLength(2);
+      });
     });
   });
 
@@ -2024,6 +2238,11 @@ describe('ApWrapper2', () => {
       expect(cql).toMatch(/order by lastmodified desc$/);
     });
 
+    it('narrows to the viewer\'s own diagrams with mine', () => {
+      expect(wrapper.buildDiagramSearchCql({ mine: true })).toContain(' and contributor = currentUser()');
+      expect(wrapper.buildDiagramSearchCql({})).not.toContain('contributor');
+    });
+
     it('neutralizes the closing quote so a query cannot break out of the text ~ "..." value', () => {
       const cql = wrapper.buildDiagramSearchCql({ query: 'a" or type="x' });
       // The query survives only as a single quoted literal — the injected `"`
@@ -2205,6 +2424,29 @@ describe('ApWrapper2', () => {
           lastModified: '2026-07-01T00:00:00Z',
         },
       ]);
+    });
+
+    it('withLastUpdater expands the history and returns who saved last and when', async () => {
+      let requestedUrl = '';
+      vi.mocked(forgeRequest).mockImplementation(async (url: string) => {
+        if (url.startsWith('/wiki/rest/api/search')) {
+          requestedUrl = url;
+          return {
+            results: [{
+              content: { id: '502', space: { key: 'OPS' }, history: { lastUpdated: { by: { displayName: 'Jordan Lee' } } } },
+              lastModified: '2026-12-17T00:00:00Z',
+              friendlyLastModified: 'Yesterday',
+            }],
+          };
+        }
+        return { id: '502', title: 'Release flowchart', pageId: '901', body: { raw: { value: JSON.stringify({ diagramType: 'mermaid' }) } } };
+      });
+
+      const hits = await wrapper.searchDiagramsForge({ mine: true, withLastUpdater: true });
+
+      expect(requestedUrl).toContain('expand=content.space,content.history.lastUpdated');
+      expect(decodeURIComponent(requestedUrl)).toContain('contributor = currentUser()');
+      expect(hits[0]).toMatchObject({ contentId: '502', lastUpdatedBy: 'Jordan Lee', friendlyLastModified: 'Yesterday' });
     });
 
     it('returns [] and swallows the error when the search call fails', async () => {
@@ -2572,6 +2814,30 @@ describe('ApWrapper2', () => {
       expect(found.map((a: any) => a.id)).toEqual(['att1']);
     });
 
+    // Orphans on blog posts all read as probe_failed with
+    // "Could not find page with id ...": the probe listed /pages/{blogId}.
+    it('probes orphan recovery under /blogposts/ when the host is a blog post', async () => {
+      setHost({ id: '901', type: 'blogpost' });
+      vi.mocked(forgeRequest).mockResolvedValue({ results: [] });
+
+      const result = await wrapper.probeOrphanRecovery('901', '3916300417');
+
+      const urls = vi.mocked(forgeRequest).mock.calls.map((c) => String(c[0]));
+      expect(urls.filter((u) => u.startsWith('/wiki/api/v2/blogposts/901/custom-content?type='))).toHaveLength(2);
+      expect(urls.some((u) => u.includes('/api/v2/pages/901/'))).toBe(false);
+      expect(result.recoverable).toBe(false);
+    });
+
+    it('still probes /pages/ for another content id than the blog-post host', async () => {
+      setHost({ id: '901', type: 'blogpost' });
+      vi.mocked(forgeRequest).mockResolvedValue({ results: [] });
+
+      await wrapper.probeOrphanRecovery('555', '3916300417');
+
+      const urls = vi.mocked(forgeRequest).mock.calls.map((c) => String(c[0]));
+      expect(urls.filter((u) => u.startsWith('/wiki/api/v2/pages/555/custom-content?type='))).toHaveLength(2);
+    });
+
     it('still reads /pages/ for another content id than the blog-post host', async () => {
       setHost({ id: '901', type: 'blogpost' });
       (forgeGlobalMod.default as any).forgeContext.extension.location = 'https://site.atlassian.net/wiki/spaces/S/blog/1';
@@ -2582,6 +2848,19 @@ describe('ApWrapper2', () => {
       expect(vi.mocked(forgeRequest).mock.calls.map((c) => c[0])).toContain(
         '/wiki/api/v2/pages/555/attachments?filename=zenuml-1.png',
       );
+    });
+
+    it('can distinguish a JSON HTTP error from an empty v2 attachment list', async () => {
+      setHost({ id: '901', type: 'blogpost' });
+      const error = new Error('HTTP 403');
+      vi.mocked(forgeRequest).mockImplementation(async (_url, _method, _data, options) => {
+        if (options?.throwOnHttpError) throw error;
+        return { errors: [{ status: 403 }] };
+      });
+
+      await expect(wrapper.getAttachmentsV2('901', { filename: 'zenuml-1.json' }, {
+        throwOnHttpError: true,
+      })).rejects.toBe(error);
     });
 
     it('creates under blogPostId, not pageId, when the host is a blog post', async () => {

@@ -96,7 +96,7 @@ async function findDraft(identity: TitleDraftIdentity, pageId: string): Promise<
     recordLookup(identity, pageId)
     return null
   }
-  if (!(await canEditPage(pageId, identity.accountId))) {
+  if ((await canEditPage(pageId, identity.accountId)) !== 'yes') {
     recordLookup(identity, pageId)
     return null
   }

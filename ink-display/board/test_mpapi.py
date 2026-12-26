@@ -7,6 +7,7 @@ import datetime as dt
 import io
 import json
 import os
+import socket
 import time
 import unittest
 import urllib.error
@@ -95,6 +96,22 @@ class RequestTest(Base):
         request = self.requests[0]
         self.assertTrue(request.get_header("Authorization").startswith("Basic "))
         self.assertIn("project_id=3373228", request.full_url)
+
+    def test_dns_failures_leave_budget_for_the_first_request_after_recovery(self):
+        dns = urllib.error.URLError(socket.gaierror(8, "nodename nor servname provided, or not known"))
+        self.answer(*[dns] * mpapi.BUDGET_PER_HOUR, "[]")
+        for _ in range(mpapi.BUDGET_PER_HOUR):
+            with self.assertRaises(urllib.error.URLError):
+                mpapi.event_names()
+        self.assertEqual(mpapi.event_names(), [])
+
+    def test_read_timeouts_still_spend_budget(self):
+        self.answer(urllib.error.URLError(TimeoutError("read timed out")))
+        with mock.patch.object(mpapi, "BUDGET_PER_HOUR", 1):
+            with self.assertRaises(urllib.error.URLError):
+                mpapi.event_names()
+            with self.assertRaises(mpapi.MixpanelUnavailable):
+                mpapi.event_names()
 
     def test_the_hourly_budget_stops_calls_before_they_reach_mixpanel(self):
         now = [1_000_000.0]

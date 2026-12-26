@@ -222,6 +222,27 @@ describe('forgeIndex Publish after a failed content write (ADR-0013 5.1)', { tim
     expect(localCopyKeys()).toEqual([]);
   });
 
+  it.each([true, false])('no page edit permission (local-first %s): editor open, plain message, nothing kept or committed', async (flagOn) => {
+    h.flagOn = flagOn;
+    const { NoPageEditPermissionError, NO_PAGE_EDIT_PERMISSION_MESSAGE } = await import('@/features/titleDraft/canEdit');
+    h.saveToPlatform.mockRejectedValue(new NoPageEditPermissionError());
+    const { default: store } = await import('@/model/store2');
+    store.state.diagram.id = '555';
+    (store.state.diagram as any).source = 'custom-content';
+    h.isInserting.mockResolvedValue(false);
+    const save = await loadSaveHandler();
+    await save();
+    expect(h.view.submit).not.toHaveBeenCalled();
+    expect(h.view.close).not.toHaveBeenCalled();
+    expect(h.toast).toHaveBeenCalledWith(expect.objectContaining({ message: NO_PAGE_EDIT_PERMISSION_MESSAGE }));
+    const names = await emitted();
+    expect(names).toContain('save-error');
+    expect(names).not.toContain('save-refused');
+    expect(names).not.toContain('save-failed-transient');
+    expect(names).not.toContain('publish-committing');
+    expect(localCopyKeys()).toEqual([]);
+  });
+
   it('with the flag OFF behaves as release 2: no commit, no local copy (review B2)', async () => {
     h.flagOn = false;
     h.saveToPlatform.mockRejectedValue(Object.assign(new Error('Server'), { status: 503 }));
@@ -365,6 +386,19 @@ describe('forgeIndex Publish after a failed content write (ADR-0013 5.1)', { tim
     expect(names).toContain('save-failed-transient');
     expect(localCopyKeys()).toEqual([]);
     (store.state.diagram as any).isCopy = false;
+  });
+
+  it('publishes the text captured before the first asynchronous check even if the editor changes', async () => {
+    h.saveToPlatform.mockResolvedValue('42');
+    const { default: store } = await import('@/model/store2');
+    const save = await loadSaveHandler();
+    const pending = save();
+    store.state.diagram.code = 'B->C: arrived later';
+    store.state.diagram.title = 'Later edit';
+    await pending;
+    expect(h.saveToPlatform.mock.calls[0][0]).toMatchObject({ code: 'A->B: order', title: 'Checkout' });
+    expect(store.state.diagram.code).toBe('B->C: arrived later');
+    await vi.waitFor(() => expect(h.view.submit).toHaveBeenCalled());
   });
 
   // Review (B2, "flag off = release 2"): a new macro gets no draftKey with the

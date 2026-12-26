@@ -1,10 +1,22 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { reportOrphanObserved, reportOrphanMacroRepaired, diagramKindProps, type ProbeResult } from './orphanTelemetry';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import {
+  reportOrphanObserved,
+  reportOrphanMacroRepaired,
+  diagramKindProps,
+  _setOrphanReportStorageForTest,
+  type ProbeResult,
+} from './orphanTelemetry';
 import { trackEvent } from '@/utils/window';
+import forgeGlobal from '@/model/globals/forgeGlobal';
 
 vi.mock('@/utils/window', () => ({
   trackEvent: vi.fn(),
 }));
+
+// Most specs below check one event's payload; run them with no day storage so
+// the once-a-day rule (covered in its own describe) never drops their event.
+beforeEach(() => _setOrphanReportStorageForTest(() => null));
+afterEach(() => _setOrphanReportStorageForTest(null));
 
 function fakeProbe(overrides: Partial<ProbeResult> = {}): ProbeResult {
   return {
@@ -326,5 +338,92 @@ describe('orphan telemetry property names', () => {
     expect(typeof props.probe_error_message).toBe('string');
     expect(props).not.toHaveProperty('probe_error');
     expect(props).not.toHaveProperty('recovered_id');
+  });
+});
+
+describe('reportOrphanObserved — once per browser, page, orphan, outcome and day', () => {
+  function memStorage() {
+    const data: Record<string, string> = {};
+    return {
+      getItem: (k: string) => (k in data ? data[k] : null),
+      setItem: (k: string, v: string) => { data[k] = v; },
+    };
+  }
+  const orphanCalls = () =>
+    vi.mocked(trackEvent).mock.calls.filter(c => c[1] === 'customcontent_orphan_observed');
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    const storage = memStorage();
+    _setOrphanReportStorageForTest(() => storage);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('sends the first report and drops repeats of the same outcome that day', () => {
+    const probe = fakeProbe({ recoverable: false });
+    reportOrphanObserved('p1', 'o1', 'sequence', probe);
+    reportOrphanObserved('p1', 'o1', 'sequence', probe);
+    reportOrphanObserved('p1', 'o1', 'sequence', probe);
+    expect(orphanCalls()).toHaveLength(1);
+  });
+
+  it('still sends another orphan id, another page, and a changed outcome', () => {
+    reportOrphanObserved('p1', 'o1', 'sequence', fakeProbe({ recoverable: false }));
+    reportOrphanObserved('p1', 'o2', 'sequence', fakeProbe({ recoverable: false }));
+    reportOrphanObserved('p2', 'o1', 'sequence', fakeProbe({ recoverable: false }));
+    reportOrphanObserved('p1', 'o1', 'sequence', fakeProbe({ recoverable: true, candidateCount: 1 }), {
+      recoveryUsed: true,
+      recoveredId: 'r1',
+    });
+    reportOrphanObserved('p1', 'o1', 'sequence', fakeProbe({ recoverable: 'probe_failed' }));
+    expect(orphanCalls()).toHaveLength(5);
+  });
+
+  it('sends again on the next UTC day', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-19T10:00:00Z'));
+    reportOrphanObserved('p1', 'o1', 'sequence', fakeProbe({ recoverable: false }));
+    vi.setSystemTime(new Date('2026-12-20T00:00:01Z'));
+    reportOrphanObserved('p1', 'o1', 'sequence', fakeProbe({ recoverable: false }));
+    expect(orphanCalls()).toHaveLength(2);
+  });
+
+  it('sends every time when the browser cannot remember', () => {
+    _setOrphanReportStorageForTest(() => null);
+    reportOrphanObserved('p1', 'o1', 'sequence', fakeProbe({ recoverable: false }));
+    reportOrphanObserved('p1', 'o1', 'sequence', fakeProbe({ recoverable: false }));
+    expect(orphanCalls()).toHaveLength(2);
+  });
+
+  it('never drops a transient fetch failure (customcontent_fetch_unavailable)', () => {
+    const detail = { directFetch: { directFetchStatus: 'other_error' as const, directFetchHttpStatus: 429 } };
+    reportOrphanObserved('p1', 'o1', 'sequence', undefined, detail);
+    reportOrphanObserved('p1', 'o1', 'sequence', undefined, detail);
+    expect(vi.mocked(trackEvent).mock.calls.filter(c => c[1] === 'customcontent_fetch_unavailable')).toHaveLength(2);
+  });
+});
+
+describe('reportOrphanObserved — probe source and host type', () => {
+  beforeEach(() => vi.clearAllMocks());
+  afterEach(() => { (forgeGlobal as any).forgeContext = undefined; });
+
+  it('marks a live probe and keeps page_children_total', () => {
+    reportOrphanObserved('p1', 'o1', 'sequence', fakeProbe({ recoverable: false, pageChildrenTotal: 4 }));
+    expect(trackEvent).toHaveBeenCalledWith('o1', 'customcontent_orphan_observed', 'warning',
+      expect.objectContaining({ probe_source: 'live', page_children_total: 4 }));
+  });
+
+  it('marks a remembered outcome and omits page_children_total', () => {
+    reportOrphanObserved('p1', 'o1', 'sequence', { ...fakeProbe({ recoverable: false }), fromMemo: true });
+    const props = vi.mocked(trackEvent).mock.calls[0][3] as Record<string, unknown>;
+    expect(props.probe_source).toBe('memo');
+    expect(props).not.toHaveProperty('page_children_total');
+  });
+
+  it('sends the host content type so blog-post orphans can be told apart', () => {
+    (forgeGlobal as any).forgeContext = { extension: { content: { id: 'p1', type: 'blogpost' } } };
+    reportOrphanObserved('p1', 'o1', 'sequence', fakeProbe({ recoverable: 'probe_failed' }));
+    expect(trackEvent).toHaveBeenCalledWith('o1', 'customcontent_orphan_observed', 'warning',
+      expect.objectContaining({ host_content_type: 'blogpost' }));
   });
 });

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { unwrapMirrorBody, handleBodies, handleReport, mergeStats, conversionStatsProps } from './service';
+import { handleReport, mergeStats, conversionStatsProps } from './service';
 import { mixpanelImportServiceEvents } from '../service/mixpanelService';
 
 vi.mock('../service/mixpanelService', () => ({
@@ -17,77 +17,7 @@ vi.mock('../metrics-cache/snapshot/common', async (importOriginal) => {
   };
 });
 
-/**
- * The D1 mirror stores `JSON.stringify(customContent.body)` — the whole
- * Confluence body OBJECT (`forge-custom-content.ts:101`), not the diagram
- * JSON. Handing that column straight to `POST /custom-content` produced a
- * double-wrapped Full custom content whose ADF looked perfect and whose macro
- * rendered nothing (observed on full-stg custom content 139755553,
- * 2026-08-11). All 7126 Lite rows in staging carry the wrapper — it is the
- * shape the writer always produces, not a legacy variant.
- */
-describe('unwrapMirrorBody', () => {
-  const diagram = JSON.stringify({ diagramType: 'sequence', code: 'A.method()' });
-
-  it('returns the raw value out of the stored Confluence body object', () => {
-    const stored = JSON.stringify({ raw: { representation: 'raw', value: diagram } });
-    expect(unwrapMirrorBody(stored)).toBe(diagram);
-  });
-
-  it('ignores sibling expansion keys Confluence adds next to `raw`', () => {
-    const stored = JSON.stringify({
-      raw: { representation: 'raw', value: diagram },
-      _expandable: { storage: '', view: '' },
-    });
-    expect(unwrapMirrorBody(stored)).toBe(diagram);
-  });
-
-  it('keeps a graph body byte-identical, mxfile XML and all', () => {
-    const graph = JSON.stringify({
-      diagramType: 'graph',
-      graphXml: '<mxfile host="x"><diagram id="a">…</diagram></mxfile>',
-    });
-    const stored = JSON.stringify({ raw: { representation: 'raw', value: graph } });
-    expect(unwrapMirrorBody(stored)).toBe(graph);
-  });
-
-  // Anything else is a shape this code has never seen. Return null so the id
-  // lands in `missing` and the job counts it as skipped — creating content
-  // from an unrecognised shape is how the double-wrap defect shipped.
-  it('returns null when the stored column is not the expected shape', () => {
-    expect(unwrapMirrorBody(diagram)).toBeNull();
-    expect(unwrapMirrorBody('not json at all')).toBeNull();
-    expect(unwrapMirrorBody(JSON.stringify({ raw: { representation: 'raw' } }))).toBeNull();
-    expect(unwrapMirrorBody(JSON.stringify({ storage: { value: diagram } }))).toBeNull();
-    expect(unwrapMirrorBody('')).toBeNull();
-  });
-});
-
-/**
- * The mirror has no tenant column — `CustomContent` is keyed by
- * (contentId, appId) and `spaceId` counts up per site, so contentIds from a
- * different Confluence site resolve just as well. The claimed job is the only
- * tenant scope available.
- */
-describe('handleBodies tenant scope', () => {
-  const stored = JSON.stringify({
-    raw: { representation: 'raw', value: JSON.stringify({ diagramType: 'sequence', code: 'A.b()' }) },
-  });
-
-  /** D1 double: `first()` answers the job lookup, `all()` the body select. */
-  function dbWith(job: { id: string } | null) {
-    return {
-      prepare: vi.fn(() => ({
-        bind: vi.fn(() => ({
-          first: vi.fn(async () => job),
-          all: vi.fn(async () => ({
-            results: [{ contentId: '111', body: stored, title: 't', diagramType: 'sequence', versionNumber: 1 }],
-          })),
-        })),
-      })),
-    };
-  }
-
+describe('handleReport', () => {
   /** report path: `first()` reads the prior row, `run()` applies the update. */
   const reportDb = (statsJson: string | null = null, pageOffset = 0) => ({
     prepare: vi.fn(() => ({
@@ -96,25 +26,6 @@ describe('handleBodies tenant scope', () => {
         run: vi.fn(async () => ({ meta: { changes: 1 } })),
       })),
     })),
-  });
-
-  const post = (body: unknown) =>
-    new Request('https://x/conversion/bodies', { method: 'POST', body: JSON.stringify(body) });
-
-  it('rejects a request with no jobId before touching the mirror', async () => {
-    const db = dbWith({ id: 'job-1' });
-    const res = await handleBodies(post({ contentIds: ['111'] }), { DB: db } as never, {} as never);
-    expect(res.status).toBe(400);
-    expect(db.prepare).not.toHaveBeenCalled();
-  });
-
-  it("rejects a jobId that is not this tenant's claimed job", async () => {
-    const res = await handleBodies(
-      post({ jobId: 'someone-elses-job', contentIds: ['111'] }),
-      { DB: dbWith(null) } as never,
-      {} as never,
-    );
-    expect(res.status).toBe(403);
   });
 
   it('emits one deduplicated completion event carrying the job counts', async () => {
@@ -155,7 +66,7 @@ describe('handleBodies tenant scope', () => {
 
   it('maps every stats key to a snake_case convert_ property and keeps its value type', () => {
     const props = conversionStatsProps({
-      pagesTotal: 3, pagesSucceeded: 2, pagesFailed: 1, macrosConverted: 5,
+      pagesTotal: 3, pagesSucceeded: 2, pagesFailed: 1, pagesSkippedUnpublishedEdits: 2, pagesSkippedNotCurrent: 4, pagesSkippedMovedAway: 6, macrosConverted: 5,
       macrosSkippedEmbed: 1, macrosSkippedAsyncApi: 0, macrosSkippedUnknownKey: 2, macrosSkippedBodyMissing: 4,
       dryRun: true,
     });
@@ -163,6 +74,9 @@ describe('handleBodies tenant scope', () => {
       convert_pages_total: 3,
       convert_pages_succeeded: 2,
       convert_pages_failed: 1,
+      convert_pages_skipped_unpublished_edits: 2,
+      convert_pages_skipped_not_current: 4,
+      convert_pages_skipped_moved_away: 6,
       convert_macros_converted: 5,
       convert_macros_skipped_embed: 1,
       convert_macros_skipped_asyncapi: 0,
@@ -202,17 +116,6 @@ describe('handleBodies tenant scope', () => {
       {} as never,
     );
     expect(mixpanelImportServiceEvents).not.toHaveBeenCalled();
-  });
-
-  it('returns unwrapped bodies for a claimed job', async () => {
-    const res = await handleBodies(
-      post({ jobId: 'job-1', contentIds: ['111'] }),
-      { DB: dbWith({ id: 'job-1' }) } as never,
-      {} as never,
-    );
-    expect(res.status).toBe(200);
-    const payload = (await res.json()) as { contents: Record<string, { body: string }> };
-    expect(JSON.parse(payload.contents['111'].body)).toEqual({ diagramType: 'sequence', code: 'A.b()' });
   });
 });
 
@@ -267,6 +170,64 @@ describe('handleReport requeue', () => {
     expect(args[7]).toBe(25);
     // A mid-flight batch is not a completion.
     expect(mixpanelImportServiceEvents).not.toHaveBeenCalled();
+  });
+
+  it('keeps the page list of a space job, so every tick works through the same list', async () => {
+    const bind = vi.fn((..._args: unknown[]) => ({
+      first: vi.fn(async () => ({ statsJson: null, pageOffset: 0 })),
+      run: vi.fn(async () => ({ meta: { changes: 1 } })),
+    }));
+    const env = { DB: { prepare: vi.fn(() => ({ bind })) } } as never;
+    const res = await handleReport(
+      reportRequest({ jobId: 'job-1', status: 'requeue', pagesProcessed: 2, pageIds: ['1', '2', '3'] }), env, {} as never,
+    );
+    expect(res.status).toBe(200);
+    expect(bind.mock.calls[1]).toContain('["1","2","3"]');
+    const bad = await handleReport(
+      reportRequest({ jobId: 'job-1', status: 'requeue', pageIds: ['1', 'x'] }), env, {} as never,
+    );
+    expect(bad.status).toBe(400);
+  });
+
+  it('appends each batch of page results to the ones it has', async () => {
+    const bind = vi.fn((..._args: unknown[]) => ({
+      first: vi.fn(async () => ({ statsJson: null, pageOffset: 1, pageResults: '[["1","pagesSucceeded",7,8]]' })),
+      run: vi.fn(async () => ({ meta: { changes: 1 } })),
+    }));
+    const env = { DB: { prepare: vi.fn(() => ({ bind })) } } as never;
+    const res = await handleReport(
+      reportRequest({ jobId: 'job-1', status: 'done', pageResults: [['2', 'pagesFailed', 3, null]] }), env, {} as never,
+    );
+    expect(res.status).toBe(200);
+    expect(bind.mock.calls[1]).toContain('[["1","pagesSucceeded",7,8],["2","pagesFailed",3,null]]');
+  });
+
+  it.each([
+    ['a title in place of the outcome', [['2', 'Quarterly plan', 3, null]]],
+    ['an extra field', [['2', 'pagesFailed', 3, null, 'Quarterly plan']]],
+    ['text as a version', [['2', 'pagesFailed', 'Quarterly plan', null]]],
+    ['an id that is not a number', [['x', 'pagesFailed', 3, null]]],
+  ])('refuses page results with %s', async (_what, pageResults) => {
+    const prepare = vi.fn();
+    const res = await handleReport(
+      reportRequest({ jobId: 'job-1', status: 'done', pageResults }), { DB: { prepare } } as never, {} as never,
+    );
+    expect(res.status).toBe(400);
+    expect(prepare).not.toHaveBeenCalled();
+  });
+
+  it('ends as failed when any page of any batch failed', async () => {
+    const bind = vi.fn((..._args: unknown[]) => ({
+      first: vi.fn(async () => ({ statsJson: '{"pagesTotal":25,"pagesFailed":1}', pageOffset: 25 })),
+      run: vi.fn(async () => ({ meta: { changes: 1 } })),
+    }));
+    const res = await handleReport(
+      reportRequest({ jobId: 'job-1', status: 'done', stats: { pagesTotal: 3, pagesFailed: 0 } }),
+      { DB: { prepare: vi.fn(() => ({ bind })) } } as never,
+      {} as never,
+    );
+    expect(await res.json()).toEqual({ ok: true, status: 'failed' });
+    expect(bind.mock.calls[1]).toEqual(expect.arrayContaining(['failed', 'pages_failed']));
   });
 
   it('rejects a status that is neither terminal nor requeue', async () => {

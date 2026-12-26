@@ -62,9 +62,11 @@ migrations_dir = "functions/migrations"
 binding = "CLIENT_INSTALLATION_KV"
 id = "a1252fa9b51f4b87a462413bd4fd2f27"
 
+# Staging bucket, separate from the production `atlassian-events` (same 7-day
+# expiry rule). Staging and PR preview must not write production objects.
 [[ env.production.r2_buckets ]]
 binding = "EVENT_BUCKET"
-bucket_name = "atlassian-events"
+bucket_name = "atlassian-events-stg"
 
 # Dedicated snapshot bucket: the shared EVENT_BUCKET expires every object after
 # 7 days, which cannot satisfy the 90-day macro-count diagnostic history.
@@ -76,9 +78,11 @@ bucket_name = "conf-macro-count-snapshots-stg"
 binding = "confluence_plugin_features"
 id = "9531a58d3f5b47a6af77750240c09548"
 
+# Non-production licence store "SPACE_LICENSE_KV_preview", also used by local dev.
+# Never the production namespace: a test-mode payment writes a licence here.
 [[env.production.kv_namespaces]]
 binding = "SPACE_LICENSE_KV"
-id = "8969e8528105403bb2d9adca9fc16567"
+id = "e56fcb64cca74e10aac68e1d57b6c05b"
 
 # Embed deeplink preview images (functions/i/, functions/d/,
 # functions/deeplink-ticket.ts). TTL'd PNG blobs only — no ticket data is
@@ -156,7 +160,7 @@ id = "a1252fa9b51f4b87a462413bd4fd2f27"
 
 [[ env.preview.r2_buckets ]]
 binding = "EVENT_BUCKET"
-bucket_name = "atlassian-events"
+bucket_name = "atlassian-events-stg"
 
 [[ env.preview.r2_buckets ]]
 binding = "MACRO_COUNT_SNAPSHOT_BUCKET"
@@ -168,7 +172,7 @@ id = "9531a58d3f5b47a6af77750240c09548"
 
 [[env.preview.kv_namespaces]]
 binding = "SPACE_LICENSE_KV"
-id = "8969e8528105403bb2d9adca9fc16567"
+id = "e56fcb64cca74e10aac68e1d57b6c05b"
 
 [[env.preview.kv_namespaces]]
 binding = "DEEPLINK_KV"

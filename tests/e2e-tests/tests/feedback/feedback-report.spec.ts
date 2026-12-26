@@ -100,7 +100,7 @@ import { frameWithTestId } from '../../helpers/byline.js';
 // file per test only when it declares parallel mode).
 test.describe.configure({ mode: 'parallel' });
 
-test.describe('Feedback reporting', { tag: ['@test:feedback-report', '@variant:lite', '@variant:full', '@variant:diagramly', '@modal', '@editor', '@viewer', '@fullscreen', '@feedback', '@feature:feedback-report', '@interface:editor', '@scenario:feedback-report:editor', '@interface:fullscreen-viewer', '@scenario:feedback-report:fullscreen-viewer', '@interface:inline-viewer', '@scenario:feedback-report:inline-viewer', '@interface:export-workspace', '@scenario:feedback-report:export-workspace'] }, () => {
+test.describe('Feedback reporting', { tag: ['@test:feedback-report', '@variant:lite', '@variant:full', '@variant:diagramly', '@modal', '@editor', '@viewer', '@fullscreen', '@feedback', '@feature:feedback-report', '@interface:editor', '@scenario:feedback-report:editor', '@interface:fullscreen-viewer', '@scenario:feedback-report:fullscreen-viewer', '@interface:inline-viewer', '@scenario:feedback-report:inline-viewer', '@interface:export-workspace', '@scenario:feedback-report:export-workspace', '@feature:fullscreen-navigation', '@scenario:fullscreen-navigation:inline-viewer'] }, () => {
   test.skip(!testConfig.isForge, 'Feedback reporting is Forge-only');
   test.skip(!testConfig.macros.includes('sequence'), 'sequence macro required');
   // File-wide, not just the backend-write test — see the file header for why.
@@ -220,7 +220,7 @@ test.describe('Feedback reporting', { tag: ['@test:feedback-report', '@variant:l
     // diagram-comments-enabled is on for every development and staging
     // install, and the test user can comment on the page, so the viewer shows
     // the Comment button (in the viewer header row, Figma 07.10) and renames
-    // this trigger "Report a bug" (F82).
+    // this trigger "Report a bug" (F84).
     await expect(pageHostTrigger).toHaveAttribute('aria-label', 'Report a bug');
     await expect(macroFrame.locator('.viewer-top-actions [data-testid="comment-trigger"]')).toBeVisible();
 

@@ -200,6 +200,22 @@ export const CATEGORIES = [
     ]
   },
   {
+    "id": "document-export",
+    "description": "Confluence PDF / Word / email export of a diagram (adfExport). Verifies a diagram with no PNG exports a placeholder, not an error; a diagram whose PNG backup exists exports the image.",
+    "variants": [
+      "lite"
+    ],
+    "dependencies": [],
+    "positive_examples": [
+      "render/document-export.spec.ts",
+      "a diagram with no PNG exports a placeholder, not an error",
+      "a diagram whose PNG backup exists exports the image"
+    ],
+    "negative_examples": [
+      "Changes confined to the in-app Export PNG dialog, which downloads a PNG and does not go through adfExport."
+    ]
+  },
+  {
     "id": "draft-only-binding-fork",
     "description": "REGRESSION #169 \u2014 draft-only binding updates in place (no fork). Verifies edit-via-modal of a draft-only-bound macro closes cleanly and does not fork.",
     "variants": [
@@ -862,7 +878,7 @@ export const CATEGORIES = [
   },
   {
     "id": "viewer-actions",
-    "description": "Viewer toolbar actions. Verifies viewer-actions:0 \u2014 Sequence Fullscreen opens fullscreen viewer modal; viewer-actions:1 \u2014 Sequence Export opens an export UI; viewer-actions:2 \u2014 Sequence Copy Code puts source on clipboard; viewer-actions:3 \u2014 Sequence Versions logs version metadata; viewer-actions:4 \u2014 Graph Fullscreen opens fullscreen viewer modal.",
+    "description": "Viewer toolbar actions. Verifies viewer-actions:0 \u2014 Sequence Fullscreen opens fullscreen viewer modal; viewer-actions:1 \u2014 Sequence Export opens an export UI; viewer-actions:2 \u2014 Sequence Copy Code puts source on clipboard; viewer-actions:3 \u2014 Sequence version history offers Code and starts with View changes off; viewer-actions:4 \u2014 Graph Fullscreen opens fullscreen viewer modal.",
     "variants": [
       "lite",
       "full",
@@ -876,7 +892,7 @@ export const CATEGORIES = [
       "viewer-actions:0 \u2014 Sequence Fullscreen opens fullscreen viewer modal",
       "viewer-actions:1 \u2014 Sequence Export opens an export UI",
       "viewer-actions:2 \u2014 Sequence Copy Code puts source on clipboard",
-      "viewer-actions:3 \u2014 Sequence Versions logs version metadata",
+      "viewer-actions:3 \u2014 Sequence version history offers Code and starts with View changes off",
       "viewer-actions:4 \u2014 Graph Fullscreen opens fullscreen viewer modal",
       "viewer-actions:5 \u2014 Graph Export opens the shared Export PNG modal"
     ],

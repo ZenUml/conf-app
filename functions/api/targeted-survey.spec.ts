@@ -76,7 +76,7 @@ function harness() {
       method, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     }), env, data: { forgeContext: fit } } as any);
   };
-  return { run, leases, responses, setRevision: (revision: number) => { config = { ...config, revision }; },
+  return { env, run, leases, responses, setRevision: (revision: number) => { config = { ...config, revision }; },
     setConfig: (value: object) => { config = { ...config, ...value }; },
     setDbUnavailable: () => { unavailable = true; } };
 }
@@ -88,6 +88,72 @@ const submission = (token: string, revision = 1) => ({ ...attempt(revision), cla
 
 describe('targeted survey revision lease', () => {
   beforeEach(() => vi.useRealTimers());
+
+  it('overlaps the two KV reads on an unassigned site instead of adding their latencies', async () => {
+    vi.useFakeTimers();
+    try {
+      const get = vi.fn(() => new Promise(resolve => setTimeout(() => resolve(null), 40)));
+      const response = onRequestGet({
+        env: { ...harness().env, SPACE_LICENSE_KV: { get }, KV_FEATURE_FLAGS: { get } },
+        request: new Request('https://example.test/api/targeted-survey', { headers: { 'x-forge-oauth-user': 'fixture' } }),
+        data: { forgeContext: { ...identity, forgeAppId: LITE, invocationSource: 'frontend', siteUrl: 'https://example.atlassian.net' } },
+      } as never);
+      const returned = vi.fn();
+      void Promise.resolve(response).then(returned);
+      await vi.advanceTimersByTimeAsync(40);
+      expect(get).toHaveBeenCalledTimes(2);
+      expect(returned).toHaveBeenCalledOnce();
+      expect(await (await response).json()).toEqual({ survey: null });
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('bounds the wait for a stalled assignment at 500 ms', async () => {
+    vi.useFakeTimers();
+    try {
+      const response = onRequestGet({
+        env: { ...harness().env, SPACE_LICENSE_KV: { get: async () => null }, KV_FEATURE_FLAGS: { get: () => new Promise(() => {}) } },
+        request: new Request('https://example.test/api/targeted-survey', { headers: { 'x-forge-oauth-user': 'fixture' } }),
+        data: { forgeContext: { ...identity, forgeAppId: LITE, invocationSource: 'frontend', siteUrl: 'https://example.atlassian.net' } },
+      } as never);
+      const returned = vi.fn();
+      void Promise.resolve(response).then(returned);
+      await vi.advanceTimersByTimeAsync(499);
+      expect(returned).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(returned).toHaveBeenCalledOnce();
+      expect(await (await response).json()).toEqual({ survey: null, WELCOME_SKIP: { reason: 'pilot_assignment_timeout' } });
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('keeps a matching survey available when Lite pilot storage fails', async () => {
+    const get = vi.fn().mockRejectedValue(new Error('unavailable'));
+    const response = await onRequestGet({
+      env: { ...harness().env, KV_FEATURE_FLAGS: { get } },
+      request: new Request('https://example.test/api/targeted-survey', { headers: { 'x-forge-oauth-user': 'fixture' } }),
+      data: { forgeContext: { ...identity, forgeAppId: LITE, invocationSource: 'frontend', siteUrl: 'https://example.atlassian.net' } },
+    } as never);
+    expect(get.mock.calls).toEqual([['welcome:pilot:v1:example']]);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ survey: { uuid: campaign.uuid } });
+  });
+
+  it('does not hold a matching Lite survey open for a stalled pilot store', async () => {
+    vi.useFakeTimers();
+    try {
+      const pending = onRequestGet({
+        env: { ...harness().env, KV_FEATURE_FLAGS: { get: () => new Promise(() => {}) } },
+        request: new Request('https://example.test/api/targeted-survey', { headers: { 'x-forge-oauth-user': 'fixture' } }),
+        data: { forgeContext: { ...identity, forgeAppId: LITE, invocationSource: 'frontend', siteUrl: 'https://example.atlassian.net' } },
+      } as never);
+      const returned = vi.fn();
+      void Promise.resolve(pending).then(returned);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(returned).toHaveBeenCalledOnce();
+      expect(await (await pending).json()).toMatchObject({ survey: { uuid: campaign.uuid } });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it('serves only the matching verified Lite and Full users', async () => {
     const api = harness();

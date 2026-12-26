@@ -1,3 +1,4 @@
+import { resolveIdentity } from './forgeIdentity';
 import { getPresetById } from '@/sandbox/presets';
 import * as renderPerf from '@/utils/analytics/renderPerf';
 
@@ -346,9 +347,14 @@ export async function navigateToPage(spaceKey: string, pageId: string) {
 // Deriving them from the running iframe's own address avoids hardcoding an
 // environment-specific app/environment id pair that would break across
 // dev/staging/prod.
-export function buildAppPageUrl(route: string): string | undefined {
+export function buildAppPageUrl(route: string, context?: { localId?: string; environmentId?: string }): string | undefined {
   try {
     const segments = window.location.pathname.split('/').filter(Boolean);
+    // Forge Tunnel serves the banner at the loopback root, without a CDN path.
+    if (!segments.length && window.location.hostname === 'localhost' && context?.environmentId) {
+      const identity = resolveIdentity(context);
+      if (identity) return `/wiki/apps/${identity.appId}/${identity.environmentId}/${route}`;
+    }
     const [appId, environmentId] = segments;
     if (!appId || !environmentId) return undefined;
     return `/wiki/apps/${appId}/${environmentId}/${route}`;

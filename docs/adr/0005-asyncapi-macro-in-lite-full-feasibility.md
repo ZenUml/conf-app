@@ -244,15 +244,11 @@ before the converter is allowed to *point pages at it*.
 5. Diagramly carries the same broad strip and is a **separate** decision — "Full enables AsyncAPI"
    does not imply it.
 
-**Half 2 — enable migration (both edits in one commit, never one alone)**
+**Half 2 — enable migration**
 
 6. Delete the asyncapi guard in `mapLiteMacroKey()` and its test
    `refuses asyncapi while Full has no AsyncAPI macro module`.
-7. Add `'zenuml-asyncapi-macro-lite'` to `LITE_DISCOVERY_MACRO_KEYS`. Adding it *without* step 6
-   breaks the cursorless sweep: an unconvertible key matches the same pages forever, and a batch
-   made only of such pages yields `macrosConverted === 0`, which `shouldRequeue` reads as "nothing
-   left to do" — the job reports `done` with convertible pages unmigrated. The test
-   `every discovery key is one mapLiteMacroKey can actually convert` pins this pairing.
+7. Nothing to add to the space search: it already finds every Lite macro, convertible or not.
 8. `macrosSkippedAsyncApi` goes to zero for new jobs. Keep the field and its `sanitizeStats`
    allow-list entry so historical reports still render.
 

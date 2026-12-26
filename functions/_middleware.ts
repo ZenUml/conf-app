@@ -35,13 +35,16 @@ export const AUTHENTICATED_PATHS = [
   '/activation-prepared',
   '/magic-writeback',
   '/api/title-draft',
+  '/api/plan-usage',
   // FIT only. Guest and anonymous viewers send no user token, so the handler
   // must never ask for one.
   '/graph-icon-proxy',
   '/api/diagram-impact',
   '/api/feedback-report',
+  '/api/csat-followup',
   '/api/fullscreen-recovery',
   '/api/targeted-survey',
+  '/api/welcome-pilot',
   // Conversion queue endpoints re-verify the FIT themselves, but the claim
   // response's app identity (environmentId for the ADF extensionKey rewrite)
   // is read from the middleware-populated forgeContext — without this entry
@@ -138,7 +141,10 @@ export const authMiddleware: PagesFunction<Env, string, ForgeRequestData> = asyn
     if (AUTHENTICATED_PATHS.some(path => path === '/api/fullscreen-recovery'
       ? pathname === path || pathname === `${path}/`
       : pathname.startsWith(path))) {
-      const response = await authenticate({request, env, data});
+      // The CSAT lookup runs on ordinary page loads. Verify its FIT without
+      // writing the already-observed site on every read.
+      const csatLookup = request.method === 'GET' && pathname.startsWith('/api/csat-followup');
+      const response = await authenticate({ request, env, data, observeSite: !csatLookup && !pathname.startsWith('/api/welcome-pilot') });
       if(response.status !== 200) {
         return isDeeplinkTicket ? withDeeplinkTicketCors(response) : response;
       }

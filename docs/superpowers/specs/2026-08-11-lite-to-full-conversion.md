@@ -33,9 +33,9 @@ tools/lite2full/enqueue.py            vendor admin, local. wrangler d1 insert ->
         │
         ▼
 ConversionJob (D1, migration 0016)    queued → claimed → done | failed
-        ▲ claim/report                          ▲ bodies
-        │                                       │
-functions/conversion/{claim,bodies,report}.ts   FIT-authed (middleware), Full-app-only allowlist
+        ▲ claim/report
+        │
+functions/conversion/{claim,report}.ts          FIT-authed (middleware), Full-app-only allowlist
         ▲ invokeRemote (FIT carries install identity)
         │
 src/lite-full-conversion.ts           Full app scheduledTrigger (hourly)
@@ -48,9 +48,12 @@ Token model: same as `macro-count-snapshot.ts` — the scheduled function holds 
 Confluence and `invokeRemote` for our backend; the backend never mints tokens and identifies the
 tenant from the FIT, never from the request body.
 
-Bodies come from the D1 `CustomContent`/`CustomContentVersion` mirror (37,807 Lite rows, live),
-not from cross-app Confluence reads — custom-content types are app-namespaced and cross-app
-readability is unverified; the mirror sidesteps the question.
+Diagram bodies are read from Confluence by the Full app, at their current version (changed
+2026-12-23; before, they came from the D1 mirror). An app can read another app's custom content on
+the same site: measured `asApp` for the list endpoint
+([probe, 2026-12-08](2026-12-07-sample-page-new-install-design.md)), and by id as the signed-in user
+from inside a Full iframe on 2026-12-23. By id with `asApp` is not measured yet. The mirror is best
+effort, so it could be missing or behind.
 
 ## ADF rewrite (verified against a live capture)
 
@@ -99,14 +102,46 @@ demand signal. Graph DrawIO preview attachments are page-scoped and survive the 
 
 - Page update goes through the normal version mechanism: one version bump per page, rollback =
   restore previous version.
-- `dryRun` jobs walk everything and report the per-page plan without creating content or
-  updating pages.
+- The job keeps one record per page in `ConversionJob.pageResults`: page id, outcome, version before
+  and version after; no title or content. `enqueue.py pages --job <id>` prints it. A `pagesFailed`
+  page can still have been published when the answer got lost: compare its version with the record.
+- `dryRun` jobs make the same plan as a real job, stop before the first write, and report the same
+  counts.
+- A space job lists its pages on the first tick and stores that list on the job. Every later tick
+  takes the next slice, so each page is processed and counted once. Pages created after that are not
+  included; run the job again for them. The list holds only what search returns to the
+  app; content it cannot see is not counted.
+- A job with a failed page in any batch ends as `failed` (`pages_failed`). Running it again converts
+  only what is left.
 - Idempotence: a page whose ZenUML extension nodes are already Full-keyed contributes zero
-  rewrites; re-running a job is safe.
+  rewrites. Each copy stores `liteSource: { contentId, version }` in its body, and a retry reuses a
+  copy on the page whose body is identical, so a failed attempt is not duplicated.
+- Unpublished edits: a page whose draft differs from the published page in title or body is skipped
+  and counted, checked before the first write and again just before publishing. The gap between that
+  last check and the publish cannot be closed; agree a no-edit window with the customer.
+- Archived or deleted pages: a page that is not `current` is skipped and counted, checked when its
+  turn comes and again just before publishing. Measured 2026-12-23 as a signed-in user: an archived
+  page reads as 200 `archived` and refuses the update with 404; a deleted page answers 404 to both.
+  A page the app may not read also answers 404 and lands in the same count.
+- Pages that leave the space: a space job lists its pages once and works for one hour per 25 pages. A
+  listed page that is in another space when its turn comes, or just before publishing, is skipped and
+  counted. Each tick looks the space id up from the job's space key.
 - The claim endpoint only hands a job to the Full app (`appId` allowlist from the verified FIT)
   and only for the FIT's own `cloudId`.
 - Lite custom content is left untouched (no deletes in v1) — orphaned Lite rows are cleanup for
   a later phase, after conversions are proven stable.
+
+## Tell the customer before migrating
+
+Get the customer's agreement to these before a job is queued; the report cannot show them.
+
+| After the migration | Example |
+|---|---|
+| An embedded diagram keeps showing the old picture | Page A's diagram moves to Full; page B embeds it with the Lite Embed macro. Someone edits it on page A. A shows the new picture, B keeps the old one, with no warning |
+| One diagram used on several pages becomes one copy per page | Pages A and B use the same Lite diagram. Each gets its own Full copy. An edit on A no longer reaches B |
+
+The job report counts Embed macros (`macrosSkippedEmbed`) on the pages it visits; it does not say which
+diagrams they show.
 
 ## Verification plan
 

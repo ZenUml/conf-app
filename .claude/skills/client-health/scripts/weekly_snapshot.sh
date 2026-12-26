@@ -1,12 +1,23 @@
 #!/bin/bash
 # Weekly editor-share snapshot: rank all sites, commit the JSON to the private repo.
 # The private repo holds tenant names; this script holds none.
-# Usage: weekly_snapshot.sh [--dry-run]   (dry run: build the file, do not commit or push)
+# Usage: weekly_snapshot.sh [--dry-run] [--until YYYY-MM-DD]
+#   --dry-run  build the file, do not commit or push
+#   --until    backfill the week ending on that day (licence labels stay today's)
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../../.." && pwd)"
 PRIV="$REPO/private"
 DAY="$(date -u +%F)"
+DRY=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --dry-run) DRY=1 ;;
+    --until) DAY="${2:?--until needs YYYY-MM-DD}"; shift ;;
+    *) echo "unknown argument: $1" >&2; exit 2 ;;
+  esac
+  shift
+done
 TMP="$(mktemp -d)"
 WT="$TMP/wt"
 cleanup() { git -C "$PRIV" worktree remove --force "$WT" >/dev/null 2>&1 || true; rm -rf "$TMP"; }
@@ -14,7 +25,7 @@ trap cleanup EXIT
 cd "$REPO"
 echo "[$(date -u +%FT%TZ)] editor-share snapshot $DAY"
 python3 .claude/skills/marketplace/scripts/mp_report.py sync
-python3 "$HERE/editor_share.py" rank --licence --out "$TMP/$DAY.json" --top 5
+python3 "$HERE/editor_share.py" rank --licence --until "$DAY" --out "$TMP/$DAY.json" --top 5
 python3 - "$TMP/$DAY.json" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
@@ -23,7 +34,7 @@ if n < 50:
     sys.exit(f"only {n} sites in the snapshot; refusing to store it")
 print(f"{n} sites, since {d['since']} until {d['until']}")
 PY
-if [ "${1:-}" = "--dry-run" ]; then
+if [ -n "$DRY" ]; then
   cp "$TMP/$DAY.json" "${TMPDIR:-/tmp}/editor-share-dry-run-$DAY.json"
   echo "dry run: wrote ${TMPDIR:-/tmp}/editor-share-dry-run-$DAY.json, nothing committed"
   exit 0

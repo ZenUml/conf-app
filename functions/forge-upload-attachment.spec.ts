@@ -79,6 +79,20 @@ describe('forge-upload-attachment', () => {
     });
   }
 
+  it('does not let a delayed Mermaid save replace a newer source', async () => {
+    fetchMock.mockImplementation(async (url: string) =>
+      url.includes('/custom-content/') ? Response.json({
+        body: { raw: { value: JSON.stringify({ diagramType: 'mermaid', mermaidCode: 'newer' }) } },
+      }) : Response.json({ status: 'current' }));
+    const response = await onRequest({
+      request: makeRequest({ ...basePayload, attachmentName: 'zenuml-202.png',
+        attachmentId: 'att303', versionNumber: 2, hash: 'deadbeef|mermaid|itxt:v1' }),
+      data: FORGE_DATA,
+    } as any);
+    expect(fetchMock.mock.calls.some(([, init]) => init.method === 'POST')).toBe(false);
+    expect(await readJson(response)).toMatchObject({ ok: false, status: 409 });
+  });
+
   it('uploads a NEW attachment as the app and returns the parsed id', async () => {
     routeFetch({
       read: fetchResponse(200, '{}'),
@@ -124,7 +138,12 @@ describe('forge-upload-attachment', () => {
     const duplicate = 'Cannot add a new attachment with same file name as an existing attachment';
     function recoveryFetch(options: { matching?: boolean; missing?: boolean; lookupStatus?: number; retryStatus?: number; wrapped?: boolean; upsertStatus?: number } = {}) {
       fetchMock.mockImplementation(async (url: string, init: any = {}) => {
-        if (String(url).includes('/api/v2/pages/')) return fetchResponse(200, '{"status":"current"}');
+        // The retired v1 list route: 410 whether or not the attachment exists.
+        if ((init.method ?? 'GET') === 'GET' && String(url).includes('/rest/api/content/')) {
+          return fetchResponse(410, JSON.stringify({ statusCode: 410, message: 'GoneException: This deprecated endpoint has been removed.' }));
+        }
+        if (String(url).includes('api.mixpanel.com')) return fetchResponse(200, '{}');
+        if (String(url).endsWith('/api/v2/pages/12345')) return fetchResponse(200, '{"status":"current"}');
         // v1 collection PUT = Confluence's create-or-update (multipart body).
         if (init.method === 'PUT' && String(url).endsWith('/child/attachment')) {
           return options.upsertStatus && options.upsertStatus >= 400
@@ -138,7 +157,7 @@ describe('forge-upload-attachment', () => {
         }
         return fetchResponse(options.lookupStatus ?? 200, JSON.stringify({ results: options.missing ? [] : [{
           id: 'att-existing-9', title: basePayload.attachmentName, version: { number: 4 },
-          metadata: { comment: options.matching ? basePayload.hash : 'old' },
+          comment: options.matching ? basePayload.hash : 'old',
         }] }));
       });
     }
@@ -146,10 +165,11 @@ describe('forge-upload-attachment', () => {
     it.each([false, true])('retries one data POST and stamps the resolved version (wrapped=%s)', async (wrapped) => {
       recoveryFetch({ wrapped });
       const json = await readJson(await onRequest({ request: makeRequest(basePayload), data: FORGE_DATA } as any));
-      expect(json).toEqual({ ok: true, attachmentId: 'att-existing-9', versionNumber: 5 });
-      const lookup = fetchMock.mock.calls.find(([url, init]) => String(url).includes('?filename=') && init.method !== 'POST');
-      expect(lookup?.[1].headers.Authorization).toBe('Bearer sys-token');
-      expect(lookup?.[0]).toContain('filename=zenuml-abc-uuid.png&expand=version,metadata');
+      expect(json).toEqual({ ok: true, attachmentId: 'att-existing-9', versionNumber: 5, lookupStatus: 200 });
+      const lookups = fetchMock.mock.calls.filter(([url]) => String(url).includes('filename='));
+      expect(lookups).toHaveLength(1);
+      expect(lookups[0][0]).toBe('https://api.atlassian.com/ex/confluence/cloud-1/api/v2/pages/12345/attachments?filename=zenuml-abc-uuid.png');
+      expect(lookups[0][1].headers.Authorization).toBe('Bearer sys-token');
       const posts = fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST');
       expect(posts).toHaveLength(2);
       expect(posts[1][0]).toContain('/att-existing-9/data');
@@ -160,7 +180,7 @@ describe('forge-upload-attachment', () => {
     it('skips the data retry and metadata PUT when a competing upload already stored this hash', async () => {
       recoveryFetch({ matching: true });
       const json = await readJson(await onRequest({ request: makeRequest(basePayload), data: FORGE_DATA } as any));
-      expect(json).toEqual({ ok: true, attachmentId: 'att-existing-9', versionNumber: 4 });
+      expect(json).toEqual({ ok: true, attachmentId: 'att-existing-9', versionNumber: 4, lookupStatus: 200 });
       expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
       expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false);
     });
@@ -170,15 +190,47 @@ describe('forge-upload-attachment', () => {
     // had just refused. The v1 collection PUT is Confluence's create-or-update;
     // through the api.atlassian.com gateway it adds a version to the existing
     // same-name attachment (lite-stg, 2026-12-04).
-    it.each([{ missing: true }, { lookupStatus: 403 }])('updates through the create-or-update PUT when lookup cannot resolve the name (%j)', async (options) => {
+    it.each<{ missing?: boolean; lookupStatus?: number }>([{ missing: true }, { lookupStatus: 403 }])('updates through the create-or-update PUT when lookup cannot resolve the name (%j)', async (options) => {
       recoveryFetch(options);
       const json = await readJson(await onRequest({ request: makeRequest(basePayload), data: FORGE_DATA } as any));
-      expect(json).toEqual({ ok: true, attachmentId: 'att-upsert-3', versionNumber: 8 });
+      expect(json).toEqual({ ok: true, attachmentId: 'att-upsert-3', versionNumber: 8, lookupStatus: options.lookupStatus ?? 200 });
       expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
       const puts = fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT');
       expect(puts[0][0]).toMatch(/\/child\/attachment$/);
       expect(puts[0][1].headers.Authorization).toBe('Bearer sys-token');
       expect(JSON.parse(puts[1][1].body)).toMatchObject({ id: 'att-upsert-3', version: { number: 8 }, metadata: { comment: basePayload.hash } });
+    });
+
+    // Same rule as the browser lookup (#1701): a rate-limited lookup writes nothing.
+    it.each([false, true])('sends no further write when the lookup is rate-limited (async=%s)', async (async) => {
+      recoveryFetch({ lookupStatus: 429 });
+      const work: Promise<unknown>[] = [];
+      const json = await readJson(await onRequest({
+        request: makeRequest({ ...basePayload, async }), data: FORGE_DATA,
+        waitUntil: (promise: Promise<unknown>) => { work.push(promise); },
+      } as any));
+      await Promise.all(work);
+      expect(json).toMatchObject(async ? { ok: true, queued: true } : { ok: false, status: 429, lookupStatus: 429 });
+      const writes = fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST' || init?.method === 'PUT');
+      expect(writes).toHaveLength(1); // the create that met the existing name
+    });
+
+    it.each([
+      [{ matching: true }, 'attachment_upload_async_succeeded', 200],
+      [{ lookupStatus: 403 }, 'attachment_upload_async_succeeded', 403],
+      [{ lookupStatus: 429 }, 'attachment_upload_async_failed', 429],
+    ])('records the lookup status on the async outcome (%j)', async (options, event, status) => {
+      recoveryFetch(options);
+      const work: Promise<unknown>[] = [];
+      await onRequest({
+        request: makeRequest({ ...basePayload, async: true }), env: { MIXPANEL_TOKEN: 'tok-1' },
+        data: { forgeContext: { ...FORGE_CONTEXT, accountId: 'acct-9' } },
+        waitUntil: (promise: Promise<unknown>) => { work.push(promise); },
+      } as any);
+      await Promise.all(work);
+      const sent = fetchMock.mock.calls.filter(([url]) => String(url).includes('api.mixpanel.com/import'));
+      expect(sent).toHaveLength(1);
+      expect(JSON.parse(sent[0][1].body)[0]).toMatchObject({ event, properties: { lookup_http_status: status } });
     });
 
     it('preserves the original 400 when the create-or-update PUT also fails', async () => {

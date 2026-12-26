@@ -70,6 +70,7 @@ Confluence export triggered
   → api.asApp().requestConfluence(
       /wiki/api/v2/pages/{pageId}/attachments?filename=zenuml-{identifier}.png
     )
+  → if 429: wait and retry, at most 2 extra requests per export (see Rate limiting)
   → if 404: retry with api.asUser() (fallback for restricted pages)
   → if still not ok → fail 'no_user_credential' (asUser threw NEEDS_AUTHENTICATION_ERR) or 'attachments_api_{status}'
   → if results empty → fail 'attachment_not_found'
@@ -91,6 +92,21 @@ const format = payload.exportType           // email, other, etc. — when Confl
 **asApp() → asUser() fallback** (added in issue #74):
 `asApp()` returns 404 for pages the app principal cannot read (space restrictions, page restrictions). The handler retries with `asUser()`, which carries the exporting user's permissions. Both attempts are tracked in analytics via `used_asuser_fallback` / `fallback_http_status`.
 
+**Rate limiting (429):** `createExportReader()` in `src/export.js` retries only a 429, and only on reads without which the diagram is lost.
+
+- It waits for `Retry-After` (seconds or HTTP date), or 1 s then 2 s when that is absent, unparseable or shorter, plus up to 30% jitter.
+- No wait ends later than 10 s after the export started. Forge stops a UI-invoked function after 25 s ([invocation limits](https://developer.atlassian.com/platform/forge/limits-invocation/)); Atlassian states no separate limit for `adfExport`, and `timeoutSeconds` does not apply to it. A longer `Retry-After` is not waited for.
+- When it gives up, the document shows `RATE_LIMITED_MESSAGE`.
+
+| Confluence read | A 429 without a retry | Retried |
+|---|---|---|
+| Attachment list, as the app and as the user | Image lost | Yes |
+| `draftKey` content lookup | Image lost | Yes |
+| AsyncAPI spec (custom content) | Spec lost | Yes |
+| PNG header (first 32 bytes) | Image exported at the default 760 px width | No |
+| PNG state page property, missing-PNG probe | Only read when there is no image to export | No |
+| Custom content for `macro_type` | `macro_type: 'none'` on the failure event | No |
+
 **Analytics events emitted:**
 
 | Event | When | Key properties |
@@ -106,7 +122,8 @@ const format = payload.exportType           // email, other, etc. — when Confl
 | `attachment_not_found` | PNG exists nowhere — viewer never ran for this macro |
 | `attachments_api_404` | Page not accessible even with asUser() fallback (asUser also got 404, or threw something other than NEEDS_AUTHENTICATION_ERR) |
 | `no_user_credential` | asApp() got 404 and the asUser() retry threw `NEEDS_AUTHENTICATION_ERR`: no user token (guest, anonymous, server-side export). Not content loss. `http_status` stays 404; `fallback_error_name` is `NEEDS_AUTHENTICATION_ERR` (#654) |
-| `attachments_api_429` | Rate-limited by Confluence attachments API |
+| `attachments_api_429` | Confluence still rate-limited the attachment list (as the app or as the user) after the retries. An export that succeeds on a retry is not a failure |
+| `custom_content_api_429` | Same, for a custom-content read the export cannot do without: the `draftKey` lookup, or the AsyncAPI spec |
 | `needs_authentication` | 401/403 — auth/permission issue |
 | `missing_custom_content_id` | Macro config has no `customContentId`, no resolvable `draftKey` and no Connect-era `uuid`. `macro_config_keys` lists the config's key names (never values) to size the cause |
 | `unexpected_error:{name}` | Unhandled exception — includes `email`/`other` format types |

@@ -50,7 +50,7 @@ migrations_dir = "functions/migrations"
 
 [[ env.production.r2_buckets ]]
 binding = "EVENT_BUCKET"
-bucket_name = "atlassian-events"
+bucket_name = "atlassian-events-dev"
 
 [[ env.production.r2_buckets ]]
 binding = "MACRO_COUNT_SNAPSHOT_BUCKET"
@@ -59,7 +59,7 @@ bucket_name = "conf-macro-count-snapshots-dev"
 # for local development
 [[r2_buckets]]
 binding = "EVENT_BUCKET"
-bucket_name = "atlassian-events"
+bucket_name = "atlassian-events-dev"
 
 [[r2_buckets]]
 binding = "MACRO_COUNT_SNAPSHOT_BUCKET"

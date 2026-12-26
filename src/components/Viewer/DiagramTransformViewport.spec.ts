@@ -81,6 +81,17 @@ describe('DiagramTransformViewport', () => {
     expect(scaleOf(wrapper)).toBe(1);
   });
 
+  it('centres the same repair candidate when moving from a thumbnail to full-size review', async () => {
+    const box = { width: 270, height: 152 };
+    const wrapper = mountViewport(false, box);
+    await wrapper.setProps({ centerOnFit: true });
+    await wrapper.vm.layout();
+    expect(wrapper.get('.rendered').attributes('style')).toContain('translate(0px, 22px) scale(0.27)');
+    Object.assign(box, { width: 1120, height: 530 });
+    await wrapper.vm.layout();
+    expect(wrapper.get('.rendered').attributes('style')).toContain('translate(60px, 65px) scale(1)');
+  });
+
   it('takes the scaled height on the page viewer, which has none to inherit', async () => {
     const wrapper = mountViewport(true);
     await wrapper.vm.layout();

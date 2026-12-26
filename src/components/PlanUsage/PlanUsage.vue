@@ -41,7 +41,7 @@
             </button>
           </div>
           <div class="stat stat--divided">
-            <div class="stat-value" :class="{ 'stat-value--warn': overLimitSpaces.length > 0 }">{{ overLimitSpaces.length }}</div>
+            <div class="stat-value" :class="{ 'stat-value--warn': anyPurchasable }">{{ overLimitSpaces.length }}</div>
             <div class="stat-label">Spaces over the Lite limit of {{ macrosLimit }}</div>
           </div>
         </section>
@@ -49,15 +49,15 @@
 
         <template v-if="overLimitSpaces.length">
           <h2 class="section-title">Spaces over the limit</h2>
-          <p class="purchase-help" data-testid="plan-usage-purchase-help">Unlock one space by card. Checkout opens in a new tab<template v-if="!showBundleOffer">: ${{ ENTERPRISE_BUNDLE_ANNUAL_COST }} per space per year, plus tax where applicable</template>. No Confluence admin needed.</p>
+          <p v-if="anyPurchasable" class="purchase-help" data-testid="plan-usage-purchase-help">Unlock one space by card. Checkout opens in a new tab<template v-if="!showBundleOffer">: ${{ ENTERPRISE_BUNDLE_ANNUAL_COST }} per space per year, plus tax where applicable</template>. No Confluence admin needed.</p>
           <BundleBlackFridayOffer v-if="showBundleOffer" />
           <p v-if="paidLookupFailed" class="purchase-help" role="status">We couldn’t check paid access. Purchase options are unavailable for now.</p>
           <table class="space-table">
-            <thead><tr><th>Space</th><th class="num">Diagrams / limit</th><th class="purchase-heading">Unlock one space</th></tr></thead>
+            <thead><tr><th>Space</th><th class="num">Diagrams / limit</th><th class="purchase-heading">{{ anyPurchasable ? 'Unlock one space' : 'License status' }}</th></tr></thead>
             <tbody>
               <tr v-for="s in overLimitSpaces" :key="s.spaceKey">
                 <td class="space-key">{{ s.spaceKey }}</td>
-                <td class="num space-count">{{ s.macroCount.toLocaleString() }} / {{ macrosLimit.toLocaleString() }}</td>
+                <td class="num space-count" :class="{ 'space-count--warn': canPurchase(s.spaceKey) }">{{ s.macroCount.toLocaleString() }} / {{ macrosLimit.toLocaleString() }}</td>
                 <td class="space-purchase">
                   <div class="space-purchase-content">
                   <template v-if="canPurchase(s.spaceKey) && checkoutOpened[s.spaceKey]">
@@ -69,7 +69,7 @@
                     <span v-else class="space-price">${{ ENTERPRISE_BUNDLE_ANNUAL_COST }}/yr/space</span>
                     <button type="button" class="btn btn-secondary" :aria-label="`Unlock this space: ${s.spaceKey}`" @click="purchaseSpace(s)">Unlock this space</button>
                   </template>
-                  <span v-else class="license-state">{{ paidLoading ? 'Checking license…' : paidStatuses[s.spaceKey]?.isPaid === true ? 'Covered by a paid license' : 'License status unavailable' }}</span>
+                  <span v-else class="license-state">{{ licenseLabel(s.spaceKey) }}</span>
                   </div>
                 </td>
               </tr>
@@ -78,7 +78,7 @@
         </template>
         <p v-else class="muted">No spaces are currently over the Lite limit.</p>
 
-        <section class="upgrade-block">
+        <section v-if="!overLimitSpaces.length || (!paidLoading && !allOverLimitSpacesExempt)" class="upgrade-block">
           <h2 class="section-title">{{ fullscreenSource ? 'Explore a plan for your Fullscreen use' : 'Upgrade to Full' }}</h2>
           <p v-if="fullscreenSource" class="upgrade-copy">
             Review the Full plan on Atlassian Marketplace and ask your team to confirm whether it fits this use.
@@ -148,6 +148,8 @@
 <script setup lang="ts">
 import { ref, onMounted, computed } from 'vue'
 import { getSpaceStatuses, type PaidStatus } from '@/apis/spaceStatuses'
+import { getPlanUsage } from '@/apis/planUsage'
+import { isViewerSiteAdmin } from '@/utils/siteAdmin'
 import { enterpriseBundleCheckout } from '@/utils/paywall/enterpriseBundleCheckout'
 import { BLACK_FRIDAY_OFFER, BLACK_FRIDAY_PRICE, BLACK_FRIDAY_PRICE_USD, BUNDLE_RENEWAL_PRICE, bundleOfferCheckoutUrl } from '@/utils/paywall/bundleBlackFriday'
 import { useBundleBlackFriday } from '@/utils/paywall/useBundleBlackFriday'
@@ -162,7 +164,7 @@ import DiagramLocations from '@/components/PlanUsage/DiagramLocations.vue'
 import FullscreenRecoveryGate from '@/components/FullscreenRecovery/FullscreenRecoveryGate.vue'
 import { getFullscreenRecovery } from '@/apis/fullscreenRecovery'
 import { fullLocalDate, scenarioLabels } from '@/components/FullscreenRecovery/recoveryPresentation'
-import { diagramReturnPath, parseFullscreenSource } from './fullscreenSource'
+import { diagramReturnPath, parseAppPageView, parseFullscreenSource } from './fullscreenSource'
 import type { RecoverySnapshot } from '../../../shared/fullscreenRecovery'
 import type { SpaceSummary } from '@/utils/planUsage/diagramLocations'
 import { writeClipboard } from '@/utils/clipboard'
@@ -172,6 +174,7 @@ const BASE_UPGRADE_URL = 'https://marketplace.atlassian.com/apps/1218380/zenuml-
 type View = 'usage' | 'locations' | 'request_full' | 'fullscreen_request'
 const view = ref<View>('usage')
 const fullscreenSource = ref(parseFullscreenSource(forgeGlobal.forgeContext?.extension?.location))
+const appPageView = parseAppPageView(forgeGlobal.forgeContext?.extension?.location)
 const fullscreenSnapshot = ref<RecoverySnapshot | null>(null)
 const fullscreenLoading = ref(false)
 const fullscreenError = ref(false)
@@ -194,10 +197,25 @@ const overLimitSpaces = ref<Array<{ spaceKey: string; macroCount: number }>>([])
 // screen (#848). The list itself is fetched there, per space, as the viewer.
 const spaces = ref<SpaceSummary[]>([])
 const isStale = ref<boolean | null>(null)
+// plan_usage_viewed segmentation only (src/utils/siteAdmin.ts); null = unknown.
+let isSiteAdmin: boolean | null = null
 const paidStatuses = ref<Record<string, PaidStatus>>({})
 const paidLoading = ref(true)
 const paidLookupFailed = ref(false)
-const canPurchase = (spaceKey: string) => !paidLoading.value && paidStatuses.value[spaceKey]?.isPaid === false && paidStatuses.value[spaceKey]?.decisionKnown === true
+function canPurchase(spaceKey: string): boolean {
+  const status = paidStatuses.value[spaceKey];
+  return !paidLoading.value && status?.isPaid === false && status.decisionKnown === true && status.paywallExempt === false;
+}
+const anyPurchasable = computed(() => overLimitSpaces.value.some(s => canPurchase(s.spaceKey)))
+const allOverLimitSpacesExempt = computed(() => overLimitSpaces.value.length > 0
+  && overLimitSpaces.value.every(s => paidStatuses.value[s.spaceKey]?.paywallExempt === true));
+
+function licenseLabel(spaceKey: string): string {
+  if (paidLoading.value) return 'Checking license…';
+  const status = paidStatuses.value[spaceKey];
+  if (status?.paywallExempt === true) return 'Exempt from the Lite limit';
+  return status?.isPaid === true ? 'Covered by a paid license' : 'License status unavailable';
+}
 
 async function loadPaidStatuses() {
   try {
@@ -205,7 +223,7 @@ async function loadPaidStatuses() {
       paidStatuses.value = await getSpaceStatuses(overLimitSpaces.value.map(s => s.spaceKey))
       paidLookupFailed.value = overLimitSpaces.value.every(s => {
         const status = paidStatuses.value[s.spaceKey]
-        return !status || (status.isPaid !== true && status.decisionKnown !== true)
+        return !status || (status.isPaid !== true && status.paywallExempt !== true && (status.decisionKnown !== true || status.paywallExempt !== false))
       })
     }
   } catch { paidLookupFailed.value = true }
@@ -297,20 +315,12 @@ async function loadUsage() {
   loading.value = true
   loadError.value = false
   try {
-    const baseUrl = forgeGlobal.zenumlRemoteBaseUrl
-    const response = await fetch(`${baseUrl}/api/plan-usage?client=${encodeURIComponent(domain.value)}`)
-    if (!response.ok) throw new Error(`HTTP ${response.status}`)
-    const data = await response.json()
-    totalMacros.value = data.totalMacros ?? 0
-    macrosLimit.value = data.macrosLimit ?? 100
-    overLimitSpaces.value = data.overLimitSpaces ?? []
-    // A backend deployed before `spaces` existed (the Pages and Forge bundles
-    // ship in one pipeline but not in one instant) still names the over-limit
-    // spaces, so offer those rather than a false "nothing to browse".
-    spaces.value = Array.isArray(data.spaces)
-      ? data.spaces
-      : overLimitSpaces.value.map((s) => ({ spaceKey: s.spaceKey, macroCount: s.macroCount, lastUpdated: data.lastUpdated ?? null }))
-    isStale.value = data.isStale ?? null
+    const usage = await getPlanUsage()
+    totalMacros.value = usage.totalMacros
+    macrosLimit.value = usage.macrosLimit
+    overLimitSpaces.value = usage.overLimitSpaces
+    spaces.value = usage.spaces
+    isStale.value = usage.isStale
   } catch (e) {
     console.error('plan-usage: failed to load', e)
     loadError.value = true
@@ -321,8 +331,18 @@ async function loadUsage() {
 
 onMounted(async () => {
   domain.value = getClientDomain() || 'unknown_atlassian_domain'
-  await Promise.all([loadUsage().then(loadPaidStatuses), loadFullscreenSnapshot()])
-  trackAnalyticsPlanUsage('plan_usage_viewed')
+  // catalog.ts promised is_site_admin on plan_usage_viewed; until 2026-12-18
+  // it was never sent. Read beside the page loads, so it adds no wait.
+  const [, , siteAdmin] = await Promise.all([loadUsage().then(loadPaidStatuses), loadFullscreenSnapshot(), isViewerSiteAdmin()])
+  isSiteAdmin = siteAdmin
+  trackAnalyticsPlanUsage('plan_usage_viewed', appPageView ? { entry_point_surface: 'apps_page' } : {})
+  // Arrived from the app page's Request Full or "View all diagram locations".
+  if (appPageView === 'request_full') {
+    view.value = 'request_full'
+    trackAnalyticsPlanUsage('request_full_guide_shown', { entry_point_surface: 'apps_page' })
+  } else if (appPageView === 'locations') {
+    view.value = 'locations'
+  }
 })
 
 // "View diagram locations" on the count card. The screen tracks its own
@@ -360,11 +380,13 @@ async function onGoToAtlassian() {
 // UpgradeEventName (that enum is scoped to the paywall modal/banner funnel),
 // so this calls trackAnalyticsEvent directly with the same feature_area/surface
 // shape trackUpgradeEvent uses, rather than growing that enum's scope.
-function trackAnalyticsPlanUsage(eventName: AnalyticsEventName) {
+function trackAnalyticsPlanUsage(eventName: AnalyticsEventName, extra: { entry_point_surface?: 'apps_page' } = {}) {
   trackAnalyticsEvent(eventName, {
     feature_area: 'upgrade',
     surface: 'dashboard',
+    ...extra,
     ...(eventName === 'plan_usage_viewed' ? { purchasable_space_count: overLimitSpaces.value.filter(s => canPurchase(s.spaceKey)).length } : {}),
+    ...(eventName === 'plan_usage_viewed' && isSiteAdmin !== null ? { is_site_admin: isSiteAdmin } : {}),
     macro_usage_pct: macrosLimit.value ? Math.round((totalMacros.value / macrosLimit.value) * 100) : undefined,
   })
 }
@@ -460,7 +482,8 @@ table.space-table { width: 720px; max-width: 100%; border-collapse: collapse; ta
 .license-state { color: var(--pu-text-low); font-size: 12px; font-weight: 400; }
 .checkout-opened { display: inline-flex; align-items: center; gap: 6px; color: var(--pu-text-low); font-size: 12px; font-weight: 400; white-space: nowrap; }
 .checkout-opened-dot { width: 6px; height: 6px; border-radius: 3px; background: var(--pu-primary); }
-.space-count { color: var(--pu-warning); font-variant-numeric: tabular-nums; }
+.space-count { font-variant-numeric: tabular-nums; }
+.space-count--warn { color: var(--pu-warning); }
 
 .upgrade-copy { color: var(--pu-text-low); max-width: 560px; margin: 0 0 16px; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; }

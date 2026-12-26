@@ -52,6 +52,8 @@ const environmentCases = [
   { name: 'Forge CLI wrapper', diff: ['M\tscripts/forgex'], devEnvironment: true },
   { name: 'manifest edits', diff: ['M\tscripts/ci/manifest-edits.mjs'], devEnvironment: true },
   { name: 'this environment workflow', diff: ['M\t.github/workflows/pr-dev-environment.yml'], devEnvironment: true },
+  // manifest-edits.mjs imports getAppConfig from it to rewrite manifest.yml.
+  { name: 'app config the manifest edits read', diff: ['M\tscripts/forge-wizard.mjs'], devEnvironment: true },
   { name: 'environment creation script', diff: ['M\tscripts/ci/pr-dev-env-create.mjs'], devEnvironment: true },
 ];
 for (const { name, diff, devEnvironment } of environmentCases) {
@@ -110,4 +112,27 @@ test('files the build imports from skipped folders build the environment', () =>
     const file = ['', '.ts', '.js', '.mjs'].map(ext => path + ext).find(candidate => existsSync(new URL(candidate, root)));
     assert.equal(outsideForgeApp(file), false, `${file} is imported by the build`);
   }
+});
+
+// The same for the scripts the deploy runs: each one the workflow or
+// `build:lite` names, and everything it imports by a relative path.
+test('scripts the deploy runs, and what they import, build the environment', () => {
+  const root = new URL('../../', import.meta.url);
+  const read = path => readFileSync(new URL(path, root), 'utf8');
+  const { scripts } = JSON.parse(read('package.json'));
+  const commands = [read('.github/workflows/pr-dev-environment.yml').replace(/^\s*#.*$/gm, '')];
+  const queue = ['build:lite'];
+  for (const name of queue) {
+    commands.push(scripts[name]);
+    queue.push(...[...scripts[name].matchAll(/pnpm (?:run )?(build:[\w:-]+)/g)].map(match => match[1]));
+  }
+  const files = new Set(commands.join('\n').match(/\bscripts\/[\w./-]*[\w-]/g));
+  for (const file of files) {
+    assert.equal(outsideForgeApp(file), false, `${file} is part of the deploy`);
+    if (!/\.m?[jt]s$/.test(file)) continue;
+    for (const [, spec] of read(file).matchAll(/(?:\bfrom\s+|\bimport\s*\(?\s*)['"](\.[^'"]+)['"]/g)) {
+      files.add(posix.join(posix.dirname(file), spec));
+    }
+  }
+  assert.ok(files.has('scripts/forge-wizard.mjs'), `imports were not followed: ${[...files]}`);
 });

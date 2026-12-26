@@ -4,6 +4,11 @@ import { testConfig } from '../../config/test-config.js';
 import { PageCreator } from '../../utils/page-creator.js';
 
 const local = process.env.E2E_LITE_WELCOME_LOCAL_ORIGIN;
+// The scheduled insert project runs without variant tag filtering.
+test.skip(
+  testConfig.isProd || !['lite', 'full'].includes(testConfig.productType) || (!local && !testConfig.isForge),
+  'The survey requires a local host or a non-production Lite or Full Forge installation',
+);
 test.use({ serviceWorkers: 'block' });
 if (local) test.use({ storageState: { cookies: [], origins: [] } });
 

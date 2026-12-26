@@ -2,7 +2,7 @@ import { saveToPlatform } from '@/model/ContentProvider/Persistence';
 import { NULL_DIAGRAM, DiagramType } from '@/model/Diagram/Diagram';
 import { vi, beforeEach, afterEach } from 'vitest';
 import ApWrapper2 from '../ApWrapper2';
-import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
+import { trackAnalyticsEvent, trackBeforeCommit } from '@/utils/analytics/trackAnalyticsEvent';
 import forgeGlobal from '@/model/globals/forgeGlobal';
 import { syncCustomContent } from '@/services/CustomContent';
 import { markPublishClicked, trackPublishCompleted, _resetPublishTimingForTesting } from '@/utils/analytics/publishTiming';
@@ -63,6 +63,7 @@ const mockApWrapper: ApWrapper2 = {
 
 vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({
   trackAnalyticsEvent: vi.fn(),
+  trackBeforeCommit: vi.fn(),
 }));
 
 vi.mock('@/services/CustomContent', () => ({
@@ -83,6 +84,7 @@ describe('Persistence — snapshot save-path wiring (Task 3)', () => {
     mockUploadSnapshot.mockReset();
     mockSnapshotFailureDetail.mockClear();
     vi.mocked(trackAnalyticsEvent).mockClear();
+    vi.mocked(trackBeforeCommit).mockClear();
     (forgeGlobal as any).forgeContext = undefined;
   });
 
@@ -323,7 +325,7 @@ describe('Persistence — per-step publish timing', () => {
 
   const publishEvent = () => {
     trackPublishCompleted({ macro_type: 'sequence' });
-    const call = vi.mocked(trackAnalyticsEvent).mock.calls.find(([name]) => name === 'macro_publish_completed');
+    const call = vi.mocked(trackBeforeCommit).mock.calls.find(([name]) => name === 'macro_publish_completed');
     return call?.[1] as Record<string, unknown> | undefined;
   };
 
@@ -336,6 +338,7 @@ describe('Persistence — per-step publish timing', () => {
     mockUploadSnapshot.mockReset();
     vi.mocked(syncCustomContent).mockReset();
     vi.mocked(trackAnalyticsEvent).mockClear();
+    vi.mocked(trackBeforeCommit).mockClear();
     (forgeGlobal as any).forgeContext = undefined;
   });
 
@@ -345,11 +348,25 @@ describe('Persistence — per-step publish timing', () => {
 
   it('reports how long the snapshot upload and the D1 mirror sync took', async () => {
     mockBuildSnapshot.mockReturnValue(snapshot);
-    mockUploadSnapshot.mockImplementation(async () => { now += 2500; });
-    vi.mocked(syncCustomContent).mockImplementation(async () => { now += 400; });
+    // The two overlap, so each one must be timed on its own: from its start to
+    // its end, not from the end of the other.
+    let finishSnapshot!: () => void;
+    let finishMirror!: () => void;
+    mockUploadSnapshot.mockReturnValue(new Promise<void>((resolve) => { finishSnapshot = resolve; }));
+    vi.mocked(syncCustomContent).mockReturnValue(new Promise<void>((resolve) => { finishMirror = resolve; }));
 
     markPublishClicked();
-    await saveToPlatform(sequenceDiagram, mockApWrapper);
+    const saving = saveToPlatform(sequenceDiagram, mockApWrapper);
+    await vi.waitFor(() => {
+      expect(mockUploadSnapshot).toHaveBeenCalled();
+      expect(syncCustomContent).toHaveBeenCalled();
+    });
+    now += 400;
+    finishMirror();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    now += 2100;
+    finishSnapshot();
+    await saving;
 
     expect(publishEvent()).toMatchObject({ snapshot_ms: 2500, mirror_sync_ms: 400 });
   });
@@ -393,9 +410,88 @@ describe('Persistence — per-step publish timing', () => {
 
     await saveToPlatform(sequenceDiagram, mockApWrapper);
 
-    expect(trackAnalyticsEvent).not.toHaveBeenCalledWith('macro_publish_completed', expect.anything());
+    expect(trackBeforeCommit).not.toHaveBeenCalled();
     // ...and the next real publish does not inherit the autosave's timings.
     markPublishClicked();
     expect(publishEvent()).not.toHaveProperty('snapshot_ms');
+  });
+});
+
+// Once Confluence holds the diagram, the three backup copies (source snapshot,
+// D1 mirror, PNG image) need only the saved id and version, not each other.
+describe('Persistence — backup copies run together after the save', () => {
+  const snapshot = { version: 1, ccId: 'mocked_custom_content_id', dsl: 'A.method()', diagramType: DiagramType.Sequence, snapshotAt: 'now' };
+  const sequenceDiagram = { ...NULL_DIAGRAM, diagramType: DiagramType.Sequence, code: 'A.method()' };
+  const pending = () => {
+    let resolve!: () => void;
+    let reject!: (e: Error) => void;
+    const promise = new Promise<void>((res, rej) => { resolve = res; reject = rej; });
+    return { promise, resolve, reject };
+  };
+  let snapshotUpload: ReturnType<typeof pending>;
+  let mirror: ReturnType<typeof pending>;
+  let image: ReturnType<typeof pending>;
+  const backUpImage = vi.fn();
+
+  beforeEach(() => {
+    snapshotUpload = pending();
+    mirror = pending();
+    image = pending();
+    mockSave.mockClear();
+    mockBuildSnapshot.mockReset().mockReturnValue(snapshot);
+    mockUploadSnapshot.mockReset().mockReturnValue(snapshotUpload.promise);
+    vi.mocked(syncCustomContent).mockReset().mockReturnValue(mirror.promise);
+    backUpImage.mockReset().mockReturnValue(image.promise);
+    vi.mocked(trackAnalyticsEvent).mockClear();
+    (forgeGlobal as any).forgeContext = undefined;
+  });
+
+  const allStarted = () => vi.waitFor(() => {
+    expect(mockUploadSnapshot).toHaveBeenCalledTimes(1);
+    expect(syncCustomContent).toHaveBeenCalledTimes(1);
+    expect(backUpImage).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts all three before any of them finishes, and returns when the last one is done', async () => {
+    let returned = false;
+    const saving = saveToPlatform(sequenceDiagram, mockApWrapper, undefined, backUpImage).then((id) => { returned = true; return id; });
+
+    await allStarted();
+    expect(backUpImage).toHaveBeenCalledWith('mocked_custom_content_id');
+
+    for (const step of [image, mirror]) {
+      step.resolve();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(returned).toBe(false);
+    }
+    snapshotUpload.resolve();
+
+    await expect(saving).resolves.toBe('mocked_custom_content_id');
+  });
+
+  it('a failed snapshot upload leaves the other two running and the save successful', async () => {
+    const saving = saveToPlatform(sequenceDiagram, mockApWrapper, undefined, backUpImage);
+    await allStarted();
+
+    let returned = false;
+    void saving.then(() => { returned = true; });
+    snapshotUpload.reject(new Error('boom'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(returned).toBe(false);
+    mirror.resolve();
+    image.resolve();
+
+    await expect(saving).resolves.toBe('mocked_custom_content_id');
+    expect(trackAnalyticsEvent).toHaveBeenCalledWith('snapshot_create_failed', expect.anything());
+  });
+
+  it('starts no backup when the save itself fails', async () => {
+    mockSave.mockRejectedValueOnce(new Error('save failed'));
+
+    await expect(saveToPlatform(sequenceDiagram, mockApWrapper, undefined, backUpImage)).rejects.toThrow('save failed');
+
+    expect(backUpImage).not.toHaveBeenCalled();
+    expect(mockUploadSnapshot).not.toHaveBeenCalled();
+    expect(syncCustomContent).not.toHaveBeenCalled();
   });
 });

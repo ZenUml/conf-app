@@ -1,11 +1,20 @@
+import { UNPROVEN } from './targets.mjs';
+
 /** Prints counts per table or store; those without data share one line. */
-export function report({ refusals, counts, deleted, remaining, notCounted = [], domainDataSkipped }, print = console.log) {
+export function report({ refusals, counts, excluded, deleted, remaining, byDomain, notCounted = [] }, print = console.log) {
   const found = Object.entries(counts).filter(([, n]) => n > 0);
   for (const [name, n] of found) {
-    print(`  ${name.padEnd(40)} ${String(n).padStart(7)}${remaining ? `   deleted ${deleted[name] ?? 0}, left ${remaining[name]}` : ''}`);
+    print(`  ${name.padEnd(40)} ${String(n).padStart(7)}${remaining ? `   deleted ${deleted[name] ?? 0}, left ${remaining[name] ?? n}` : ''}`);
   }
   print(`  ${found.reduce((sum, [, n]) => sum + n, 0)} rows and objects; ${Object.keys(counts).length - found.length} other places have none`);
-  if (domainDataSkipped) print(`  SKIPPED data found by domain: ${domainDataSkipped}`);
+  if (excluded?.diagrams > 0) {
+    print(`  EXCLUDED ${excluded.diagrams} diagrams and ${excluded.versions} versions: ownership not proven. They stay, and the site is not finished.`);
+    for (const [code, { diagrams, versions }] of Object.entries(excluded.reasons)) print(`    ${code}: ${diagrams} diagrams, ${versions} versions; ${UNPROVEN[code]}`);
+  }
+  for (const [domain, places] of Object.entries(byDomain)) {
+    const list = Object.entries(places).map(([name, n]) => `${name} ${n}`).join(', ');
+    if (list) print(`  NOT DELETED, found only by the domain ${domain}: ${list}. A person must check whose data it is.`);
+  }
   if (notCounted.length > 0) print(`  NOT COUNTED (no access to KV and R2): ${notCounted.join(', ')}`);
   for (const { code, message } of refusals) print(`  REFUSED ${code}: ${message}`);
 }

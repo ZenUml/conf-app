@@ -1,4 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+// Load React while the timers are real. React's scheduler keeps the setImmediate
+// it sees when first loaded, and vitest caches it for the whole worker
+// (isolate: false): first loaded under the fake timers below, React never
+// renders again in any later spec file of that worker.
+import 'react-dom/client';
 
 // The sequence-family Publish handler registered by forgeIndex.ts on the
 // EventBus 'save' event. These tests drive that real handler and read the
@@ -11,6 +16,7 @@ const h = vi.hoisted(() => ({
   saveToPlatform: vi.fn(),
   createAttachment: vi.fn(),
   trackAnalyticsEvent: vi.fn(),
+  trackBeforeCommit: vi.fn(),
   isInserting: vi.fn(),
   isConfiguring: vi.fn(),
   view: { close: vi.fn(), submit: vi.fn() },
@@ -54,7 +60,10 @@ vi.mock('@/utils/analytics/renderPerf', () => ({
   markContentSource: vi.fn(),
   time: vi.fn(async (_phase, action) => action()),
 }));
-vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({ trackAnalyticsEvent: h.trackAnalyticsEvent }));
+vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({
+  trackAnalyticsEvent: h.trackAnalyticsEvent,
+  trackBeforeCommit: h.trackBeforeCommit,
+}));
 vi.mock('@/utils/cohorts/userCohorts', () => ({ refreshUserCohortsIfStale: vi.fn() }));
 vi.mock('@/utils/whatsNew/state', () => ({ markWhatsNewAudience: vi.fn() }));
 vi.mock('@/utils/renderGate/maybeGateViewerRender', () => ({
@@ -118,11 +127,15 @@ async function flushClosePath() {
 }
 
 const publishEvent = () =>
-  h.trackAnalyticsEvent.mock.calls.find(([name]) => name === 'macro_publish_completed')?.[1] as
+  h.trackBeforeCommit.mock.calls.find(([name]) => name === 'macro_publish_completed')?.[1] as
     | Record<string, unknown>
     | undefined;
 
-describe('forgeIndex Publish handler — per-step publish timing', () => {
+// The first import of forgeIndex in a file loads a module graph of over 200
+// files and takes 4.5-8 s on an idle 4-core machine (later ones 0.2 s), and test
+// order is shuffled, so any case can be the one that pays it. At the 5 s default
+// that case timed out, and its unfinished Publish then failed the next one.
+describe('forgeIndex Publish handler — per-step publish timing', { timeout: 30_000 }, () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     vi.resetModules();
@@ -133,6 +146,7 @@ describe('forgeIndex Publish handler — per-step publish timing', () => {
     localStorage.clear();
     sessionStorage.clear();
     h.saveToPlatform.mockResolvedValue('42');
+    h.trackBeforeCommit.mockResolvedValue(undefined);
     h.isInserting.mockResolvedValue(false);
     h.isConfiguring.mockResolvedValue(false);
     h.view.close.mockResolvedValue(undefined);
@@ -177,7 +191,24 @@ describe('forgeIndex Publish handler — per-step publish timing', () => {
     // The cap timer is not cleared (existing behaviour), so it fires later —
     // after the event is already out — and must not change what was reported.
     await vi.advanceTimersByTimeAsync(ATTACHMENT_CAP_MS);
-    expect(h.trackAnalyticsEvent.mock.calls.filter(([n]) => n === 'macro_publish_completed')).toHaveLength(1);
+    expect(h.trackBeforeCommit.mock.calls.filter(([n]) => n === 'macro_publish_completed')).toHaveLength(1);
+  });
+
+  it('runs the image backup alongside the other backup copies, once, and waits for the slower side', async () => {
+    h.createAttachment.mockImplementation(backupTaking(2200));
+    // The real saveToPlatform hands over the saved id once Confluence holds the
+    // diagram, and returns when every backup copy is done.
+    h.saveToPlatform.mockImplementation(async (_diagram, _apWrapper, _review, backUpImage) => {
+      await Promise.all([backUpImage('42'), new Promise((resolve) => setTimeout(resolve, 2500))]);
+      return '42';
+    });
+    const save = await loadSaveHandler();
+
+    await publishOver(save, 2500);
+
+    expect(publishEvent()).toMatchObject({ publish_duration_ms: 2500, attachment_ack_ms: 2200, attachment_timed_out: false });
+    expect(h.createAttachment).toHaveBeenCalledTimes(1);
+    expect(h.createAttachment).toHaveBeenCalledWith(expect.anything(), 'mermaid', { customContentId: '42', fromSave: true });
   });
 
   it('omits the attachment properties when no backup is attempted (non-sequence-family type)', async () => {
@@ -207,7 +238,7 @@ describe('forgeIndex Publish handler — per-step publish timing', () => {
   it('does not change the close path: the redirect still waits for the backup and runs after the event', async () => {
     const order: string[] = [];
     h.createAttachment.mockImplementation(async () => { order.push('attachment'); });
-    h.trackAnalyticsEvent.mockImplementation((name: string) => {
+    h.trackBeforeCommit.mockImplementation(async (name: string) => {
       if (name === 'macro_publish_completed') order.push('publish_completed');
     });
     h.view.submit.mockImplementation(async () => { order.push('redirect'); });
@@ -219,6 +250,22 @@ describe('forgeIndex Publish handler — per-step publish timing', () => {
 
     expect(order).toEqual(['attachment', 'publish_completed', 'redirect']);
   });
+
+  it('hands the event over before the redirect, waiting at most 300 ms for it', async () => {
+    h.trackBeforeCommit.mockImplementation(() => new Promise<void>((resolve) => setTimeout(resolve, 200)));
+    const save = await loadSaveHandler();
+
+    await save();
+    await vi.advanceTimersByTimeAsync(199);
+    expect(h.view.submit.mock.calls.length + h.view.close.mock.calls.length).toBe(0);
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(h.view.submit.mock.calls.length + h.view.close.mock.calls.length).toBe(1);
+    expect(h.trackBeforeCommit).toHaveBeenCalledWith('macro_publish_completed', expect.anything(), 300);
+    // Sent once: the batched path must not send a second copy.
+    expect(h.trackAnalyticsEvent).not.toHaveBeenCalledWith('macro_publish_completed', expect.anything());
+  });
+
   // operation_mode must follow the same create-versus-edit call as the save
   // event (macro_create_succeeded vs macro_save_succeeded): a diagram with no
   // saved id yet is a create. A byline-created diagram has no macro, so

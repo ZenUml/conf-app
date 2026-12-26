@@ -14,25 +14,46 @@ distinct creators / savers / publishers / viewers and licence-notice events in
 the window and the prior window of the same length, a weekly trend, the editor
 share of the site and its Marketplace licences.
 
+Mixpanel is read through Raw Export only (JQL answers 403
+jql_identity_not_allowed for our Service Accounts), authenticated by the
+Keychain Service Account `SA_Local_Query`; run with /opt/homebrew/bin/python3.
+Each user's app events before the window are cached per day under --cache-dir,
+so the first run downloads the whole history (from --ever-since) and later runs
+only the new days.
+
 D1 rule: always filter on eventDate; filter on clientDomain for one site;
 never filter or join on cloudId (no index, heavy queries reset production).
 Stdlib only. Fails loudly (non-zero exit with the command's error text).
 """
 import argparse
 import collections
+import concurrent.futures
 import datetime as dt
+import gzip
+import http.client
 import json
 import os
 import subprocess
 import sys
-import tempfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "mixpanel", "scripts"))
+import mp_events  # noqa: E402
 from sampling_boundary import boundary_note  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_REPO = os.path.abspath(os.path.join(HERE, "..", "..", "..", ".."))
-CHUNK = 4300
+EXPORT_URL = "https://data.mixpanel.com/api/2.0/export"
+CHUNK_DAYS = 14          # one Raw Export request; the API allows 60 an hour
+WORKERS = 4
+CACHE_AFTER_DAYS = 7     # younger days may still receive late events
+RETRY_WAITS = (60, 120, 240)                        # seconds, broken stream or 5xx
+LIMIT_WAITS = (60, 120, 240, 480, 900, 900, 900)    # 429: outlast the hourly limit
+DEFAULT_CACHE = os.path.expanduser("~/.claude/cache/editor-share/mp-history")
+HAS_PRODUCT = 'defined(properties["product_type"])'
 INTERNAL = {"zenuml", "zenuml-connect", "zenuml-stg", "full-stg", "lite-stg",
             "lite-dev", "lite-prod", "dia-stg", "danshuitaihejie", "d4c-forge",
             "diagramly"}
@@ -152,8 +173,40 @@ def aggregate_site(site, editors, flags, win_savers=frozenset()):
     }
 
 
+def event_tag(event):
+    if event in ("macro_create_succeeded", "create_macro_end"):
+        return "created"
+    if event in ("macro_save_succeeded", "edit_macro_end"):
+        return "saved"
+    if event in ("macro_viewed", "view_macro"):
+        return "viewed"
+    return "other"
+
+
+def date_chunks(days, size):
+    """Group sorted ISO dates into (first, last) runs of consecutive days, at
+    most `size` days long."""
+    out = []
+    for day in days:
+        d = dt.date.fromisoformat(day)
+        if out:
+            first, last = out[-1]
+            if (d - dt.date.fromisoformat(last)).days == 1 and (d - dt.date.fromisoformat(first)).days < size:
+                out[-1] = (first, day)
+                continue
+        out.append((day, day))
+    return out
+
+
+def day_range(first, last):
+    d, end = dt.date.fromisoformat(first), dt.date.fromisoformat(last)
+    while d <= end:
+        yield d.isoformat()
+        d += dt.timedelta(days=1)
+
+
 def fold_rows(rows):
-    """Mixpanel groupByUser rows [{key:[user,cat,inWindow]}] -> {user: tags}."""
+    """Rows {key:[user,cat,inWindow]} -> {user: tags}."""
     flags = collections.defaultdict(set)
     for r in rows:
         u, cat, win = r["key"][0], r["key"][1], r["key"][2]
@@ -189,7 +242,7 @@ def week_start(day):
 
 
 def fold_activity(rows, prev_since, since, until):
-    """rows: JQL groupBy rows key [event, product, period, week, user], value
+    """rows: from site_activity_rows, key [event, product, period, week, user], value
     [raw count, weighted count]. Weighted = sum of 1/sample_rate (estimated
     occurrences of sampled events). Placeholder users are dropped.
     Returns {"periods": {period: {label: {product|"all": {users, events, est}}}},
@@ -251,9 +304,10 @@ def run(cmd, cwd):
     return p.stdout
 
 
-def d1_editors(repo, since, site=None):
+def d1_editors(repo, since, until, site=None):
     """Return {clientDomain: set(accountId)}. Always filters on eventDate."""
-    where = f"event='page_updated' AND eventDate >= '{since}' AND userAccountId IS NOT NULL"
+    where = (f"event='page_updated' AND eventDate >= '{since}' AND eventDate <= '{until}' "
+             "AND userAccountId IS NOT NULL")
     if site:
         if not all(c.isalnum() or c in "-." for c in site):
             raise ToolError(f"bad site name: {site!r}")
@@ -274,47 +328,148 @@ def d1_editors(repo, since, site=None):
     return ed
 
 
-def jql(repo, workdir, name, script):
-    js = os.path.join(workdir, name + ".js")
-    outp = os.path.join(workdir, name + ".json")
-    with open(js, "w") as f:
-        f.write(script)
-    if os.path.exists(outp):
-        os.remove(outp)
-    run(["python3", ".claude/skills/mixpanel/scripts/mp_query.py", "--file", js,
-         "--pace", "1", "-o", outp], repo)
-    with open(outp) as f:
-        return json.load(f)
+def export_rows(params):
+    """Stream one Raw Export response (gzip) as event dicts."""
+    url = EXPORT_URL + "?" + urllib.parse.urlencode(
+        {"project_id": mp_events.PROJECT, "time_in_ms": "true", **params})
+    req = urllib.request.Request(url, headers={"Authorization": mp_events.auth_header(),
+                                               "Accept-Encoding": "gzip"})
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), mp_events.NoRedirect())
+    with opener.open(req, timeout=180) as resp:
+        stream = gzip.GzipFile(fileobj=resp) if resp.headers.get("Content-Encoding") == "gzip" else resp
+        for line in stream:
+            if line.strip():
+                yield json.loads(line)
+        if getattr(resp, "length", None):
+            raise http.client.IncompleteRead(b"", resp.length)
 
 
-def user_flags(repo, workdir, ids, ever_since, since, until):
+def fetch(params, fold):
+    """fold(rows) of one export request. A failed or truncated stream restarts the
+    whole request, so a partial result is never returned."""
+    span = f"{params['from_date']}..{params['to_date']}"
+    failures = limited = 0
+    while True:
+        try:
+            return fold(export_rows(params))
+        except urllib.error.HTTPError as e:
+            error = f"Mixpanel Raw Export HTTP {e.code} for {span}"
+            if e.code == 429 and limited < len(LIMIT_WAITS):
+                wait, limited = LIMIT_WAITS[limited], limited + 1
+            elif e.code >= 500 and failures < len(RETRY_WAITS):
+                wait, failures = RETRY_WAITS[failures], failures + 1
+            else:
+                raise ToolError(error) from None
+        except (OSError, EOFError, ValueError, http.client.HTTPException) as e:
+            error = f"Mixpanel Raw Export failed ({type(e).__name__}) for {span}"
+            if failures == len(RETRY_WAITS):
+                raise ToolError(error) from None
+            wait, failures = RETRY_WAITS[failures], failures + 1
+        except RuntimeError as e:  # Keychain
+            raise ToolError(str(e)) from None
+        print(f"{error}; retrying in {wait}s", file=sys.stderr, flush=True)
+        time.sleep(wait)
+
+
+def _day_tags(first, last):
+    def fold(rows):
+        days = {d: collections.defaultdict(set) for d in day_range(first, last)}
+        for r in rows:
+            p = r["properties"]
+            if not p.get("product_type") or not p.get("distinct_id"):
+                continue
+            day = dt.datetime.fromtimestamp(p["time"] / 1000, dt.timezone.utc).date().isoformat()
+            days[min(max(day, first), last)][p["distinct_id"]].add(event_tag(r["event"]))
+        return days
+    return fetch({"from_date": first, "to_date": last, "where": HAS_PRODUCT}, fold)
+
+
+def _store_day(path, users):
+    with open(path + ".tmp", "w") as f:
+        json.dump({u: sorted(t) for u, t in users.items()}, f)
+    os.replace(path + ".tmp", path)
+
+
+def history_tags(cache_dir, ids, first, last, today):
+    """{user: tags} for `ids` from the app events of first..last (inclusive).
+    Days older than CACHE_AFTER_DAYS are stored for every user and reused."""
+    os.makedirs(cache_dir, mode=0o700, exist_ok=True)
+    closed = (dt.date.fromisoformat(today) - dt.timedelta(days=CACHE_AFTER_DAYS)).isoformat()
+    flags = collections.defaultdict(set)
+
+    def add(users):
+        for u, tags in users.items():
+            if u in ids:
+                flags[u].update(tags)
+
+    missing = []
+    for day in day_range(first, last):
+        path = os.path.join(cache_dir, day + ".json")
+        if os.path.exists(path):
+            with open(path) as f:
+                add(json.load(f))
+        else:
+            missing.append(day)
+    chunks = date_chunks(missing, CHUNK_DAYS)
+
+    def load(first_day, last_day):
+        days = _day_tags(first_day, last_day)
+        for day, users in days.items():  # stored here so a later failure loses nothing
+            if day < closed:
+                _store_day(os.path.join(cache_dir, day + ".json"), users)
+        return days
+
+    with concurrent.futures.ThreadPoolExecutor(WORKERS) as pool:
+        futures = [pool.submit(load, a, b) for a, b in chunks]
+        for i, fut in enumerate(concurrent.futures.as_completed(futures), 1):
+            for users in fut.result().values():
+                add(users)
+            print(f"history export {i}/{len(chunks)}", file=sys.stderr, flush=True)
+    return flags
+
+
+def user_flags(cache_dir, ids, ever_since, since, until, today=None):
     since_ms = int(dt.datetime.strptime(since, "%Y-%m-%d").replace(tzinfo=dt.timezone.utc).timestamp() * 1000)
-    ids = sorted(ids)
-    rows = []
-    for i in range(0, len(ids), CHUNK):
-        u = json.dumps({x: 1 for x in ids[i:i + CHUNK]})
-        script = ("var U=" + u + ";\n"
-                  "function main(){return Events({from_date:\"" + ever_since + "\",to_date:\"" + until + "\"})\n"
-                  ".filter(function(e){return U[e.distinct_id] && e.properties.product_type})\n"
-                  ".groupByUser([function(e){return /^(macro_create_succeeded|create_macro_end)$/.test(e.name)?\"create\":"
-                  "/^(macro_save_succeeded|edit_macro_end)$/.test(e.name)?\"save\":"
-                  "/^(macro_viewed|view_macro)$/.test(e.name)?\"view\":\"other\"},"
-                  "function(e){return e.time>=" + str(since_ms) + "?1:0}],mixpanel.reducer.count());}")
-        rows += jql(repo, workdir, f"flags{i // CHUNK}", script)
-    if ids and not rows:
+    ids = set(ids)
+    today = today or dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
+    before = (dt.date.fromisoformat(since) - dt.timedelta(days=1)).isoformat()
+
+    def window(rows):
+        keys = set()
+        for r in rows:
+            p = r["properties"]
+            u = p.get("distinct_id")
+            if u in ids and p.get("product_type"):
+                tag = event_tag(r["event"])
+                cat = {"created": "create", "saved": "save", "viewed": "view"}.get(tag, "other")
+                keys.add((u, cat, 1 if p["time"] >= since_ms else 0))
+        return keys
+
+    keys = fetch({"from_date": since, "to_date": until, "where": HAS_PRODUCT}, window)
+    flags = fold_rows([{"key": k} for k in sorted(keys)])
+    for u, tags in history_tags(cache_dir, ids, ever_since, before, today).items():
+        flags[u] |= tags
+    if ids and not flags:
         raise ToolError("Mixpanel returned no events for any editor (refusing to report zeros)")
-    return fold_rows(rows)
+    return flags
 
 
-def window_savers(repo, workdir, since, until, site=None):
-    flt = f".filter(function(e){{return e.properties.client_domain==={json.dumps(site)}}})" if site else ""
-    script = ("function main(){return Events({from_date:\"" + since + "\",to_date:\"" + until + "\","
-              "event_selectors:[{event:\"macro_create_succeeded\"},{event:\"macro_save_succeeded\"}]})" + flt +
-              ".groupByUser([function(e){return e.properties.client_domain}],mixpanel.reducer.count());}")
-    out = collections.defaultdict(set)
-    for r in jql(repo, workdir, "winsavers", script):
-        out[r["key"][1]].add(r["key"][0])
-    return out
+def window_savers(since, until, site=None):
+    params = {"from_date": since, "to_date": until,
+              "event": json.dumps(["macro_create_succeeded", "macro_save_succeeded"])}
+    if site:
+        params["where"] = f'properties["client_domain"] == {json.dumps(site)}'
+
+    def fold(rows):
+        out = collections.defaultdict(set)
+        for r in rows:
+            p = r["properties"]
+            domain, u = p.get("client_domain"), p.get("distinct_id")
+            if domain and u and (not site or domain == site):
+                out[domain].add(u)
+        return out
+
+    return fetch(params, fold)
 
 
 MP_REPORT = os.path.abspath(os.path.join(HERE, "..", "..", "marketplace", "scripts", "mp_report.py"))
@@ -344,9 +499,7 @@ def licence_for(repo, site):
 def compute(args, site=None):
     until = args.until or dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
     since = (dt.datetime.strptime(until, "%Y-%m-%d") - dt.timedelta(days=args.days)).strftime("%Y-%m-%d")
-    workdir = args.workdir or tempfile.mkdtemp(prefix="editor-share-")
-    os.makedirs(workdir, exist_ok=True)
-    ed_all = d1_editors(args.repo, since, site)
+    ed_all = d1_editors(args.repo, since, until, site)
     # Only full hostnames: a few rows carry a bare subdomain as clientDomain and would
     # otherwise overwrite the real site's editor set.
     ed = {d.split(".")[0]: us for d, us in ed_all.items()
@@ -357,9 +510,9 @@ def compute(args, site=None):
             raise ToolError(f"no page editors found for {site} since {since}")
     else:
         ed = {k: v for k, v in ed.items() if len(v) >= args.min_editors}
-    ws = window_savers(args.repo, workdir, since, until, site)
+    ws = window_savers(since, until, site)
     ids = set().union(*ed.values(), *(ws.get(s, set()) for s in ed))
-    flags = user_flags(args.repo, workdir, ids, args.ever_since, since, until)
+    flags = user_flags(args.cache_dir, ids, args.ever_since, since, until)
     sites = []
     for s, us in ed.items():
         o = aggregate_site(s, us, flags, ws.get(s, set()))
@@ -369,20 +522,35 @@ def compute(args, site=None):
     return sites, since, until
 
 
-def site_activity_rows(repo, workdir, site, prev_since, since, until):
+def site_activity_rows(site, prev_since, since, until):
+    """[{key:[event, product, period, week, user], value:[count, weighted]}] for
+    one site, repeats in the export removed by the four-key rule."""
     since_ms = int(dt.datetime.strptime(since, "%Y-%m-%d").replace(tzinfo=dt.timezone.utc).timestamp() * 1000)
-    sel = ",".join('{event:"%s"}' % e for _, e in ACTIVITY_EVENTS)
-    script = ("function wk(t){var d=new Date(t);d.setUTCHours(0,0,0,0);"
-              "d.setUTCDate(d.getUTCDate()-((d.getUTCDay()+6)%7));return d.toISOString().slice(0,10)}\n"
-              "function wt(e){var r=e.properties.sample_rate;return r>0?1/r:1}\n"
-              "function main(){return Events({from_date:\"" + prev_since + "\",to_date:\"" + until + "\","
-              "event_selectors:[" + sel + "]})\n"
-              ".filter(function(e){return e.properties.client_domain===" + json.dumps(site) + "})\n"
-              ".groupBy([\"name\",function(e){return e.properties.product_type||\"unknown\"},"
-              "function(e){return e.time>=" + str(since_ms) + "?\"cur\":\"prev\"},"
-              "function(e){return wk(e.time)},\"distinct_id\"],"
-              "[mixpanel.reducer.count(),mixpanel.reducer.sum(wt)]);}")
-    return jql(repo, workdir, "activity", script)
+    params = {"from_date": prev_since, "to_date": until,
+              "event": json.dumps([e for _, e in ACTIVITY_EVENTS]),
+              "where": f'properties["client_domain"] == {json.dumps(site)}'}
+
+    def fold(rows):
+        seen = set()
+        out = collections.defaultdict(lambda: [0, 0.0])
+        for r in rows:
+            p = r["properties"]
+            if p.get("client_domain") != site:
+                continue
+            key = mp_events.four_key(r)
+            if key is not None:
+                if key in seen:
+                    continue
+                seen.add(key)
+            rate = p.get("sample_rate")
+            day = dt.datetime.fromtimestamp(p["time"] / 1000, dt.timezone.utc).date().isoformat()
+            row = out[(r["event"], p.get("product_type") or "unknown",
+                       "cur" if p["time"] >= since_ms else "prev", week_start(day), p.get("distinct_id"))]
+            row[0] += 1
+            row[1] += 1 / rate if rate and rate > 0 else 1
+        return out
+
+    return [{"key": list(k), "value": v} for k, v in fetch(params, fold).items()]
 
 
 def activity(args):
@@ -391,9 +559,7 @@ def activity(args):
         raise ToolError(f"{site} is an internal site")
     until = args.until or dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
     prev_since, since, until = activity_windows(until, args.days)
-    workdir = args.workdir or tempfile.mkdtemp(prefix="site-activity-")
-    os.makedirs(workdir, exist_ok=True)
-    rows = site_activity_rows(args.repo, workdir, site, prev_since, since, until)
+    rows = site_activity_rows(site, prev_since, since, until)
     if not rows:
         raise ToolError(f"Mixpanel has no app events for client_domain={site} from {prev_since} (wrong site key?)")
     out = {"site": site, "days": args.days, "since": since, "until": until, "prev_since": prev_since}
@@ -486,7 +652,7 @@ def main(argv=None):
         s.add_argument("--until")
         s.add_argument("--licence", action="store_true")
         s.add_argument("--repo", default=DEFAULT_REPO)
-        s.add_argument("--workdir")
+        s.add_argument("--cache-dir", default=DEFAULT_CACHE)
         s.add_argument("--ever-since", default="2025-06-01")
         if name in ("site", "activity"):
             s.add_argument("--json", action="store_true")

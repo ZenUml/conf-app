@@ -108,13 +108,14 @@ jobs:
         id: pw-cache
         with:
           path: ~/.cache/ms-playwright
-          # Its own key: the other workflows cache Chromium alone.
-          key: ${{ runner.os }}-pw-chromium-webkit-${{ hashFiles('tests/e2e-tests/pnpm-lock.yaml') }}
+          # Its own key: the other workflows cache Chromium alone. The key names the
+          # browsers below, so a changed list does not hit a cache without them.
+          key: ${{ runner.os }}-pw-chromium-webkit-firefox-${{ hashFiles('tests/e2e-tests/pnpm-lock.yaml') }}
       - name: Install Playwright browsers
         if: steps.pw-cache.outputs.cache-hit != 'true'
-        run: cd tests/e2e-tests && pnpm exec playwright install chromium webkit
-      # The cache holds the browsers, not the system libraries WebKit needs.
-      - name: Install WebKit system libraries
+        run: cd tests/e2e-tests && pnpm exec playwright install chromium webkit firefox
+      # The cache holds the browsers, not the system libraries they need.
+      - name: Install WebKit and Firefox system libraries
         run: scripts/ci/install-webkit-libraries.sh
       - name: Verify Mixpanel isolation without network egress
         run: cd tests/e2e-tests && pnpm exec playwright test -c playwright.mixpanel-isolation.config.ts
@@ -271,9 +272,18 @@ jobs:
     if: ${{ needs.parent.outputs.run == 'true' && (github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) }}
     needs: [build, parent]
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
+      # A checkout normally takes seconds but has taken 227 s: bound it and try once more.
       - uses: actions/checkout@v5
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with:
+          ref: ${{ inputs.source-sha }}
+      - uses: actions/checkout@v5
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 3
         with:
           ref: ${{ inputs.source-sha }}
       - uses: pnpm/action-setup@v5

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs the system libraries WebKit needs on a
+# Installs the system libraries WebKit and Firefox need on a
 # GitHub-hosted runner. The runner's preferred apt mirror
 # sometimes stops answering or slows to a trickle, and apt then waits until the
 # job times out. So the download has a time limit, and the second try drops that
@@ -15,7 +15,7 @@ echo 'APT::Get::Download-Only "true"; APT::Get::Upgrade "false";' | sudo tee "$d
 
 # sudo is outside timeout: a normal user cannot stop the root apt process.
 download() {
-  sudo timeout -k 5 "$1" "$(command -v node)" node_modules/@playwright/test/cli.js install-deps webkit
+  sudo timeout -k 5 "$1" "$(command -v node)" node_modules/@playwright/test/cli.js install-deps webkit firefox
 }
 
 # Leave more time for the slower fallback. Even with both kill grace periods

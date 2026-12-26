@@ -41,6 +41,12 @@ A renewal counts as a Bundle when an invoice line's `plan.product` is in `BUNDLE
 
 The 3 days cover the time between the start of a new year and its charge (about an hour, or up to 72 hours when an endpoint fails) and the extra day of a leap year.
 
+## Page after payment
+
+`GET /bundle-checkout/thanks` (`functions/service/bundleCheckoutThanks.ts`) tells the buyer what happens next. It only shows text: it does not check the payment with Stripe and never writes a license. As the after-payment URL, use `https://<host>/bundle-checkout/thanks?session_id={CHECKOUT_SESSION_ID}`. Stripe replaces the placeholder, and the page shows the session id as the reference a buyer sends to support.
+
+A server-created session adds `ref` and `space` to this URL, so the first step on the page links back to the space just bought (`https://<site>.atlassian.net/wiki/spaces/<key>`). Do not put them in `BUNDLE_CHECKOUT_SUCCESS_URL` yourself. Without them, or when they are not valid, the step is plain text.
+
 ## Smoke test (no Stripe needed)
 
 Confirms the function is deployed, `public/_routes.json` routes it through Pages Functions, and secret + KV bindings are set:
@@ -66,3 +72,15 @@ npx wrangler kv key get --namespace-id <SPACE_LICENSE_KV_ID> --remote \
 ```
 
 Each mode writes its own license store: the Test endpoint writes the staging `SPACE_LICENSE_KV` (`wrangler-stg.toml`), the Live endpoint writes the production one (`wrangler-prod.toml`). The Bundle Payment Link in the app is a Live link on every environment, so a purchase started from a staging site charges a real card and activates in production.
+
+## Server-created Checkout Session (Bundle, Phase 2)
+
+`/bundle-checkout/go` creates a Stripe Checkout Session instead of using the Payment Link when the Pages project has all three of:
+
+| Variable | Value |
+|---|---|
+| `STRIPE_CHECKOUT_KEY` | Restricted key with Checkout Sessions write only (secret) |
+| `STRIPE_BUNDLE_PRICE_ID` | The Bundle's yearly price (`price_...`) |
+| `BUNDLE_CHECKOUT_SUCCESS_URL` | Where Stripe returns the buyer after payment: the address in [Page after payment](#page-after-payment) |
+
+Any one missing, a Stripe error or a 3-second timeout falls back to the Payment Link. The session has no custom fields, carries `client_reference_id` as before, and stamps `metadata.bundleSpaceKey` with the unsanitised space key, which the webhook uses for personal spaces. Staging should get a test-mode key and price, so a staging test never charges a real card. `bundle_checkout_continued.checkout_target` says which path each buyer took.

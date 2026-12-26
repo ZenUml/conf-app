@@ -37,7 +37,7 @@
 // the click) is still counted, as is any step of a non-publish save that starts
 // after the click. Not guarded against.
 
-import { trackAnalyticsEvent } from "./trackAnalyticsEvent";
+import { trackBeforeCommit } from "./trackAnalyticsEvent";
 import type { AnalyticsProperties } from "./types";
 import type { MacroTypeValue } from "./catalog";
 
@@ -87,25 +87,33 @@ export function recordPublishFlag(flag: PublishFlag, value: boolean): void {
   publishSteps[flag] = value;
 }
 
+// The longest an editor waits for the event to leave before it closes.
+const PUBLISH_EVENT_TIMEOUT_MS = 300;
+
 // Emit macro_publish_completed with the click→redirect latency and the
 // per-step timings recorded since the click, then clear the mark. No-ops if no
 // publish click was marked (e.g. a plain cancel/close). Call at the redirect
 // choke point, immediately before view.submit()/close().
-export function trackPublishCompleted(
+//
+// The close can destroy the iframe before a batched event is queued, so this one
+// goes out with sendBeacon. Await the result to be sure it left: it never
+// rejects and gives up after PUBLISH_EVENT_TIMEOUT_MS. publish_duration_ms is
+// read before the wait.
+export async function trackPublishCompleted(
   props: { macro_type: MacroTypeValue } & Partial<AnalyticsProperties>,
-): void {
+): Promise<void> {
   if (publishClickedAt == null) return;
   const publish_duration_ms = Math.round(performance.now() - publishClickedAt);
   const steps = publishSteps;
   publishClickedAt = null;
   publishSteps = {};
-  trackAnalyticsEvent("macro_publish_completed", {
+  return trackBeforeCommit("macro_publish_completed", {
     feature_area: "macro",
     surface: "editor",
     publish_duration_ms,
     ...steps,
     ...props,
-  });
+  }, PUBLISH_EVENT_TIMEOUT_MS);
 }
 
 // Test-only: reset the module-level mark between cases.

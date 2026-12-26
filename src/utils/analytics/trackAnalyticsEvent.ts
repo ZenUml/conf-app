@@ -154,14 +154,14 @@ function _fullscreenReplayConfig() {
   return { percent: 100, source: "fullscreen" as const };
 }
 
-// Events that always start a recording, whatever the baseline cohort decided.
+// Events that start a recording themselves, whatever the baseline cohort decided.
 //
 // `license_notice_shown`: the Full "No active license" notice (gated by the
 // `no-license-notice-enabled` Forge flag) and the Lite site-policy notice (per
-// site enforcement policy) are worth watching while we learn how users react.
-// Since 2026-11-17 this records once per browser per site per UTC day, not per
-// notice (_claimLicenseNoticeReplayOfDay below). Hardcoded rather than a new
-// Forge flag: the notice gates already scope who sees it.
+// site enforcement policy). It records at most once per browser per site per UTC
+// day, not per notice (_claimLicenseNoticeReplayOfDay below), and only for
+// LICENSE_NOTICE_REPLAY_RATE of those days. Hardcoded rather than a new Forge
+// flag: the notice gates already scope who sees it.
 const FORCED_REPLAY_SOURCES: Partial<
   Record<AnalyticsEventName, SessionReplayEventSource>
 > = {
@@ -172,16 +172,20 @@ const FORCED_REPLAY_SOURCES: Partial<
 
 // The license notice forces at most one replay per browser per site per UTC
 // day. The notice is mounted in every macro iframe, and each iframe has its own
-// Mixpanel instance, so a per-event force meant one recording per diagram view:
-// on 2026-11-16 one enforced Lite site produced 20,888 replays from 285 users
-// (15,440 notices), more than the whole 20,000/month quota in a day. The first
-// notice of the day still records, which is the evidence the force exists for.
+// Mixpanel instance, so a per-event force meant one recording per diagram view.
+// Only the first notice of the day can record.
 //
 // The day lives in localStorage, shared by every macro iframe of the app. Two
 // iframes claiming at the same instant can both win; that errs toward one
-// extra recording. A browser that cannot remember the day does not record:
+// extra draw. A browser that cannot remember the day does not record:
 // without the record every iframe would record again.
 const LICENSE_NOTICE_REPLAY_DAY_KEY = "zenuml.licenseNoticeReplayDay";
+
+// Share of those browser-site-days that record. There are enough recordings of
+// the notice, so the replay budget goes to feedback and authoring instead. The
+// draw happens once, after the day is claimed, so a day that loses stays without
+// a forced license-notice replay however many macro iframes show the notice.
+const LICENSE_NOTICE_REPLAY_RATE = 0.05;
 
 function _claimLicenseNoticeReplayOfDay(): boolean {
   try {
@@ -232,8 +236,13 @@ function _startExplicitReplay(
 ): Partial<ExplicitReplayProperties> {
   const forcedSource = _forcedReplaySource(eventName, callerProps);
   if (forcedSource) {
-    if (forcedSource === "license_notice" && !_claimLicenseNoticeReplayOfDay()) {
-      return { session_replay_start_call_outcome: "skipped_daily_cap" };
+    if (forcedSource === "license_notice") {
+      if (!_claimLicenseNoticeReplayOfDay()) {
+        return { session_replay_start_call_outcome: "skipped_daily_cap" };
+      }
+      if (Math.random() >= LICENSE_NOTICE_REPLAY_RATE) {
+        return { session_replay_start_call_outcome: "skipped_sampled" };
+      }
     }
     try {
       mixpanel.start_session_recording();

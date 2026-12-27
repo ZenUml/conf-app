@@ -1,4 +1,5 @@
 import { toClientDomain } from '../../src/lib/clientDomain';
+import { productTypeForAppId } from '../metrics-cache/snapshot/common';
 import { json } from '../OkResponse';
 import type { ForgeRequestData } from '../utils/authenticate';
 /// <reference types="@cloudflare/workers-types" />
@@ -10,7 +11,9 @@ import type { ForgeRequestData } from '../utils/authenticate';
 // tenant-facing read of data that already exists for internal debugging.
 //
 // Auth: a valid Forge invocation token, checked by functions/_middleware.ts.
-// The site comes from that token, never from the request URL.
+// The site and the product come from that token, never from the request URL.
+// Lite only: the daily trigger covers Lite alone. Other products' counts are
+// written only when someone opens a diagram, so their sum is not a site total.
 //
 // KNOWN GAP (documented, not fixed here): macro-count snapshots are known to
 // jump between reads (see docs/... paywall skill note on count-source
@@ -43,6 +46,10 @@ function metricsKey(domain: string): string {
 const NO_STORE = { 'Cache-Control': 'no-store' };
 
 export const onRequestGet: PagesFunction<Env, string, ForgeRequestData> = async ({ env, data }) => {
+  if (productTypeForAppId(data.forgeContext?.forgeAppId ?? '') !== 'lite') {
+    return json({ error: 'lite_only' }, { status: 403, headers: NO_STORE });
+  }
+
   const domain = toClientDomain(data.forgeContext?.siteUrl ?? '');
   if (!domain) return json({ error: 'site_unresolved' }, { status: 403, headers: NO_STORE });
 

@@ -1,0 +1,3 @@
+chromium moved {"focus":true,"line":"S59[Step 59] --> S60[Step 60]","visible":true,"toast":true}
+chromium typed {"last":"    S59[Step 59] --> S60[Step 60] %% typed","brokeFirstLine":false,"focus":true,"line":"S59[Step 59] --> S60[Step 60] %% typed","visible":true,"toast":false}
+chromium switched-back {"focus":true,"line":"S59[Step 59] --> S60[Step 60] %% typed","visible":false,"toast":false}

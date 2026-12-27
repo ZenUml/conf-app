@@ -106,8 +106,8 @@ async function initializeMacro() {
 
   let existing: Diagram | undefined
   // The byline asked for its example, or for an empty spec.
-  let initialSpec = applyBylineStart<{ code: string }>(
-    { code: DEFAULT_ASYNCAPI_SPEC }, DiagramType.AsyncApi, context, !!customContentId,
+  let initialSpec = applyBylineStart(
+    { diagramType: DiagramType.AsyncApi, code: DEFAULT_ASYNCAPI_SPEC }, DiagramType.AsyncApi, context, !!customContentId,
   ).code
   let loadFailed = false
   if (customContentId) {

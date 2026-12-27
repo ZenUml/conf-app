@@ -294,6 +294,30 @@ describe('Editor focus for a new diagram', () => {
     expect(document.activeElement).toBe(title);
   });
 
+  // The toast's Undo button goes away with the click and would leave focus on
+  // the page, where the next paste is lost.
+  it('takes focus back after the toast Undo, without trapping Tab, so a paste replaces the example again', async () => {
+    const pasted = 'flowchart LR\n  A-->B';
+    const wrapper = mountNew(DiagramType.Mermaid, Example.Mermaid);
+    const view = (wrapper.vm as any).cmView;
+    const paste = () => view.dispatch({ changes: { from: 0, insert: pasted }, userEvent: 'input.paste' });
+    paste();
+    await nextTick();
+    const undoButton = document.querySelector('[data-testid="toast-action"]') as HTMLButtonElement;
+    undoButton.focus();
+    undoButton.click();
+    await nextTick();
+    await nextTick();
+
+    expect(focused()).toBe(true);
+    expect(view.state.doc.toString()).toBe(Example.Mermaid);
+    const tab = new KeyboardEvent('keydown', { key: 'Tab', code: 'Tab', keyCode: 9, bubbles: true, cancelable: true });
+    view.contentDOM.dispatchEvent(tab);
+    expect(tab.defaultPrevented).toBe(false);
+    paste();
+    expect(view.state.doc.toString()).toBe(pasted);
+  });
+
   it('lets Tab move on instead of indenting the example, until the user clicks or types', () => {
     const wrapper = mountNew(DiagramType.Mermaid, Example.Mermaid);
     (wrapper.vm as any).focusIfIdle();

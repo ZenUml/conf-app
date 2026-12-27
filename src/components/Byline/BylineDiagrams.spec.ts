@@ -127,9 +127,11 @@ async function settleRereads() {
   }
 }
 
-describe('BylineDiagrams', () => {
-  enableAutoUnmount(afterEach);
+// File scope: the component listens for `pagehide` on the window, so a wrapper
+// left mounted by any block here counts again in a later dismissal test.
+enableAutoUnmount(afterEach);
 
+describe('BylineDiagrams', () => {
   // These specs assert Lite's shape (every picker tile, confluence.zenuml.com
   // links); the unit-test build defaults PRODUCT_TYPE to 'full'.
   beforeEach(() => vi.stubEnv('PRODUCT_TYPE', 'lite'));

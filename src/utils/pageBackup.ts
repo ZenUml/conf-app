@@ -67,6 +67,7 @@ export function mayWritePageBackup(hostPageId: string, contentId: string, home: 
   if (known) return known;
   const answer = import('@forge/bridge').then(({ requestConfluence }) => confirmPageBackup({
     hostPageId, contentId, home, editing: () => editingOrPublishing(hostPageId),
+    hostKind: forgeGlobal.forgeContext?.extension?.content?.type === 'blogpost' ? 'blogpost' : 'page',
     read: (path) => requestConfluence(`/wiki${path}`),
   })).then((refusal) => {
     if (refusal) console.debug(`[page backup] not written: ${refusal}`);

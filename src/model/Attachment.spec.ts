@@ -185,10 +185,11 @@ describe('Attachment', () => {
       rememberBackupHome('test-uuid', { id: '200', kind: 'page' });
       vi.mocked(captureBlob).mockResolvedValue(new Blob(['png'], { type: 'image/png' }));
       mockForgeRequest.mockResolvedValue({});
-      mockRequestConfluence.mockImplementation(async (url: string) => (
+      mockRequestConfluence.mockImplementation(async (url: string, init?: { method?: string }) => (
         url.includes('/restriction-state') ? Response.json(sourceState)
           : url.includes('/ancestors') ? Response.json({ results: [], _links: {} })
-            : Response.json({ results: [{ id: 'att-new' }] })));
+            : /\/api\/v2\/pages\/(200|page-123)$/.test(url) && !init?.method ? Response.json({ spaceId: '7' })
+              : Response.json({ results: [{ id: 'att-new' }] })));
     });
     const edit = () => { (forgeGlobal as any).forgeContext.extension.isEditing = true; };
 

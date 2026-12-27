@@ -47,6 +47,8 @@ import { _resetForTesting as resetPageBackup } from '@/utils/pageBackup';
 let downloaded: unknown;
 /** What Confluence says about viewing limits on the page that holds the diagram. */
 let sourceState: unknown;
+let sourceSpace = '7';
+let authorId = 'other';
 const serveDownload = (snapshot: unknown) => { downloaded = snapshot; };
 const userPosts = () => mockRequestConfluence.mock.calls.filter(([, init]) => init?.method === 'POST');
 
@@ -74,10 +76,13 @@ describe('maybeBackfillSnapshot', () => {
     forgeCtx.accountId = 'acc-viewer';
     forgeCtx.extension.isEditing = true;
     sourceState = { state: 'OPEN' };
+    sourceSpace = '7';
+    authorId = 'other';
     resetPageBackup();
     mockRequestConfluence.mockImplementation(async (url: string, init?: { method?: string }) => (url.includes('/restriction-state')
       ? sourceState instanceof Error ? Promise.reject(sourceState) : Response.json(sourceState)
       : url.includes('/ancestors') ? Response.json({ results: [], _links: {} })
+      : /\/pages\/(host|source)-page$/.test(url) && !init?.method ? Response.json({ spaceId: url.endsWith('source-page') ? sourceSpace : '7', version: { authorId } })
       : init?.method === 'POST'
       ? { ok: false, status: 403, text: async () => '{"statusCode":403,"message":"com.atlassian.confluence.api.service.exceptions.api.PermissionException: not permitted"}' }
       : { ok: true, text: async () => JSON.stringify(downloaded) }));
@@ -296,7 +301,6 @@ describe('maybeBackfillSnapshot', () => {
 
     it('checks the publisher once and skips attachment lookups for other readers', async () => {
       forgeCtx.extension.isEditing = false;
-      mockRequestConfluence.mockResolvedValueOnce(Response.json({ version: { authorId: 'other' } }));
       await inlinePreview();
       await maybeBackfillSnapshot(baseOpts());
       expect(mockGetAttachmentsV2).not.toHaveBeenCalled();
@@ -306,7 +310,7 @@ describe('maybeBackfillSnapshot', () => {
 
     it('backfills on first publication for the current version author', async () => {
       forgeCtx.extension.isEditing = false;
-      mockRequestConfluence.mockResolvedValueOnce(Response.json({ version: { authorId: 'acc-viewer' } }));
+      authorId = 'acc-viewer';
       await inlinePreview();
       expect(userPosts()).toHaveLength(1);
       expect(mockCallRemote).toHaveBeenCalledWith('/forge-upload-attachment', 'POST', expect.not.objectContaining({ editing: true }));
@@ -323,7 +327,14 @@ describe('maybeBackfillSnapshot', () => {
     it('checks the source for the publisher too', async () => {
       forgeCtx.extension.isEditing = false;
       sourceState = { state: 'VIEW_RESTRICTED' };
-      mockRequestConfluence.mockResolvedValueOnce(Response.json({ version: { authorId: 'acc-viewer' } }));
+      authorId = 'acc-viewer';
+      await inlinePreview();
+      expect(userPosts()).toHaveLength(0);
+      expect(mockCallRemote).not.toHaveBeenCalled();
+    });
+
+    it('is not written when its page is in another space', async () => {
+      sourceSpace = '8';
       await inlinePreview();
       expect(userPosts()).toHaveLength(0);
       expect(mockCallRemote).not.toHaveBeenCalled();

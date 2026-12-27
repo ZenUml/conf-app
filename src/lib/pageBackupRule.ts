@@ -1,13 +1,15 @@
 /**
  * When may a page keep a backup (source snapshot or image) of a diagram?
  *
- * | The diagram lives on | Who, doing what | Its page and the pages above | Backup |
- * |---|---|---|---|
- * | this page | anyone | not asked | written, as before |
- * | another page | other readers | not asked | not written |
- * | another page | editor or current publisher | all open to view | written |
- * | another page | editor or current publisher | one limits who can view | not written |
- * | another page | editor or current publisher | cannot be determined | not written |
+ * | The diagram lives on | Who, doing what | Space | Its page and the pages above | Backup |
+ * |---|---|---|---|---|
+ * | this page | anyone | not asked | not asked | written, as before |
+ * | another page | other readers | not asked | not asked | not written |
+ * | another page | editor or current publisher | same as this page | all open to view | written |
+ * | another page | editor or current publisher | same as this page | one limits who can view | not written |
+ * | another page | editor or current publisher | another one | not asked | not written |
+ * | another page | editor or current publisher | cannot be determined | not asked | not written |
+ * | another page | editor or current publisher | same as this page | cannot be determined | not written |
  *
  * The one rule for both kinds of backup, in the browser and in the backend
  * (functions/forge-upload-attachment.ts). It has no imports, so both can run
@@ -21,7 +23,7 @@ export function isCurrentPublisher(page: { version?: { authorId?: string } } | u
   return !!accountId && page?.version?.authorId === accountId;
 }
 
-export type PageBackupRefusal = 'home_unknown' | 'not_editing' | 'source_restricted' | 'source_unknown';
+export type PageBackupRefusal = 'home_unknown' | 'not_editing' | 'other_space' | 'source_restricted' | 'source_unknown';
 
 /** Path under the Confluence context, for example `/api/v2/pages/1`. */
 type Read = (path: string) => Promise<Response>;
@@ -47,6 +49,8 @@ export function pageBackupScope(p: { hostPageId: string; home: BackupHome | unde
 /** The whole rule. Resolves to undefined when the backup may be written; never throws. */
 export async function confirmPageBackup(p: {
   hostPageId: string;
+  /** What shows the diagram: a page unless said otherwise. */
+  hostKind?: BackupHome['kind'];
   contentId: string;
   home: BackupHome | undefined;
   editing: () => boolean | Promise<boolean>;
@@ -64,7 +68,8 @@ export async function confirmPageBackup(p: {
   if (!home) return 'home_unknown';
   if (home.id === String(p.hostPageId)) return undefined;
   if (!(await p.editing())) return 'not_editing';
-  return sourceRefusal(home, json);
+  const host: BackupHome = { id: String(p.hostPageId), kind: p.hostKind ?? 'page' };
+  return (await spaceRefusal(host, home, json)) ?? sourceRefusal(home, json);
 }
 
 /**
@@ -104,6 +109,13 @@ const COLLECTION: Record<string, string> = {
   page: 'pages', blogpost: 'blogposts', folder: 'folders', whiteboard: 'whiteboards', database: 'databases',
 };
 
+async function spaceRefusal(host: BackupHome, home: BackupHome, json: (path: string) => Promise<any>): Promise<PageBackupRefusal | undefined> {
+  const [here, there] = await Promise.all([host, home].map(async ({ id, kind }) =>
+    (await json(`/api/v2/${COLLECTION[kind]}/${encodeURIComponent(id)}`))?.spaceId));
+  if (!here || !there) return 'source_unknown';
+  return String(here) === String(there) ? undefined : 'other_space';
+}
+
 /**
  * `restriction-state` answers for one item only ("Inherited restrictions are
  * not included"), so every ancestor is asked too.
@@ -118,8 +130,10 @@ async function sourceRefusal(home: BackupHome, json: (path: string) => Promise<a
   };
   const above = async (): Promise<Array<PageBackupRefusal | undefined>> => {
     if (home.kind === 'blogpost') return [];
-    const answer = await json(`/api/v2/pages/${encodeURIComponent(home.id)}/ancestors?limit=250`);
-    if (!Array.isArray(answer?.results) || answer._links?.next) return ['source_unknown'];
+    const limit = 250;
+    const answer = await json(`/api/v2/pages/${encodeURIComponent(home.id)}/ancestors?limit=${limit}`);
+    // A full answer may have left ancestors out, with or without a next link.
+    if (!Array.isArray(answer?.results) || answer.results.length >= limit || answer._links?.next) return ['source_unknown'];
     return Promise.all(answer.results.map(stateOf));
   };
   const [own, ancestors] = await Promise.all([stateOf({ id: home.id, type: home.kind }), above()]);

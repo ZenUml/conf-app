@@ -89,7 +89,8 @@ describe('forge-upload-attachment', () => {
     const json = { ...basePayload, attachmentName: 'zenuml-456.json', contentType: 'application/json', hash: 'snapshot-v1-cc2' };
     const answers = (over: Record<string, unknown> = {}) => {
       const all: Record<string, unknown> = {
-        '/api/v2/pages/12345': { status: 'current' },
+        '/api/v2/pages/12345': { status: 'current', spaceId: '7' },
+        '/api/v2/pages/200': { spaceId: '7' },
         '/api/v2/pages/12345/operations': { operations: [{ operation: 'update', targetType: 'page' }] },
         '/api/v2/pages/200/restriction-state': { state: 'OPEN' },
         '/api/v2/pages/200/ancestors?limit=250': { results: [{ id: '1', type: 'page' }], _links: {} },
@@ -116,15 +117,15 @@ describe('forge-upload-attachment', () => {
     });
 
     it('checks the current version author against the invocation identity for a reader', async () => {
-      answers({ '/api/v2/pages/12345': { version: { authorId: 'other' } } });
+      answers({ '/api/v2/pages/12345': { spaceId: '7', version: { authorId: 'other' } } });
       expect(await run({ ...json, accountId: 'other' })).toMatchObject({ ok: false, status: 403 });
       expect(writes()).toEqual([]);
-      answers({ '/api/v2/pages/12345': { version: { authorId: 'publisher' } } });
+      answers({ '/api/v2/pages/12345': { spaceId: '7', version: { authorId: 'publisher' } } });
       expect(await run(json)).toMatchObject({ ok: true });
     });
 
     it('requires edit permission and an open source for the publisher', async () => {
-      const published = { '/api/v2/pages/12345': { version: { authorId: 'publisher' } } };
+      const published = { '/api/v2/pages/12345': { spaceId: '7', version: { authorId: 'publisher' } } };
       answers({ ...published, '/api/v2/pages/12345/operations': { operations: [] } });
       expect(await run(json)).toMatchObject({ ok: false, status: 403 });
       answers({ ...published, '/api/v2/pages/200/restriction-state': { state: 'VIEW_RESTRICTED' } });
@@ -134,22 +135,47 @@ describe('forge-upload-attachment', () => {
 
     it.each([
       ['the user cannot edit this page', { '/api/v2/pages/12345/operations': { operations: [{ operation: 'read', targetType: 'page' }] } }],
-      ['the edit permission cannot be read', { '/api/v2/pages/12345/operations': undefined }],
       ['the other page limits who can view it', { '/api/v2/pages/200/restriction-state': { state: 'VIEW_RESTRICTED' } }],
       ['a page above it limits who can view it', { '/api/v2/pages/1/restriction-state': { state: 'VIEW_RESTRICTED' } }],
-      ['the limits cannot be read', { '/api/v2/pages/200/restriction-state': undefined }],
+      ['the diagram page is in another space', { '/api/v2/pages/200': { spaceId: '8' } }],
     ])('writes nothing when %s', async (_name, over) => {
-      answers({ '/api/v2/pages/12345': { version: { authorId: 'publisher' } }, ...over });
+      answers({ '/api/v2/pages/12345': { spaceId: '7', version: { authorId: 'publisher' } }, ...over });
       expect(await run(json)).toMatchObject({ ok: false, status: 403 });
       // An image refusal is a 409: an older app version stops the page's other image backups on a 403.
       expect(await run(basePayload)).toMatchObject({ ok: false, status: 409 });
       expect(writes()).toEqual([]);
     });
 
-    it('writes nothing when the page that holds the diagram cannot be found', async () => {
+    it.each([
+      ['the edit permission cannot be read', { '/api/v2/pages/12345/operations': undefined }],
+      ['the limits cannot be read', { '/api/v2/pages/200/restriction-state': undefined }],
+      ['this page has no space in the answer', { '/api/v2/pages/12345': { version: { authorId: 'publisher' } } }],
+      ['the diagram page has no space in the answer', { '/api/v2/pages/200': {} }],
+    ])('writes nothing, without calling it a refusal, when %s', async (_name, over) => {
+      answers({ '/api/v2/pages/12345': { spaceId: '7', version: { authorId: 'publisher' } }, ...over });
+      expect(await run(json)).toMatchObject({ ok: false, status: 502 });
+      expect(await run(basePayload)).toMatchObject({ ok: false, status: 502 });
+      expect(writes()).toEqual([]);
+    });
+
+    it.each([
+      ['429', () => new Response('{}', { status: 429 }), 429],
+      ['503', () => new Response('{}', { status: 503 }), 502],
+      ['404', () => new Response('{}', { status: 404 }), 502],
+    ])('writes nothing and passes on no refusal when the diagram record answers %s', async (_name, answer, status) => {
       answers();
-      homeLookup = () => new Response('{}', { status: 404 });
-      expect(await run(json)).toMatchObject({ ok: false, status: 403 });
+      homeLookup = answer;
+      expect(await run(json)).toMatchObject({ ok: false, status });
+      expect(await run(basePayload)).toMatchObject({ ok: false, status });
+      expect(writes()).toEqual([]);
+    });
+
+    it('answers 429 when a limit lookup is rate limited', async () => {
+      answers();
+      const answered = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (url: string, init: any) => (url.endsWith('/pages/200/restriction-state')
+        ? new Response('{}', { status: 429 }) : answered(url, init)));
+      expect(await run({ ...json, editing: true })).toMatchObject({ ok: false, status: 429 });
       expect(writes()).toEqual([]);
     });
 
@@ -168,7 +194,7 @@ describe('forge-upload-attachment', () => {
       homeLookup = copy('456');
       expect(await run({ ...json, contentId: '777' })).toMatchObject({ ok: true });
       homeLookup = copy('999');
-      expect(await run({ ...json, contentId: '777' })).toMatchObject({ ok: false, status: 403 });
+      expect(await run({ ...json, contentId: '777' })).toMatchObject({ ok: false, status: 502 });
     });
 
     it('records no image state on the page after a refusal', async () => {

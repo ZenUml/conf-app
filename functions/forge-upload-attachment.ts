@@ -336,8 +336,13 @@ async function doUpload(
   }
 
   // ---- page backup rule ---------------------------------------------------
-  const readAsUser = (path: string) =>
-    fetch(apiBaseUrl + path, { method: 'GET', headers: { Accept: 'application/json', Authorization: `Bearer ${userToken}` } });
+  let rateLimited = false;
+  let editLookupFailed = false;
+  const readAsUser = async (path: string) => {
+    const response = await fetch(apiBaseUrl + path, { method: 'GET', headers: { Accept: 'application/json', Authorization: `Bearer ${userToken}` } });
+    rateLimited ||= response.status === 429;
+    return response;
+  };
   const source = await readBackupSource(p.attachmentName, p.contentId, readAsUser);
   const refusal = source ? await confirmPageBackup({
     hostPageId: p.pageId,
@@ -347,12 +352,19 @@ async function doUpload(
     editing: async () => {
       if (!p.editing && !publisher) return false;
       const response = await readAsUser(`/api/v2/pages/${p.pageId}/operations`).catch(() => undefined);
+      editLookupFailed = !response?.ok;
       const permitted = response?.ok ? (await response.json().catch(() => undefined) as any)?.operations : undefined;
       return Array.isArray(permitted) && permitted.some((o: any) => o?.operation === 'update' && o?.targetType === 'page');
     },
     read: readAsUser,
   }) : 'home_unknown';
   if (refusal) {
+    const refused = refusal === 'source_restricted' || refusal === 'other_space' || (refusal === 'not_editing' && !editLookupFailed);
+    // Nothing is written either way, but a lookup without an answer is not a
+    // refusal: the browser remembers a 403 for a week.
+    if (!refused) {
+      return { ok: false, status: rateLimited ? 429 : 502, body: `page backup not written: ${refusal}`, stage: 'backup_rule', pageStatus };
+    }
     // The status is for app versions without the rule, which ask on every view.
     // On a 403 they stop the snapshots of this page for a week, but also stop
     // the page's other image backups, so an image answers 409.

@@ -15,7 +15,12 @@ function reader(answers: Record<string, unknown>) {
 
 const open = { state: 'OPEN' };
 const ANCESTORS = '/api/v2/pages/200/ancestors?limit=250';
+const sameSpace = {
+  '/api/v2/pages/100': { spaceId: '7' },
+  '/api/v2/pages/200': { spaceId: '7' },
+};
 const openSource = {
+  ...sameSpace,
   '/api/v2/pages/200/restriction-state': open,
   [ANCESTORS]: { results: [{ id: '1', type: 'page' }, { id: '2', type: 'folder' }], _links: {} },
   '/api/v2/pages/1/restriction-state': { state: 'EDIT_RESTRICTED' },
@@ -44,7 +49,7 @@ describe('confirmPageBackup', () => {
   it('writes when the source page and everything above it are open to read', async () => {
     const { read, result } = confirm(openSource);
     await expect(result).resolves.toBeUndefined();
-    expect(read).toHaveBeenCalledTimes(4);
+    expect(read).toHaveBeenCalledTimes(6);
   });
 
   it('asks nothing for a diagram on this page', async () => {
@@ -79,10 +84,41 @@ describe('confirmPageBackup', () => {
     await expect(confirm({ ...openSource, [path]: answer }).result).resolves.toBe('source_unknown');
   });
 
+  it('does not write a diagram from another space, and asks nothing more', async () => {
+    const { read, result } = confirm({ ...openSource, '/api/v2/pages/200': { spaceId: '8' } });
+    await expect(result).resolves.toBe('other_space');
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['this page has no space', '/api/v2/pages/100', {}],
+    ['this page cannot be read', '/api/v2/pages/100', 404],
+    ['the source page has no space', '/api/v2/pages/200', {}],
+    ['the source page cannot be read', '/api/v2/pages/200', 503],
+  ])('does not write when %s', async (_name, path, answer) => {
+    await expect(confirm({ ...openSource, [path]: answer }).result).resolves.toBe('source_unknown');
+  });
+
+  it('does not write when a full list of ancestors has no next link', async () => {
+    const results = Array.from({ length: 250 }, () => ({ id: '1', type: 'page' }));
+    await expect(confirm({ ...openSource, [ANCESTORS]: { results, _links: {} } }).result).resolves.toBe('source_unknown');
+  });
+
+  const post = {
+    '/api/v2/pages/100': { spaceId: '7' },
+    '/api/v2/blogposts/300': { spaceId: '7' },
+    '/api/v2/blogposts/300/restriction-state': open,
+  };
+
   it('checks only the post itself for a diagram on a blog post', async () => {
-    const { read, result } = confirm({ '/api/v2/blogposts/300/restriction-state': open }, { home: { id: '300', kind: 'blogpost' } });
+    const { read, result } = confirm(post, { home: { id: '300', kind: 'blogpost' } });
     await expect(result).resolves.toBeUndefined();
-    expect(read).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledTimes(3);
+  });
+
+  it('reads the space of a blog post that shows the diagram', async () => {
+    const answers = { ...openSource, '/api/v2/blogposts/100': { spaceId: '7' }, '/api/v2/pages/100': 404 };
+    await expect(confirm(answers, { hostKind: 'blogpost' }).result).resolves.toBeUndefined();
   });
 
   it('looks the home up when it is not known, then applies the same rule', async () => {

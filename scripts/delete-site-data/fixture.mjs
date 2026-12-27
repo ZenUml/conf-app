@@ -123,9 +123,10 @@ function siteRows(env, cloudId, diagrams) {
   add('ForgeInstallation', { installationId: installationOf(cloudId), cloudId, clientDomain: site, appId, createdAt });
   for (let i = 0; i < diagrams; i++) {
     const contentId = `${site}-diagram-${i}`;
-    add('CustomContent', { cloudId, appId, contentId, createdAt, body: 'synthetic diagram' });
+    add('CustomContent', { cloudId, savedCloudId: cloudId, appId, contentId, createdAt, body: 'synthetic diagram' });
+    // The first version is from a release that did not save the site of a version yet.
     add('CustomContentVersion', { appId, contentId, createdAt, versionNumber: 1, body: 'synthetic diagram' });
-    add('CustomContentVersion', { appId, contentId, createdAt, versionNumber: 2, body: 'synthetic diagram' });
+    add('CustomContentVersion', { savedCloudId: cloudId, appId, contentId, createdAt, versionNumber: 2, body: 'synthetic diagram' });
     add('DiagramAudience', { cloudId, forgeAppId: appId, customContentId: contentId, viewDays: 1 });
   }
   const id = ROW_ID[cloudId];

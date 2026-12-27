@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { DiagramType } from './Diagram/Diagram';
 
 // maybeBackfillSnapshot orchestrates fetchSnapshot/buildSnapshot/uploadSnapshot
@@ -314,6 +314,38 @@ describe('maybeBackfillSnapshot', () => {
       await inlinePreview();
       expect(userPosts()).toHaveLength(1);
       expect(mockCallRemote).toHaveBeenCalledWith('/forge-upload-attachment', 'POST', expect.not.objectContaining({ editing: true }));
+    });
+
+    // Confluence has no /pages/{id} for a blog post.
+    describe('shown on a blog post', () => {
+      beforeEach(() => {
+        forgeCtx.extension = { isEditing: false, content: { type: 'blogpost' } } as any;
+        const answered = mockRequestConfluence.getMockImplementation()!;
+        mockRequestConfluence.mockImplementation(async (url: string, init?: { method?: string }) => {
+          if (url === '/wiki/api/v2/pages/host-page') return new Response('{}', { status: 404 });
+          if (url === '/wiki/api/v2/blogposts/host-page') return Response.json({ spaceId: '7', version: { authorId } });
+          return answered(url, init);
+        });
+      });
+      afterEach(() => { forgeCtx.extension = { isEditing: true }; });
+
+      it('backfills when the current version author opens the post', async () => {
+        authorId = 'acc-viewer';
+        await inlinePreview();
+        expect(userPosts()).toHaveLength(1);
+      });
+
+      it('writes a diagram of the post itself for any reader, with no lookup', async () => {
+        await maybeBackfillSnapshot(baseOpts({ isDisplayMode: true, home: { id: 'host-page', kind: 'blogpost' } }));
+        expect(userPosts()).toHaveLength(1);
+        expect(mockRequestConfluence.mock.calls.filter(([url]) => url.includes('/api/v2/'))).toEqual([]);
+      });
+
+      it('writes nothing for another reader', async () => {
+        await inlinePreview();
+        expect(mockRequestConfluence.mock.calls.map(([url]) => url)).toEqual(['/wiki/api/v2/blogposts/host-page']);
+        expect(userPosts()).toHaveLength(0);
+      });
     });
 
     it('skips when the publisher lookup fails', async () => {

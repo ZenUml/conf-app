@@ -230,6 +230,19 @@ describe('Attachment', () => {
       expect(requests()).toContain('/wiki/rest/api/content/page-123/child/attachment');
     });
 
+    it('writes the image when the current version author opens a blog post', async () => {
+      (forgeGlobal as any).forgeContext.accountId = 'publisher';
+      (forgeGlobal as any).forgeContext.extension.content = { id: 'page-123', type: 'blogpost' };
+      const answered = mockRequestConfluence.getMockImplementation()!;
+      mockRequestConfluence.mockImplementation(async (url: string, init?: { method?: string }) => {
+        if (url === '/wiki/api/v2/pages/page-123') return new Response('{}', { status: 404 });
+        if (url === '/wiki/api/v2/blogposts/page-123') return Response.json({ spaceId: '7', version: { authorId: 'publisher' } });
+        return answered(url, init);
+      });
+      await createAttachmentIfContentChanged('test content', 'sequence');
+      expect(requests()).toContain('/wiki/rest/api/content/page-123/child/attachment');
+    });
+
     it('writes the image from the preview inside the page editor', async () => {
       edit();
       await createAttachmentIfContentChanged('test content', 'sequence');

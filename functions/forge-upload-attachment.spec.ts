@@ -179,6 +179,59 @@ describe('forge-upload-attachment', () => {
       expect(writes()).toEqual([]);
     });
 
+    it.each([
+      ['429 on the space of the diagram page', '/pages/200', 429, 429],
+      ['503 on the space of the diagram page', '/pages/200', 503, 502],
+      ['429 on the edit permission', '/pages/12345/operations', 429, 429],
+      ['503 on the limits above the diagram page', '/ancestors?limit=250', 503, 502],
+    ])('writes on the next request after a %s', async (_name, path, answer, status) => {
+      answers();
+      const answered = fetchMock.getMockImplementation()!;
+      let failing = true;
+      fetchMock.mockImplementation(async (url: string, init: any) => (failing && url.endsWith(path)
+        ? new Response('{}', { status: answer }) : answered(url, init)));
+      expect(await run({ ...json, editing: true })).toMatchObject({ ok: false, status });
+      expect(writes()).toEqual([]);
+      failing = false;
+      expect(await run({ ...json, editing: true })).toMatchObject({ ok: true });
+    });
+
+    describe('a diagram of a blog post, shown on a page', () => {
+      const post = (over: Record<string, unknown> = {}) => {
+        homeLookup = () => Response.json({ blogPostId: '300' });
+        answers({
+          '/api/v2/blogposts/300': { spaceId: '7' },
+          '/api/v2/blogposts/300/restriction-state': { state: 'OPEN' },
+          ...over,
+        });
+      };
+
+      it('is written when both are in one space and the post is open to view', async () => {
+        post();
+        expect(await run({ ...json, editing: true })).toMatchObject({ ok: true });
+        expect(fetchMock.mock.calls.some(([url]) => url.includes('/ancestors'))).toBe(false);
+      });
+
+      it.each([
+        ['the post is in another space', { '/api/v2/blogposts/300': { spaceId: '8' } }, 403],
+        ['the post limits who can view it', { '/api/v2/blogposts/300/restriction-state': { state: 'VIEW_RESTRICTED' } }, 403],
+        ['the post has no space in the answer', { '/api/v2/blogposts/300': {} }, 502],
+      ])('is not written when %s', async (_name, over, status) => {
+        post(over);
+        expect(await run({ ...json, editing: true })).toMatchObject({ ok: false, status });
+        expect(writes()).toEqual([]);
+      });
+    });
+
+    // The read check asks /pages/ only, so the app has never written onto a blog post.
+    it('writes nothing onto a blog post: the read check does not find it', async () => {
+      // 999 is a blog post: Confluence answers it under /blogposts/ and 404 under /pages/.
+      answers({ '/api/v2/blogposts/999': { spaceId: '7' } });
+      homeLookup = () => Response.json({ blogPostId: '999' });
+      expect(await run({ ...json, pageId: '999' })).toMatchObject({ ok: false, status: 403 });
+      expect(writes()).toEqual([]);
+    });
+
     it('asks nothing about other pages for a diagram on this page', async () => {
       answers();
       homeLookup = () => Response.json({ pageId: '12345' });

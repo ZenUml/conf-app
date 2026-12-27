@@ -30,12 +30,15 @@ const view = () => maybeBackfillSnapshot({
 
 describe('same-page backfill through the backend', () => {
   let recordStatus: number;
+  let appStatus: number;
   const appPosts: string[] = [];
 
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
     appPosts.length = 0;
+    recordStatus = 200;
+    appStatus = 200;
     mockGetAttachmentsV2.mockResolvedValue([]);
     mockRequestConfluence.mockReset();
     mockRequestConfluence.mockImplementation(async () => new Response('{}', { status: 403 }));
@@ -52,7 +55,10 @@ describe('same-page backfill through the backend', () => {
       return response.json();
     });
     vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
-      if (init.method === 'POST') { appPosts.push(url); return Response.json({ results: [{ id: 'att-1' }] }); }
+      if (init.method === 'POST') {
+        appPosts.push(url);
+        return appStatus === 200 ? Response.json({ results: [{ id: 'att-1' }] }) : new Response('{}', { status: appStatus });
+      }
       if (url.includes('/custom-content/')) {
         return recordStatus === 200 ? Response.json({ pageId: '100' }) : new Response('{}', { status: recordStatus });
       }
@@ -70,6 +76,35 @@ describe('same-page backfill through the backend', () => {
     await view();
     expect(appPosts).toHaveLength(0);
     recordStatus = 200;
+    await view();
+    expect(appPosts).toHaveLength(1);
+  });
+
+  it('the app writes for a reader whose own write is refused', async () => {
+    await view();
+    expect(mockRequestConfluence.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
+    expect(appPosts).toHaveLength(1);
+  });
+
+  it.each([429, 503])('a %s on the app write is not remembered as a denial', async (status) => {
+    appStatus = status;
+    await view();
+    appStatus = 200;
+    await view();
+    expect(appPosts).toHaveLength(2);
+  });
+
+  it.each([429, 503])('a %s on the reader\'s own write is not remembered as a denial', async (status) => {
+    mockRequestConfluence.mockImplementationOnce(async () => new Response('{}', { status }));
+    await view();
+    await view();
+    expect(appPosts).toHaveLength(1);
+  });
+
+  it('a 403 for the app too is remembered, and the next view writes nothing', async () => {
+    appStatus = 403;
+    await view();
+    appStatus = 200;
     await view();
     expect(appPosts).toHaveLength(1);
   });

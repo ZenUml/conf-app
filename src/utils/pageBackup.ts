@@ -41,6 +41,11 @@ export function isEditingHostPage(): boolean {
 
 const publishers = new Map<string, Promise<boolean>>();
 
+/** A blog post shows diagrams too, and Confluence has no /pages/{id} for one. */
+function hostKind(): BackupHome['kind'] {
+  return forgeGlobal.forgeContext?.extension?.content?.type === 'blogpost' ? 'blogpost' : 'page';
+}
+
 export function editingOrPublishing(hostPageId: string): boolean | Promise<boolean> {
   if (isEditingHostPage()) return true;
   const accountId = forgeGlobal.forgeContext?.accountId;
@@ -49,7 +54,8 @@ export function editingOrPublishing(hostPageId: string): boolean | Promise<boole
   const known = publishers.get(key);
   if (known) return known;
   const answer = import('@forge/bridge').then(async ({ requestConfluence }) => {
-    const response = await requestConfluence(`/wiki/api/v2/pages/${encodeURIComponent(hostPageId)}`);
+    const collection = hostKind() === 'blogpost' ? 'blogposts' : 'pages';
+    const response = await requestConfluence(`/wiki/api/v2/${collection}/${encodeURIComponent(hostPageId)}`);
     return response.ok && isCurrentPublisher(await response.json(), accountId);
   }).catch(() => false);
   publishers.set(key, answer);
@@ -67,7 +73,7 @@ export function mayWritePageBackup(hostPageId: string, contentId: string, home: 
   if (known) return known;
   const answer = import('@forge/bridge').then(({ requestConfluence }) => confirmPageBackup({
     hostPageId, contentId, home, editing: () => editingOrPublishing(hostPageId),
-    hostKind: forgeGlobal.forgeContext?.extension?.content?.type === 'blogpost' ? 'blogpost' : 'page',
+    hostKind: hostKind(),
     read: (path) => requestConfluence(`/wiki${path}`),
   })).then((refusal) => {
     if (refusal) console.debug(`[page backup] not written: ${refusal}`);

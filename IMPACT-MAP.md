@@ -393,6 +393,8 @@
 
 **新图里粘贴整张 Mermaid 图**（`code-authoring × editor`）：新图（`isNew` 且没有 ID）的 Mermaid 代码仍是示例（含旧版示例和 byline 示例）时，粘贴多行、带图类型首行的 Mermaid 会在同一个事务里替换整篇，一次撤销回到示例；提示 "Your diagram replaced the example." 带 Undo，代码再有改动就收起；点 Undo 后焦点回到代码区（不拦 Tab），直接再贴仍然替换示例。时序图里贴 Mermaid 移到 Mermaid 页的提示同样如此；跳页后光标在贴入内容末尾，焦点在代码区。示例自动生成、用户没改过的标题随示例一起清掉（还在生成的那次作废），之后按空白新图处理；撤销时标题跟着回来，用户自己写的标题不动。示例改过、只贴几行、只有首行、已有的图、其他图种照旧插入。时序图不做。上报 `diagram_example_replaced` / `diagram_example_restored`。
 
+**新图里粘贴整张 PlantUML 图**（`code-authoring × editor`）：同样的规则，条件是新图的正文仍是示例（含 byline 示例）或是空的 `@startuml`/`@enduml`，粘贴内容带 `@startuml` 行（Markdown 围栏内也算）。结果只有贴入的图，标记由固定首尾行承担，光标在正文末尾；空正文只去标记，不出提示、不上报替换。`macro_type` 为 `plantuml`。正文内的这类粘贴不计入 `plantuml_paste_normalized`，与之前一致。两个过滤器的顺序由 [Editor.spec.ts](src/components/Editor/Editor.spec.ts) 固定。
+
 **新图的初始焦点**：新图打开后，或关掉模板库后，焦点在没有其他元素占用时落到代码区，仅限正文为空或 Mermaid 示例（这两种情况下直接粘贴不会接坏代码）。程序放的焦点不拦 Tab，直到用户点击代码区或按下其他键。代码区带 `aria-label="Diagram code"`。**验证状态**：单元测试与 Storybook；Confluence 实页已在 Chromium 上验证（粘贴为页面内合成事件），Firefox、Safari 实页未验证。
 
 **代码证据**：[src/components/Editor/extensions.ts:126](src/components/Editor/extensions.ts#L126)；[src/components/Editor/extensions.ts:190](src/components/Editor/extensions.ts#L190)；[src/components/Editor/extensions.ts:237](src/components/Editor/extensions.ts#L237)；[src/components/Editor/extensions.ts:334](src/components/Editor/extensions.ts#L334)。

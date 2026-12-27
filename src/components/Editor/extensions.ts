@@ -7,6 +7,7 @@ import {
 import { zenumlLinter } from './zenumlLinter';
 import { mermaidLinter } from '@/utils/mermaid/linter';
 import { plantumlLinter } from '@/utils/plantuml/linter';
+import { pasteAnnotations, pasteInBody } from './diagramPaste';
 import { toast } from '@/utils/toast';
 import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
 import {
@@ -270,10 +271,10 @@ export function normalizePastedPlantUml(insertText: string): NormalizedPlantUmlP
   };
 }
 
-function reportPlantUmlPaste(normalized: NormalizedPlantUmlPaste): void {
+function reportPlantUmlPaste(normalized: NormalizedPlantUmlPaste, counted: boolean): void {
   // Never let telemetry or a toast break the paste itself.
   try {
-    trackAnalyticsEvent('plantuml_paste_normalized', {
+    if (counted) trackAnalyticsEvent('plantuml_paste_normalized', {
       feature_area: 'macro',
       surface: 'editor',
       macro_type: 'plantuml',
@@ -344,7 +345,7 @@ const plantUmlReadonlyFilter = EditorState.transactionFilter.of((tr) => {
   // inside the pinned scaffold (conf-app#632).
   const normalized = normalizePastedPlantUml(text);
   let insert = normalized.text;
-  if (normalized.diagrams > 0) reportPlantUmlPaste(normalized);
+  if (normalized.diagrams > 0) reportPlantUmlPaste(normalized, !tr.annotation(pasteInBody));
 
   // Only the part of the edit inside the body applies. An empty scaffold
   // ("@startuml\n@enduml") has no body yet: it starts on the @enduml line.
@@ -375,7 +376,7 @@ const plantUmlReadonlyFilter = EditorState.transactionFilter.of((tr) => {
   return {
     changes: { from, to, insert },
     selection: { anchor: from + caret },
-    annotations: Transaction.userEvent.of(userEvent),
+    annotations: [Transaction.userEvent.of(userEvent), ...pasteAnnotations(tr)],
     scrollIntoView: tr.scrollIntoView,
   };
 });

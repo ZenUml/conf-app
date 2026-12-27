@@ -2,6 +2,7 @@ import EventBus from '@/EventBus';
 import { nextTick } from 'vue';
 import type { Store } from 'vuex';
 import { DiagramType } from '@/model/Diagram/Diagram';
+import { getDiagramConfig } from '@/model/Diagram/DiagramTypeConfig';
 import { detectForeignDialect, extractMermaidSource } from '@/model/Diagram/detectForeignDialect';
 import { classifyContentState } from '@/utils/analytics/contentState';
 import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
@@ -48,21 +49,23 @@ export function createDiagramPasteHandler(
       },
     });
     const stop = store.subscribe(({ type }) => {
-      if ((type !== 'updateMermaidCode' && type !== 'updateCode2') || unedited()) return;
+      if (!['updateMermaidCode', 'updatePlantUmlCode', 'updateCode2'].includes(type) || unedited()) return;
       stop();
       dismiss();
     });
   };
 
   const announceReplacedExample = (report: DiagramPasteReport) => {
-    const props = { feature_area: 'macro', surface: 'editor', macro_type: 'mermaid' } as const;
+    const type = report.editorType === 'plantuml' ? DiagramType.PlantUml : DiagramType.Mermaid;
+    const { dataField, storeUpdateAction } = getDiagramConfig(type)!;
+    const props = { feature_area: 'macro', surface: 'editor', macro_type: type } as const;
     safely('title', () => EventBus.$emit('example-replaced', report.docBefore));
     safely('toast', () =>
       undoToast(
         REPLACED_MESSAGE,
-        () => store.state.diagram.mermaidCode === report.docAfter,
+        () => store.state.diagram[dataField] === report.docAfter,
         () => {
-          store.dispatch('updateMermaidCode', report.docBefore);
+          store.dispatch(storeUpdateAction, report.docBefore);
           safely('tracking', () => trackAnalyticsEvent('diagram_example_restored', props));
         },
       ),
@@ -78,6 +81,8 @@ export function createDiagramPasteHandler(
 
   return (report) => {
     if (report.replacedExample) announceReplacedExample(report);
+    // diagram_paste_handled covers the Sequence and Mermaid tabs only.
+    if (report.editorType === 'plantuml') return;
     const mermaidSource = extractMermaidSource(report.pastedText);
     const dialect = detectForeignDialect(report.pastedText);
     const foreign = dialect !== null && dialect !== report.editorType;

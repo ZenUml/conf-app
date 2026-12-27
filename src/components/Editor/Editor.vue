@@ -91,7 +91,8 @@ const mermaidWithPaste = [
   mermaidSourceSelection,
 ];
 const zenumlWithPaste = [...zenumlExtensions, diagramPasteExtension('sequence', handleDiagramPaste)];
-const plantUmlWithPaste = [...plantUmlExtensions, diagramPasteExtension('plantuml', report => repairSession.recordPaste(report.pastedText))];
+// The paste filter is listed last so that it runs before the pinned-line filter.
+const plantUmlWithPaste = [...plantUmlExtensions, diagramPasteExtension('plantuml', handleDiagramPaste, isNewDiagram)];
 
 const diagramSpecificExtensions = computed(() => {
   if (diagramType.value === DiagramType.Markdown) return [EditorView.lineWrapping];

@@ -19,3 +19,11 @@ Not covered: the editor opening with the example inside Confluence.
 - `live-<Type>-example.png` and `live-{Sequence,Graph,AsyncAPI}-blank.png`: build of `5a45908e8`.
 - `live-{Flowchart,OpenAPI}-blank-beforefix.png`: build of `5a45908e8`, false syntax error bar.
 - `live-{Flowchart,OpenAPI}-blank.png`: build of `a258985fe`, after the fix.
+
+## Blank PlantUML tab after "Start from scratch"
+
+- BEFORE: e047bf004 (`PlantUml.vue` of that commit). AFTER: 22ee0ce2c.
+- Storybook, lite build, Chromium (Playwright headless), 1200x600. `blank.stories.ts` mounts the Workspace with the document a new Flowchart gets from "Start from scratch"; `blank.mjs` opens the PlantUML tab.
+- BEFORE: the newline is drawn and plantuml.com's "Welcome to PlantUML!" picture shows. AFTER: the "Start with PlantUML" empty state.
+- The square above the heading is an emoji the capture machine has no font for.
+- Not covered: Confluence.

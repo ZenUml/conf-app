@@ -1,0 +1,12 @@
+import { createRequire } from 'node:module';
+const [, , label, repo, out] = process.argv;
+const require = createRequire(`${repo}/package.json`);
+const { chromium } = require('@playwright/test');
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1200, height: 600 } });
+await page.goto('http://localhost:6137/iframe.html?id=evidence-blankplantuml--blank&viewMode=story');
+await page.getByText('PlantUML', { exact: true }).first().click({ timeout: 90000 });
+await page.waitForTimeout(8000);
+await page.screenshot({ path: `${out}/${label}-blank-plantuml-tab.png` });
+console.log(label, 'placeholder:', await page.getByText('Start with PlantUML').count());
+await browser.close();

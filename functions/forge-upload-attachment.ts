@@ -315,7 +315,9 @@ async function doUpload(
   });
   if (!readResp.ok) {
     console.warn(`forge-upload-attachment: user read check failed (${readResp.status}) for page ${p.pageId}`);
-    return { ok: false, status: 403, body: `caller cannot access page ${p.pageId} (read check ${readResp.status})`, stage: 'read_check' };
+    // No answer is not a refusal: the browser remembers a 403 for a week.
+    const status = readResp.status === 429 ? 429 : readResp.status >= 500 ? 502 : 403;
+    return { ok: false, status, body: `caller cannot access page ${p.pageId} (read check ${readResp.status})`, stage: 'read_check' };
   }
 
   // The read-check response already carries the page's status — keep it. It is

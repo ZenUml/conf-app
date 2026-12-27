@@ -31,6 +31,8 @@ const view = () => maybeBackfillSnapshot({
 describe('same-page backfill through the backend', () => {
   let recordStatus: number;
   let appStatus: number;
+  // What the backend's read check of this page answers; an Error is a network failure.
+  let readCheck: number | Error;
   const appPosts: string[] = [];
 
   beforeEach(() => {
@@ -39,6 +41,7 @@ describe('same-page backfill through the backend', () => {
     appPosts.length = 0;
     recordStatus = 200;
     appStatus = 200;
+    readCheck = 200;
     mockGetAttachmentsV2.mockResolvedValue([]);
     mockRequestConfluence.mockReset();
     mockRequestConfluence.mockImplementation(async () => new Response('{}', { status: 403 }));
@@ -62,6 +65,8 @@ describe('same-page backfill through the backend', () => {
       if (url.includes('/custom-content/')) {
         return recordStatus === 200 ? Response.json({ pageId: '100' }) : new Response('{}', { status: recordStatus });
       }
+      if (readCheck instanceof Error) throw readCheck;
+      if (readCheck !== 200) return new Response('{}', { status: readCheck });
       return Response.json({ status: 'current' });
     });
     vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -107,5 +112,27 @@ describe('same-page backfill through the backend', () => {
     appStatus = 200;
     await view();
     expect(appPosts).toHaveLength(1);
+  });
+
+  it.each([
+    ['429', 429],
+    ['500', 500],
+    ['503', 503],
+    ['network error', new Error('fetch failed')],
+  ])('a %s on the backend read check is not remembered as a denial', async (_name, answer) => {
+    readCheck = answer;
+    await view();
+    expect(appPosts).toHaveLength(0);
+    readCheck = 200;
+    await view();
+    expect(appPosts).toHaveLength(1);
+  });
+
+  it.each([401, 403, 404])('a %s on the backend read check writes nothing and is remembered', async (status) => {
+    readCheck = status;
+    await view();
+    readCheck = 200;
+    await view();
+    expect(appPosts).toHaveLength(0);
   });
 });

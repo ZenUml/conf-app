@@ -463,6 +463,15 @@ describe('forge-upload-attachment', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    [429, 429], [500, 502], [503, 502], [401, 403], [403, 403], [404, 403],
+  ])('a read check answering %s writes nothing and reports %s', async (answer, status) => {
+    routeFetch({ read: fetchResponse(answer, '{}') });
+    const res = await onRequest({ request: makeRequest(basePayload), data: FORGE_DATA } as any);
+    expect(await readJson(res)).toMatchObject({ ok: false, status });
+    expect(fetchMock.mock.calls.some(([, init]) => ['POST', 'PUT'].includes(init?.method))).toBe(false);
+  });
+
   it('surfaces a Confluence upload rejection as { ok:false, status }', async () => {
     routeFetch({ upload: fetchResponse(403, 'app forbidden') });
 

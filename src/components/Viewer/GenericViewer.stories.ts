@@ -1499,7 +1499,7 @@ export const LoadFailedWithoutSource: Story = {
   render: (args: Args) => renderViewer(args),
   play: async () => {
     const canvas = within(document.body)
-    await expect(await canvas.findByText('The diagram data is no longer available')).toBeVisible()
+    await expect(await canvas.findByText(/may be stored on another page or site/)).toBeVisible()
     await expect(canvas.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
     await expect(canvas.getByRole('button', { name: 'Contact support' })).toBeVisible()
   },

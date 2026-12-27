@@ -3238,7 +3238,8 @@ describe('GenericViewer (chrome-less)', () => {
       store.state.viewerLoadState = 'failed_without_source'
       vi.mocked(getForgeCustomContentId).mockReturnValueOnce(undefined)
       const wrapper = mountViewer()
-      expect(wrapper.text()).toContain('The diagram data is no longer available')
+      expect(wrapper.text()).toContain("This diagram isn't available")
+      expect(wrapper.text()).toContain('This diagram may be stored on another page or site.')
       expect(wrapper.text()).not.toContain('Try again')
       expect(wrapper.find('[data-testid="load-failed-support-link"]').exists()).toBe(true)
     })

@@ -374,7 +374,7 @@
               </div>
 
               <h3 class="viewer-lf-heading">
-                {{ hasRetryableFailure ? "This diagram isn't available" : 'The diagram data is no longer available' }}
+                This diagram isn't available
               </h3>
 
               <p class="viewer-lf-body">
@@ -390,7 +390,8 @@
                   Ask the author of this page to check it.
                 </template>
                 <template v-else>
-                  The original diagram data couldn't be recovered. Contact support; the details we need are included.
+                  This diagram may be stored on another page or site.
+                  Contact support; the details we need are included.
                 </template>
               </p>
 

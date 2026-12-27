@@ -35,11 +35,18 @@ export interface MixpanelServiceEvent {
   time: number;
 }
 
+/**
+ * The Pages env of the running deployment. Every send takes it, so that a new
+ * call site cannot leave out the MIXPANEL_DISABLED switch: omitting it does not
+ * compile.
+ */
+export type MixpanelRuntime = object;
+
 export interface MixpanelServiceImportOptions {
   /** Bound each Import request. Defaults conservatively below API limits. */
   batchSize?: number;
   /** Verified Cloudflare runtime bindings; suppression applies only on staging. */
-  runtime?: unknown;
+  runtime: MixpanelRuntime;
 }
 
 /**
@@ -94,7 +101,7 @@ function getDistinctId(event: MixpanelTrackPayload): string {
   return event.user_account_id || event.atlassian_user_id || "unknown_user_account_id";
 }
 
-export async function mixpanelTrack(event: MixpanelTrackPayload, token: string, runtime?: unknown) {
+export async function mixpanelTrack(event: MixpanelTrackPayload, token: string, runtime: MixpanelRuntime) {
   if (isMixpanelDisabled(runtime)) return;
   const distinctId = getDistinctId(event);
 
@@ -183,7 +190,7 @@ function toMixpanelImportEvent(event: MixpanelServiceEvent, token: string) {
 export async function mixpanelImportServiceEvents(
   events: readonly MixpanelServiceEvent[],
   token: string,
-  options: MixpanelServiceImportOptions = {},
+  options: MixpanelServiceImportOptions,
 ): Promise<void> {
   if (isMixpanelDisabled(options.runtime)) return;
   if (events.length === 0) return;

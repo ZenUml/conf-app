@@ -1,4 +1,7 @@
 import type { Browser, BrowserContext, BrowserContextOptions } from '@playwright/test';
+// Keep equal to NON_PRODUCTION_ANALYTICS_KEY in
+// src/utils/analytics/browserAnalyticsGate.ts (asserted by its spec).
+const NON_PRODUCTION_ANALYTICS_KEY = 'zenuml.analyticsInNonProduction';
 
 // Mixpanel's browser SDK sends XHR and unload beacons to api-js; some callers
 // use api. Fulfill at context scope so Forge's out-of-process iframes are covered
@@ -19,6 +22,15 @@ export async function newMixpanelIsolatedContext(
 }
 
 export async function installMixpanelIsolation(context: BrowserContext): Promise<void> {
+  // Non-production builds send nothing by default. Every request is answered
+  // here, so opt in and let analytics specs keep asserting on payloads.
+  await context.addInitScript((key) => {
+    try {
+      localStorage.setItem(key, 'on');
+    } catch {
+      // storage blocked in this frame: nothing is sent from it
+    }
+  }, NON_PRODUCTION_ANALYTICS_KEY);
   for (const host of MIXPANEL_API_HOSTS) {
     await context.route(host, async route => {
       const request = route.request();

@@ -472,3 +472,21 @@ describe('window utils', async () => {
     })
   })
 })
+
+describe('legacy analytics in non-production Forge environments', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    localStorage.clear()
+    _resetLegacyMixpanelForTesting()
+    // @ts-ignore
+    window.globals = mockGlobals
+    vi.mocked(forgeGlobal).forgeContext = { localId: 'forge-local-id-123', environmentType: 'STAGING' } as any
+  })
+  afterEach(() => { vi.mocked(forgeGlobal).forgeContext = { localId: 'forge-local-id-123' } as any })
+
+  it('neither initializes nor sends', async () => {
+    await _awaitableTrackEvent('', 'test-action', 'test-category')
+    expect(mixpanel.init).not.toHaveBeenCalled()
+    expect(mixpanel.track).not.toHaveBeenCalled()
+  })
+})

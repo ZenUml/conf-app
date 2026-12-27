@@ -300,6 +300,7 @@ async function trackInitialize(
         oauth_client_id: clientId,
       },
       env.MIXPANEL_TOKEN,
+      env,
     ));
   } catch {
     // never fail a handshake for a metric
@@ -357,6 +358,7 @@ async function trackViewRead(
             }),
       },
       env.MIXPANEL_TOKEN,
+      env,
     ));
   } catch {
     // never fail a view for a metric
@@ -714,6 +716,7 @@ async function trackToolCall(
       embedded_diagram_count: call.embeddedDiagramCount,
     },
     env.MIXPANEL_TOKEN,
+    env,
   ));
   // The session's site, once, when its initialize could not name one: the
   // tenant of a session is its _initialized's, else this event's.
@@ -741,6 +744,7 @@ async function trackToolCall(
         country: countryOf(request),
       },
       env.MIXPANEL_TOKEN,
+      env,
     ));
   }
 }

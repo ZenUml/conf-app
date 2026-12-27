@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { loadedBackupHome, recoveredContentId } from '@/utils/pageBackup';
 import ApWrapper2, { customContentNextUrl, SEARCH_CUSTOM_CONTENT_MAX_ITEMS } from './ApWrapper2';
 import { trackEvent, connectKeyOverride } from '@/utils/window';
 import { forgeRequest } from '@/utils/requestUtil';
@@ -841,6 +842,9 @@ describe('ApWrapper2', () => {
 
       expect(result.customContent?.id).toBe(recoveredId);
       expect(result.recoveredFromOrphanId).toBe(orphanId);
+      // Its backups are named after the lost id but follow the page of the copy.
+      expect(loadedBackupHome(orphanId)).toEqual({ id: String(result.customContent!.pageId), kind: 'page' });
+      expect(recoveredContentId(orphanId)).toBe(String(result.customContent!.id));
       expect(result.probeResult?.recoverable).toBe(true);
       expect(result.probeResult?.candidateCount).toBe(1);
     });

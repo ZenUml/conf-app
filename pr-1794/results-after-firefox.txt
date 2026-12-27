@@ -1,0 +1,5 @@
+firefox click {"focus":"code editor","cursor":[7,0],"tabMovesOn":true,"secondPaste":"replaced again","exactExample":true}
+firefox Enter {"focus":"code editor","cursor":[7,0],"tabMovesOn":true,"secondPaste":"replaced again","exactExample":true}
+firefox Space {"focus":"code editor","cursor":[7,0],"tabMovesOn":true,"secondPaste":"replaced again","exactExample":true}
+firefox move {"moved":true,"toastAfterEdit":false}
+firefox move-undo-unedited {"focus":"code editor","tabLeavesCode":true}

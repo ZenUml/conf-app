@@ -136,7 +136,7 @@ export default {
       default: false,
     },
   },
-  emits: ["toggle-ai-chat", "template-gallery-visibility", "saving-change"],
+  emits: ["toggle-ai-chat", "template-gallery-visibility", "saving-change", "ready-for-code"],
   components: {
     OpenApiTitle,
     DocumentChanges,
@@ -497,6 +497,8 @@ export default {
     // the way while the starter gallery is open.
     isTemplateGalleryOpen(open) {
       this.$emit("template-gallery-visibility", open);
+      // After the gallery has left the DOM, so focus is no longer inside it.
+      if (!open) this.$nextTick(() => this.$emit("ready-for-code"));
     },
     aiChatAvailable: {
       immediate: true,
@@ -602,6 +604,7 @@ export default {
         this.openTemplateGallery("auto_first_open");
       }
     }
+    if (!this.isTemplateGalleryOpen) this.$emit("ready-for-code");
 
     // New diagrams share one scope per page (not per type) so changing the
     // preferred tab cannot hide an unsaved document; existing content remains

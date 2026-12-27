@@ -197,5 +197,91 @@ describe('DiagramTitleInput', () => {
       await settle()
       expect(title()).toBe('Order Creation Flow')
     })
+
+    // A whole diagram pasted over the example (the editor announces it): the
+    // example's title goes with the example, like a blank diagram's.
+    describe('when a pasted diagram replaces the sample', () => {
+      const PASTED = 'Cart->Stock: check'
+      const replaceSample = () => {
+        EventBus.$emit('example-replaced', Example.Sequence)
+        setDiagram({ code: PASTED })
+      }
+      const fail = () =>
+        vi.mocked(aiGenerateTitle).mockResolvedValue({ ok: false, text: async () => 'nope' } as any)
+
+      it('is removed at once, then named from the pasted diagram', async () => {
+        await openOnSample()
+        replaceSample()
+        expect(title()).toBe('')
+        await settle()
+        expect(title()).toBe('Checkout Stock Check')
+      })
+
+      it('stays removed when naming the pasted diagram fails', async () => {
+        await openOnSample()
+        fail()
+        replaceSample()
+        await settle()
+        expect(title()).toBe('')
+      })
+
+      it('never arrives when it was still being generated', async () => {
+        let release!: (r: any) => void
+        vi.mocked(aiGenerateTitle).mockImplementationOnce(() => new Promise((r) => { release = r }))
+        wrapper = mount(DiagramTitleInput)
+        await vi.advanceTimersByTimeAsync(1600)
+        fail()
+        replaceSample()
+        release(okRes('Order Creation Flow'))
+        await settle()
+        expect(title()).toBe('')
+      })
+
+      it.each([
+        ['before the pasted diagram is named', 0],
+        ['after it', 6000],
+      ])('comes back with the sample on undo %s', async (_when, wait) => {
+        await openOnSample()
+        replaceSample()
+        await vi.advanceTimersByTimeAsync(wait)
+        await flushPromises()
+        setDiagram({ code: Example.Sequence })
+        await settle()
+        expect(title()).toBe('Order Creation Flow')
+        // Redo is the replacement again.
+        fail()
+        setDiagram({ code: PASTED })
+        await settle()
+        expect(title()).toBe('')
+      })
+
+      it('leaves a title the user typed, on replace and on undo', async () => {
+        await openOnSample()
+        await wrapper.find('input').setValue('My own title')
+        replaceSample()
+        await settle()
+        expect(title()).toBe('My own title')
+        setDiagram({ code: Example.Sequence })
+        await settle()
+        expect(title()).toBe('My own title')
+      })
+
+      it('keeps a title the user typed after the replacement, on undo', async () => {
+        await openOnSample()
+        replaceSample()
+        await wrapper.find('input').setValue('My own title')
+        setDiagram({ code: Example.Sequence })
+        await settle()
+        expect(title()).toBe('My own title')
+      })
+
+      it('leaves a title that came from elsewhere', async () => {
+        await openOnSample()
+        setDiagram({ title: 'Restored draft title' })
+        replaceSample()
+        await settle()
+        expect(title()).toBe('Restored draft title')
+      })
+    })
   })
 })

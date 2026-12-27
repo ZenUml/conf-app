@@ -1,3 +1,4 @@
+import EventBus from '@/EventBus';
 import type { Store } from 'vuex';
 import { DiagramType } from '@/model/Diagram/Diagram';
 import { detectForeignDialect, extractMermaidSource } from '@/model/Diagram/detectForeignDialect';
@@ -7,6 +8,7 @@ import { toast } from '@/utils/toast';
 import type { DiagramPasteReport } from './diagramPaste';
 
 const MOVE_MESSAGE = 'This looks like Mermaid, so it is now in the Mermaid tab.';
+const REPLACED_MESSAGE = 'Your diagram replaced the example.';
 
 // One handler per mounted editor. `moveDeclined` is that editor session's
 // memory of an Undo click: after it, Mermaid pasted into the Sequence tab
@@ -22,7 +24,41 @@ export function createDiagramPasteHandler(store: Store<any>): (report: DiagramPa
     }
   };
 
+  const announceReplacedExample = (report: DiagramPasteReport) => {
+    const props = { feature_area: 'macro', surface: 'editor', macro_type: 'mermaid' } as const;
+    safely('title', () => EventBus.$emit('example-replaced', report.docBefore));
+    safely('toast', () => {
+      const dismiss = toast({
+        message: REPLACED_MESSAGE,
+        duration: 8000,
+        top: '64px',
+        action: {
+          label: 'Undo',
+          onClick: () => {
+            store.dispatch('updateMermaidCode', report.docBefore);
+            safely('tracking', () => trackAnalyticsEvent('diagram_example_restored', props));
+          },
+        },
+      });
+      // Undo writes the example over the whole body, so it goes away with the
+      // next edit. Ctrl/Cmd+Z still reaches the example then.
+      const stop = store.subscribe(({ type }) => {
+        if (type !== 'updateMermaidCode' || store.state.diagram.mermaidCode === report.docAfter) return;
+        stop();
+        dismiss();
+      });
+    });
+    safely('tracking', () =>
+      trackAnalyticsEvent('diagram_example_replaced', {
+        ...props,
+        has_markdown_fence: report.fenceRemoved,
+        paste_chars: report.pastedText.length,
+      }),
+    );
+  };
+
   return (report) => {
+    if (report.replacedExample) announceReplacedExample(report);
     const mermaidSource = extractMermaidSource(report.pastedText);
     const dialect = detectForeignDialect(report.pastedText);
     const foreign = dialect !== null && dialect !== report.editorType;

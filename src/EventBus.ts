@@ -14,6 +14,7 @@ import type { MacroTypeValue } from '@/utils/analytics/catalog'
 export interface EventMap {
   // Editor save lifecycle
   'save': [];
+  'example-replaced': [exampleCode: string];
   'save-embed': [picked: unknown];
   'saved': [customContentId: string];
   'save-error': [error: unknown];

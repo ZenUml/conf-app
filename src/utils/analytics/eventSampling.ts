@@ -243,6 +243,11 @@ export const OCTOBER_STOP_EVENTS = new Set<string>([
 // The reviewed core/error list is explicit so an expanded success/info
 // allowlist cannot silently reduce a protected event during this budget.
 export const OCTOBER_RETAINED_EVENTS = new Set<string>([
+  // A Mermaid diagram pasted over the untouched example of a new diagram, and
+  // the Undo on its toast. Only while the example is untouched, so at most a
+  // few per new diagram.
+  "diagram_example_replaced",
+  "diagram_example_restored",
   // A type previewed in the empty byline panel. Panel opens by new users run
   // about 105 a week and each preview is one click: a few thousand a month at
   // most. It is the only record of looking without opening the editor.

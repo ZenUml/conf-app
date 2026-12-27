@@ -16,6 +16,7 @@ import { closeCompletion } from '@codemirror/autocomplete';
 import {baseExtensionsFactory, mermaidExtensions, zenumlExtensions, plantUmlExtensions} from "./extensions";
 import {diagramPasteExtension} from "./diagramPaste";
 import {mermaidSourceSelection} from "./mermaidSourceSelection";
+import { classifyContentState } from "@/utils/analytics/contentState";
 import {createDiagramPasteHandler} from "./handleDiagramPaste";
 import {getRepairSession} from '@/features/autoRepair/session';
 import {computed, onMounted, ref, shallowRef, watch, onBeforeUnmount} from "vue";
@@ -83,9 +84,10 @@ const handleDiagramPaste = (report) => {
   existingPasteHandler(report);
   repairSession.recordPaste(report.pastedText);
 };
+const isNewDiagram = () => !!store.state.diagram.isNew && !store.state.diagram.id;
 const mermaidWithPaste = [
   ...mermaidExtensions,
-  diagramPasteExtension('mermaid', handleDiagramPaste),
+  diagramPasteExtension('mermaid', handleDiagramPaste, isNewDiagram),
   mermaidSourceSelection,
 ];
 const zenumlWithPaste = [...zenumlExtensions, diagramPasteExtension('sequence', handleDiagramPaste)];
@@ -120,6 +122,23 @@ function switchBuffer({ preserve }) {
   states.delete(visibleType);
   cmView.value.setState(cached?.doc.toString() === code.value ? cached : initialState());
 }
+
+// Lets the author of a new diagram paste without clicking first. Only where
+// that paste is safe: an empty body, or the Mermaid example it replaces.
+function focusIfIdle() {
+  const view = cmView.value;
+  const active = document.activeElement;
+  if (!view || !isNewDiagram() || (active && active !== document.body)) return;
+  const untouched = !code.value?.trim() || (diagramType.value === DiagramType.Mermaid &&
+    classifyContentState(store.state.diagram, DiagramType.Mermaid) === 'default');
+  if (!untouched) return;
+  // Focus we moved must not trap Tab: it keeps moving through the page until
+  // the first other key or a click (CodeMirror would indent with it).
+  view.setTabFocusMode(Number.MAX_SAFE_INTEGER);
+  view.contentDOM.addEventListener('pointerdown', () => view.setTabFocusMode(false), { once: true });
+  view.focus();
+}
+defineExpose({ focusIfIdle });
 
 const unsubscribe = store.subscribe(({ type, payload }) => {
   if (type !== 'restoreReviewedChanges' || !cmView.value) return;

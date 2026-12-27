@@ -230,7 +230,8 @@
       "local-crm>react-dom": "19.2.8",
       "react-dom@19.2.8>react": "19.2.8",
       "websocket-driver@0.7.5": "0.8.3",
-      "react-ace@4.4.0>opencollective": "-"
+      "react-ace@4.4.0>opencollective": "-",
+      "vitest@3.2.7>tinypool": "^2.1.2"
     },
     "ignoredBuiltDependencies": [],
     "onlyBuiltDependencies": [

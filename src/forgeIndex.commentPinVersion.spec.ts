@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { App } from 'vue';
 import { buildCommentAdf } from '@/features/diagramComments/commentBody';
 
 // Diagram comments × content SWR cache (#1047, pins). On a revisit the viewer
@@ -117,7 +118,20 @@ async function revisit(attribution: Record<string, unknown>) {
   return { pins, answer: async () => { answer(); await started; } };
 }
 
+/**
+ * Unmount the comment pins this file drew. Their window listeners outlive the
+ * spec file (`isolate: false`): left mounted, a later file's C or Enter key puts
+ * them in comment mode and they keep its hover and clicks from the diagram.
+ */
+function unmountCommentsLayer() {
+  const layer = document.getElementById('zenuml-diagram-comments') as (HTMLElement & { __vue_app__?: App }) | null;
+  layer?.__vue_app__?.unmount();
+  layer?.remove();
+}
+
 describe('comment pins when the diagram version arrives after a cached render', { timeout: 30_000 }, () => {
+  afterEach(unmountCommentsLayer);
+
   beforeEach(() => {
     vi.clearAllMocks();
     vi.resetModules();

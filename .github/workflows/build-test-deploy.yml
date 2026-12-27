@@ -45,7 +45,7 @@ jobs:
     name: Source and version
     if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 8
     outputs:
       version: ${{ steps.v.outputs.version }}
       source-sha: ${{ steps.v.outputs.source-sha }}
@@ -56,7 +56,16 @@ jobs:
         run: |
           echo "version=$(TZ=Australia/Brisbane date +'%Y.%m.%d%H%M')" >> "$GITHUB_OUTPUT"
           echo "source-sha=$SOURCE_SHA" >> "$GITHUB_OUTPUT"
+      # A checkout normally takes seconds but has taken 227 s: bound it and try once more.
       - uses: actions/checkout@v5
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/checkout@v5
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 3
         with:
           ref: ${{ github.sha }}
       - name: Record root options for this source and attempt

@@ -376,6 +376,9 @@ describe('round trip over the upstream corpus', () => {
       const rejected: Record<string, number> = {};
       let accepted = 0;
       for (const { code, map, target } of targets) {
+        // This test alone runs for over 60 s on a loaded 4-core machine: let
+        // the worker read vitest's replies (see tests/test-setup.ts).
+        await new Promise((resolve) => setImmediate(resolve));
         for (const text of NASTY) {
           const result =
             target.kind === 'node'

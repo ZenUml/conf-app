@@ -65,6 +65,7 @@ test.describe('REGRESSION #169 — draft-only binding updates in place (no fork)
     await page.waitForTimeout(1500);
     await dismissPaywallGate(page, modalContentFrame(page, 'edit'));
     await dismissStarterGalleryIfPresent(page, modalContentFrame(page, 'edit'));
+    await editorPage.switchToMacroTab('Sequence');
     await fillEditorTitle(page, `Repro169 ${Date.now()}`);
     await clickEditorPublish(page);
     await expectModalClosed(page, 'edit');

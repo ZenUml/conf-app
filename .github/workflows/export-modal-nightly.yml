@@ -102,7 +102,7 @@ jobs:
           key: ${{ runner.os }}-pw-export-modal-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Install Playwright browsers
         if: steps.pw-cache.outputs.cache-hit != 'true'
-        run: pnpm exec playwright install --with-deps chromium
+        run: pnpm exec playwright install chromium
       - name: Run the Export PNG suite against a local Vite dev server
         # Server mechanism: THIS step starts Vite; Playwright's own `webServer`
         # block (tests/export-modal/playwright.config.ts) does not start a second

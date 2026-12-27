@@ -10,7 +10,7 @@ For Mixpanel/D1 query patterns, JQL examples, and analysis workflows, use the **
 |-------|---------|---------|
 | `page_viewed`, `page_updated` | D1 `AnalyticsEventFact` (full hostname as `clientDomain`). Replaced `UserBehaviorEvent` on 2026-05-02; older rows still live in `UserBehaviorEvent` for May 1 and earlier. | Tenant activity signal — fires for any Confluence page with the macro installed, NOT specific to macro views |
 | `macro_viewed` | Mixpanel only | Actual macro view counts; use for paywall/engagement analysis. **Was named `view_macro` before 2026-04-28** — always use `macro_viewed` for monitoring; a small trickle of `view_macro` may still appear from old cached app versions. |
-| Install/uninstall lifecycle | R2 `atlassian-events` bucket (`{domain}/lifecycle/{isoDate}.json`); staging writes to `atlassian-events-stg` | Forge install events |
+| Install lifecycle | D1 `AnalyticsEventFact` (`event = 'installed'`) and R2 `atlassian-events` (`analytics/raw/`); staging writes to `atlassian-events-stg` | Forge install and upgrade events. No uninstall event is recorded; use the daily install lists ([delete-site-data](../ops/delete-site-data.md)) |
 
 > Mixpanel tracking for `page_viewed`/`page_updated` is intentionally commented out in `functions/forge-user-behavior.ts:62`.
 

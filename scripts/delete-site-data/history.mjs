@@ -11,7 +11,6 @@ export function readHistory(history) {
   const owners = new Map();
   for (const { id, cloudId } of Object.values(history).flatMap((lists) => lists.flatMap(({ rows }) => rows))) if (cloudId) owners.set(id, cloudId);
   const domainsOf = new Map();
-  const ownersOf = new Map();
   const products = Object.entries(history).map(([product, lists]) => [product, lists.map(({ at, complete, rows }) => {
     const cloudIds = new Set();
     const unowned = [];
@@ -21,7 +20,6 @@ export function readHistory(history) {
       if (owner) {
         cloudIds.add(owner);
         add(domainsOf, owner, domain);
-        add(ownersOf, domain, owner);
       } else unowned.push({ id, domain });
     }
     return { at, complete, cloudIds, unowned };
@@ -44,7 +42,6 @@ export function readHistory(history) {
     const unproved = gone.filter(([, since]) => since === null).map(([product]) => product);
     return {
       domains,
-      sharedDomain: [...domains].some((domain) => [...ownersOf.get(domain) ?? []].some((owner) => owner !== cloudId)),
       listed: domainsOf.has(cloudId),
       unproved,
       goneSince: unproved.length > 0 ? null : Math.max(...gone.map(([, since]) => since)),

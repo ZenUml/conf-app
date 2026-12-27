@@ -41,16 +41,38 @@ const MACRO_SEARCH_TERMS: Record<MacroKind, string> = {
 };
 
 /**
+ * Make new diagrams open in Sequence, as for a user whose last tab was Sequence.
+ *
+ * Set before the editor loads instead of clicking the tab: a tab switch is an
+ * unsaved change (it writes a `new:diagram` draft), and the clean-editor tests
+ * need an untouched one. A tab the test chooses later is kept.
+ */
+export async function rememberSequenceType(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    try {
+      const key = 'zenuml-preferred-diagram-type';
+      if (localStorage.getItem(key) === null) localStorage.setItem(key, 'sequence');
+    } catch { /* storage blocked: the tab assertion in insertMacro reports it */ }
+  });
+}
+
+/**
  * Insert a macro via the slash menu / element browser. Leaves the bridge
  * modal open and waits for the editor iframe to be visible.
+ *
+ * `sequence` opens in the Sequence tab. `productDefault: true` leaves the type
+ * to the product, for tests about that default.
  */
 export async function insertMacro(
   page: Page,
   kind: MacroKind,
+  { productDefault = false }: { productDefault?: boolean } = {},
 ): Promise<{ editorPage: ConfluenceEditorPage; macroName: string }> {
   if (!testConfig.macros.includes(kind)) {
     throw new Error(`insertMacro: macro "${kind}" not in active profile [${testConfig.macros.join(', ')}]`);
   }
+  const wantsSequence = kind === 'sequence' && !productDefault;
+  if (wantsSequence) await rememberSequenceType(page);
   const variantLabel = testConfig.isLite ? ' Lite' : '';
   const editorPage = await createPageAndSetup(page, variantLabel);
   await editorPage.dismissLearnTheBasicsPanel();
@@ -78,6 +100,10 @@ export async function insertMacro(
   // it (getTemplatesForType returns [] for those types), so this is a no-op
   // there, but doing it unconditionally covers every insertMacro() caller.
   await dismissStarterGalleryIfPresent(page, modalContentFrame(page, 'edit'));
+  if (wantsSequence) {
+    await expect(modalContentFrame(page, 'edit').getByRole('tab', { name: 'Sequence' }))
+      .toHaveAttribute('aria-selected', 'true');
+  }
   return { editorPage, macroName };
 }
 

@@ -196,12 +196,7 @@ let mcpClient: McpClientChoice | undefined
 
 const tracker = createAppPageTracker('apps_page', 'workspace')
 
-const subtitle = computed(() => {
-  if (isLite.value) return 'Your diagrams and plan on this site'
-  return usage.value && usage.value.totalMacros > 0
-    ? `${usage.value.totalMacros.toLocaleString()} diagrams on this site`
-    : 'Your diagrams on this site'
-})
+const subtitle = computed(() => (isLite.value ? 'Your diagrams and plan on this site' : 'Your diagrams on this site'))
 
 let resolveRecentReady: (hasOwn: boolean | null) => void = () => {}
 const recentReady = new Promise<boolean | null>((resolve) => { resolveRecentReady = resolve })
@@ -213,12 +208,13 @@ function onRecentReady(info: { tab: RecentTab; hasOwnDiagrams: boolean }) {
 let stopObserving: () => void = () => {}
 
 onMounted(() => {
-  // Full has no per-space limit; the same endpoint still gives it a site
-  // total for the subtitle, and a failure there just keeps the generic text.
-  const usageRead = getPlanUsage().then(
-    (u) => { usage.value = u; return u },
-    () => { usageError.value = true; return null },
-  )
+  // Lite only: the endpoint refuses other products, whose counts are incomplete.
+  const usageRead = isLite.value
+    ? getPlanUsage().then(
+      (u) => { usage.value = u; return u },
+      () => { usageError.value = true; return null },
+    )
+    : null
   const adminRead = isViewerSiteAdmin().then((v) => { isSiteAdmin.value = v; return v })
   const facts = Promise.all([adminRead, usageRead, recentReady]).then(([admin, u, hasOwn]) => ({
     isSiteAdmin: admin,

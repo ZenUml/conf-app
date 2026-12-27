@@ -1,0 +1,5 @@
+251 {'info': 0, 'low': 29, 'moderate': 153, 'high': 128, 'critical': 3}
+248 {'info': 0, 'low': 29, 'moderate': 152, 'high': 127, 'critical': 2}
+CLEARED ('moderate', ['1.2.0']) ('GHSA-vh95-rmgr-6w4m', 'minimist', '>=1.0.0 <1.2.3')
+CLEARED ('critical', ['1.2.0']) ('GHSA-xvch-5gv4-984h', 'minimist', '>=1.0.0 <1.2.6')
+CLEARED ('high', ['1.6.3']) ('GHSA-r683-j2x4-v87g', 'node-fetch', '<2.6.7')

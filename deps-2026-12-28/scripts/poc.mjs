@@ -1,0 +1,10 @@
+import {createRequire} from 'node:module'; import fs from 'node:fs'; import {pathToFileURL} from 'node:url';
+const dir=process.argv[2], pn=dir+'/node_modules/.pnpm/';
+const vit=fs.realpathSync(dir+'/node_modules/vitest'); const tp=pathToFileURL(createRequire(vit+'/package.json').resolve('tinypool')).href;
+const ver=JSON.parse(fs.readFileSync(fs.realpathSync(vit+'/../tinypool')+'/package.json')).version;
+const w='<work>/poc-'+process.pid; fs.mkdirSync(w); fs.writeFileSync(w+'/ok.mjs','export default ()=>"good worker"'); fs.writeFileSync(w+'/bad.mjs','export default ()=>"POLLUTED worker ran"'); fs.writeFileSync(w+'/req.cjs',`require("fs").writeFileSync(${JSON.stringify(w+'/hit')},"x")`);
+const {default:T}=await import(tp);
+const mk=()=>new T({filename:pathToFileURL(w+'/ok.mjs').href,minThreads:1,maxThreads:1});
+let p=mk(); console.log('tinypool',ver,'| clean run:',await p.run({})); 
+Object.prototype.filename=pathToFileURL(w+'/bad.mjs').href; console.log('  Object.prototype.filename polluted:',await p.run({},{}).catch(e=>'ERR '+e.message)); delete Object.prototype.filename; await p.destroy();
+Object.prototype.execArgv=['--require',w+'/req.cjs']; p=mk(); await p.run({}).catch(()=>{}); delete Object.prototype.execArgv; await p.destroy(); console.log('  Object.prototype.execArgv polluted: injected script ran =',fs.existsSync(w+'/hit'));

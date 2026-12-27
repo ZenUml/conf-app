@@ -1,0 +1,4 @@
+248 {'info': 0, 'low': 29, 'moderate': 152, 'high': 127, 'critical': 2}
+246 {'info': 0, 'low': 29, 'moderate': 152, 'high': 127, 'critical': 0}
+CLEARED ('critical', ['1.1.1']) ('GHSA-5gmw-xhrv-c9v3', 'tinypool', '<=2.1.0')
+CLEARED ('critical', ['1.1.1']) ('GHSA-85c8-ppgw-ccpr', 'tinypool', '<2.1.2')

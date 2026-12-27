@@ -1,0 +1,20 @@
+## base
+http-cache-semantics 4.2.0 reuses a "Vary: accept-language, *" response: true
+linkedom querySelectorAll: 1 <b class="x">hit</b>
+domutils under linkedom 4.0.2 removeSubsets(3000 nested): 1 root, 12ms
+forge 13.5.0
+mermaid "flowchart LR\n A-->B" {"ok":true,"stats":{"participants":2,"messages":1}}
+mermaid "block-beta\n a b\n a-->b" {"ok":true,"stats":{"participants":2,"messages":1}}
+mermaid "classDiagram\n A --> B" {"ok":true,"stats":{"participants":2,"messages":1}}
+mermaid "flowchart LR\n A--" {"ok":false,"errors":[{"line":2,"col":2,"message":"Parse error on line 2: Expecting 'STR', 'MD_STR', 'UNICODE_TEXT', 'EDGE_TEXT', got '1'"}]}
+openapi "openapi: 3.0.0\ninfo: {title: a, version: \"1\"}\npaths: {}" {"ok":true}
+## A
+http-cache-semantics 4.3.0 reuses a "Vary: accept-language, *" response: false
+linkedom querySelectorAll: 1 <b class="x">hit</b>
+domutils under linkedom 4.1.2 removeSubsets(3000 nested): 1 root, 1ms
+forge 13.5.0
+mermaid "flowchart LR\n A-->B" {"ok":true,"stats":{"participants":2,"messages":1}}
+mermaid "block-beta\n a b\n a-->b" {"ok":true,"stats":{"participants":2,"messages":1}}
+mermaid "classDiagram\n A --> B" {"ok":true,"stats":{"participants":2,"messages":1}}
+mermaid "flowchart LR\n A--" {"ok":false,"errors":[{"line":2,"col":2,"message":"Parse error on line 2: Expecting 'STR', 'MD_STR', 'UNICODE_TEXT', 'EDGE_TEXT', got '1'"}]}
+openapi "openapi: 3.0.0\ninfo: {title: a, version: \"1\"}\npaths: {}" {"ok":true}

@@ -1,0 +1,146 @@
+{
+ "core-gantt": {
+  "role": "gantt",
+  "len": 10275,
+  "svg": "8d7334171aad",
+  "png": "8c8f12913507"
+ },
+ "core-pie": {
+  "role": "pie",
+  "len": 4407,
+  "svg": "7f44fdb226f5",
+  "png": "36927050f723"
+ },
+ "core-timeline": {
+  "role": "timeline",
+  "len": 12601,
+  "svg": "3a2bd7bf67f4",
+  "png": "5a028bd1f365"
+ },
+ "core-mindmap": {
+  "role": "mindmap",
+  "len": 29633,
+  "svg": "12ab21093d13",
+  "png": "3b344bb5ed8b"
+ },
+ "core-er": {
+  "role": "er",
+  "len": 19170,
+  "svg": "99e14e566a35",
+  "png": "1f67c960548d"
+ },
+ "core-sequence": {
+  "role": "sequence",
+  "len": 24224,
+  "svg": "4471f1c94745",
+  "png": "98b794d9767c"
+ },
+ "core-journey": {
+  "role": "journey",
+  "len": 8661,
+  "svg": "c94252faec36",
+  "png": "90dfa73b5a6d"
+ },
+ "core-class": {
+  "role": "classDiagram",
+  "len": 19590,
+  "svg": "f25452c5d5af",
+  "png": "711fc6c5182d"
+ },
+ "core-flowchart": {
+  "role": "flowchart-v2",
+  "len": 16997,
+  "svg": "e2b22090213e",
+  "png": "88efc7b47189"
+ },
+ "core-state": {
+  "role": "stateDiagram",
+  "len": 30917,
+  "svg": "cfa50fb6c199",
+  "png": "db548da46b79"
+ },
+ "core-block": {
+  "role": "block",
+  "len": 15043,
+  "svg": "8cea7ba422d7",
+  "png": "a2b0ae9888e2"
+ },
+ "core-git": {
+  "role": "gitGraph",
+  "len": 8528,
+  "svg": "dc46e2ef2763",
+  "png": "212f8f4bd224"
+ },
+ "viewer-state": {
+  "role": "stateDiagram",
+  "len": 31482,
+  "svg": "393a11f1f640",
+  "png": "bafcd269a7a0"
+ },
+ "viewer-class": {
+  "role": "classDiagram",
+  "len": 20194,
+  "svg": "7737f8c9ca4d",
+  "png": "d64cff842d89"
+ },
+ "viewer-gantt": {
+  "role": "gantt",
+  "len": 10895,
+  "svg": "ae9328dd8763",
+  "png": "01f0553cf8f7"
+ },
+ "viewer-mindmap": {
+  "role": "mindmap",
+  "len": 30828,
+  "svg": "1782cf3af09a",
+  "png": "14b00b816830"
+ },
+ "viewer-timeline": {
+  "role": "timeline",
+  "len": 13467,
+  "svg": "b1ea56b34eb4",
+  "png": "ecf76fff25e2"
+ },
+ "viewer-journey": {
+  "role": "journey",
+  "len": 9173,
+  "svg": "00bfe377422c",
+  "png": "fb2335aaffe2"
+ },
+ "viewer-git": {
+  "role": "gitGraph",
+  "len": 9156,
+  "svg": "93a97a2801a9",
+  "png": "942b363d9357"
+ },
+ "viewer-flowchart": {
+  "role": "flowchart-v2",
+  "len": 17568,
+  "svg": "92cc11a250bb",
+  "png": "a69293146c90"
+ },
+ "viewer-sequence": {
+  "role": "sequence",
+  "len": 24740,
+  "svg": "20740f768d37",
+  "png": "44f278ea220f"
+ },
+ "viewer-block": {
+  "role": "block",
+  "len": 15627,
+  "svg": "8ee41899bd49",
+  "png": "abedfb268d83"
+ },
+ "viewer-er": {
+  "role": "er",
+  "len": 19729,
+  "svg": "4fc8669ab476",
+  "png": "6b551f014fec"
+ },
+ "viewer-pie": {
+  "role": "pie",
+  "len": 4845,
+  "svg": "5cf7f556182a",
+  "png": "88e3ecfba8d3"
+ }
+}

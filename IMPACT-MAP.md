@@ -420,9 +420,9 @@
 
 **交互面**：`editor` G；`fullscreen-editor` G；`graph-editor` G；`openapi-editor` G。
 
-**契约与边界**：文字/Graph 使用的 useAutoTitle 将 available 固定为 true，不靠远端开关；自动请求仍受内容、手动编辑和请求状态约束。缺标题不再阻止 Publish（ADR-0013 G3）：文字编辑器按内容自动命名（`autoTitleFromCode`，无内容时 "Untitled diagram"），Graph 的 ensureTitle 生成不了标题时同样用 "Untitled diagram"，不再等待；OpenAPI 的标题与规范 info.title 同步。改标题时仅替换对应源码，保留 YAML 注释和 JSON 格式。无法安全写回时提示并保留原文。并非所有格式都使用同一标题输入组件。
+**契约与边界**：文字/Graph 使用的 useAutoTitle 将 available 固定为 true，不靠远端开关；自动请求仍受内容、手动编辑和请求状态约束。新图打开时是示例代码，按示例自动生成的标题在代码不再是示例后会重新生成一次；手填、按钮生成、恢复或已发布的标题不会被替换。缺标题不再阻止 Publish（ADR-0013 G3）：文字编辑器按内容自动命名（`autoTitleFromCode`，无内容时 "Untitled diagram"），Graph 的 ensureTitle 生成不了标题时同样用 "Untitled diagram"，不再等待；OpenAPI 的标题与规范 info.title 同步。改标题时仅替换对应源码，保留 YAML 注释和 JSON 格式。无法安全写回时提示并保留原文。并非所有格式都使用同一标题输入组件。
 
-**代码证据**：[src/composables/useAutoTitle.ts:13](src/composables/useAutoTitle.ts#L13)；[src/components/Header/DiagramTitleInput.vue:1](src/components/Header/DiagramTitleInput.vue#L1)；[src/components/Header/DiagramTitleInput.vue:103](src/components/Header/DiagramTitleInput.vue#L103)；[src/components/Header/Header.vue:182](src/components/Header/Header.vue#L182)；[src/components/DrawIoExtension/DrawIoExtension.vue:120](src/components/DrawIoExtension/DrawIoExtension.vue#L120)；[src/components/OpenApi/OpenApiTitle.vue:44](src/components/OpenApi/OpenApiTitle.vue#L44)；[src/utils/openapi/updateOpenApiTitle.ts:175](src/utils/openapi/updateOpenApiTitle.ts#L175)。
+**代码证据**：[src/composables/useAutoTitle.ts:13](src/composables/useAutoTitle.ts#L13)；[src/components/Header/DiagramTitleInput.vue:1](src/components/Header/DiagramTitleInput.vue#L1)；[src/components/Header/DiagramTitleInput.vue:113](src/components/Header/DiagramTitleInput.vue#L113)；[src/components/Header/Header.vue:182](src/components/Header/Header.vue#L182)；[src/components/DrawIoExtension/DrawIoExtension.vue:120](src/components/DrawIoExtension/DrawIoExtension.vue#L120)；[src/components/OpenApi/OpenApiTitle.vue:44](src/components/OpenApi/OpenApiTitle.vue#L44)；[src/utils/openapi/updateOpenApiTitle.ts:175](src/utils/openapi/updateOpenApiTitle.ts#L175)。
 
 <a id="f10"></a>
 ### F10 · 查看器内重命名 — `inline-rename`

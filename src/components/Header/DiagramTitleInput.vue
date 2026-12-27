@@ -77,6 +77,7 @@ const {
   aiTitleEnabled, isGeneratingTitle, isAnimating, displayedTitle,
   showSpark, sparkFadingOut, showDismiss, autoNameAnimationDone, hasManuallyEditedTitle,
   generate, dismiss, markManualEdit, onTitleCleared, clearSavedRefusalTitle, reset,
+  dropSampleTitle, syncSampleTitle,
 } = useAutoTitle()
 
 const titleError = ref(false)
@@ -192,7 +193,10 @@ watch(inputValue, (value) => {
   }
 })
 watch(diagramType, () => { titleError.value = false })
-watch(currentCode, () => scheduleAutoGenerate())
+watch(currentCode, (code) => {
+  syncSampleTitle(code)
+  scheduleAutoGenerate()
+})
 // A code change during a request is skipped by the concurrency lock, so check
 // again when a title lands. Success only: a failed request must not loop.
 watch(autoNameAnimationDone, (done) => { if (done) scheduleAutoGenerate() })
@@ -204,12 +208,14 @@ onMounted(async () => {
   await nextTick()
   updateWidth()
   EventBus.$on('flash-title-error', onFlashTitleError)
+  EventBus.$on('example-replaced', dropSampleTitle)
   scheduleAutoGenerate()
 })
 
 onBeforeUnmount(() => {
   if (debounceTimer) clearTimeout(debounceTimer)
   EventBus.$off('flash-title-error', onFlashTitleError)
+  EventBus.$off('example-replaced', dropSampleTitle)
 })
 </script>
 

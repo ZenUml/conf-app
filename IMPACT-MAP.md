@@ -387,7 +387,7 @@
 
 **契约与边界**：ZenUML completion、Mermaid language/linter/comment shortcut、PlantUML scaffold/paste normalization 有不同代码入口。Swagger/DrawIO/Studio 的原生编辑行为由各自壳和依赖提供，不能从 CodeMirror 的能力继承。
 
-**新图里粘贴整张 Mermaid 图**（`code-authoring × editor`）：新图（`isNew` 且没有 ID）的 Mermaid 代码仍是示例（含旧版示例和 byline 示例）时，粘贴多行、带图类型首行的 Mermaid 会在同一个事务里替换整篇，一次撤销回到示例；提示 "Your diagram replaced the example." 带 Undo。示例改过、只贴几行、只有首行、已有的图、其他图种照旧插入。时序图不做。上报 `diagram_example_replaced` / `diagram_example_restored`。
+**新图里粘贴整张 Mermaid 图**（`code-authoring × editor`）：新图（`isNew` 且没有 ID）的 Mermaid 代码仍是示例（含旧版示例和 byline 示例）时，粘贴多行、带图类型首行的 Mermaid 会在同一个事务里替换整篇，一次撤销回到示例；提示 "Your diagram replaced the example." 带 Undo，代码再有改动就收起。示例自动生成、用户没改过的标题随示例一起清掉（还在生成的那次作废），之后按空白新图处理；撤销时标题跟着回来，用户自己写的标题不动。示例改过、只贴几行、只有首行、已有的图、其他图种照旧插入。时序图不做。上报 `diagram_example_replaced` / `diagram_example_restored`。
 
 **新图的初始焦点**：新图打开后，或关掉模板库后，焦点在没有其他元素占用时落到代码区，仅限正文为空或 Mermaid 示例（这两种情况下直接粘贴不会接坏代码）。程序放的焦点不拦 Tab，直到用户点击代码区或按下其他键。代码区带 `aria-label="Diagram code"`。**验证状态**：单元测试与 Storybook；Confluence iframe 内未验证。
 

@@ -37,6 +37,12 @@ let lastGeneratedTitle = ''
 // diagram opens on, else ''. Such a title may be replaced once by a title for
 // the user's own code; every other existing title is final.
 let sampleTitle = ''
+// Whether the generation in flight is for the untouched sample.
+let generatingFromSample = false
+// Set when a paste replaced the sample: the sample's body and the title that
+// belongs to it ('' when it had not arrived yet). Null once the user titles the
+// diagram themselves.
+let replacedSample: { code: string; title: string } | null = null
 
 let genToken = 0
 
@@ -141,6 +147,8 @@ export function useAutoTitle() {
 
     const isRegenerate = trigger === 'user' && autoNameAnimationDone.value
 
+    if (trigger === 'user') replacedSample = null
+    generatingFromSample = trigger === 'init' && !!opts.isSample
     const token = ++genToken
     isGeneratingTitle.value = true
     autoNameAnimationDone.value = false
@@ -227,6 +235,46 @@ export function useAutoTitle() {
     }, SPARK_FADEOUT_MS)
   }
 
+  // A paste replaced the sample, so its title must go: the diagram is then
+  // untitled, like a blank new one. A title the user gave it stays.
+  function dropSampleTitle(sampleCode: string): void {
+    const title = store.state.diagram.title || ''
+    if (hasManuallyEditedTitle.value || (title && title !== sampleTitle)) return
+    if (isGeneratingTitle.value && generatingFromSample) cancelInFlight()
+    replacedSample = { code: sampleCode, title }
+    if (title) clearTitle()
+  }
+
+  // Called on every code change after that: Undo brings the sample's title back
+  // with the sample, and Redo removes it again.
+  function syncSampleTitle(code: string): void {
+    if (!replacedSample) return
+    const title = store.state.diagram.title || ''
+    if (code !== replacedSample.code) {
+      if (replacedSample.title && title === replacedSample.title) clearTitle()
+      return
+    }
+    cancelInFlight()
+    sampleTitle = replacedSample.title
+    store.dispatch('updateTitle', sampleTitle)
+    lastGeneratedContentHash.value = sampleTitle ? hashString(code.trimEnd()) : null
+    autoNameAnimationDone.value = false
+    showDismiss.value = false
+  }
+
+  function cancelInFlight(): void {
+    genToken += 1
+    lastGeneratedContentHash.value = null
+    resetGenerating()
+  }
+
+  function clearTitle(): void {
+    store.dispatch('updateTitle', '')
+    lastGeneratedContentHash.value = null
+    autoNameAnimationDone.value = false
+    showDismiss.value = false
+  }
+
   function markManualEdit(): void {
     if (autoNameAnimationDone.value && !aiTitleModifyTracked.value) {
       trackAnalyticsEvent('ai_title_modified', { feature_area: 'ai', surface: 'editor' })
@@ -234,6 +282,7 @@ export function useAutoTitle() {
     }
     hasManuallyEditedTitle.value = true
     sampleTitle = ''
+    replacedSample = null
     genToken += 1
     resetGenerating()
   }
@@ -259,6 +308,7 @@ export function useAutoTitle() {
   function reset(): void {
     genToken += 1
     sampleTitle = ''
+    replacedSample = null
     isGeneratingTitle.value = false
     isAnimating.value = false
     displayedTitle.value = ''
@@ -283,6 +333,8 @@ export function useAutoTitle() {
     generate,
     dismiss,
     markManualEdit,
+    dropSampleTitle,
+    syncSampleTitle,
     onTitleCleared,
     clearSavedRefusalTitle,
     reset,
@@ -318,6 +370,8 @@ export function notifyAiTitleSaved(opts: { title?: string; contentId?: string })
   lastGeneratedContentHash.value = null
   lastGeneratedTitle = ''
   sampleTitle = ''
+  generatingFromSample = false
+  replacedSample = null
   genToken = 0
   resetFeatureFlagsForTests()
 }

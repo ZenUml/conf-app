@@ -3,6 +3,7 @@ import store from '@/model/store2/';
 import { DiagramType } from '@/model/Diagram/Diagram';
 import Example from '@/utils/sequence/Example';
 import { createDiagramPasteHandler } from './handleDiagramPaste';
+import EventBus from '@/EventBus';
 import type { DiagramPasteReport } from './diagramPaste';
 
 vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({
@@ -238,6 +239,23 @@ describe('createDiagramPasteHandler, example replaced', () => {
         paste_chars: FLOW.length,
       }],
     ]);
+  });
+
+  // Undo writes the example over the whole body, so it must not outlive an edit.
+  it('takes the toast away once the diagram is edited', () => {
+    createDiagramPasteHandler(store)(replaced());
+    store.dispatch('updateMermaidCode', FLOW);
+    expect(actionButton()).not.toBeNull();
+    store.dispatch('updateMermaidCode', `${FLOW}\n    D --> E`);
+    expect(actionButton()).toBeNull();
+  });
+
+  it('announces the replacement, so the example title can go too', () => {
+    const heard = vi.fn();
+    EventBus.$on('example-replaced', heard);
+    createDiagramPasteHandler(store)(replaced());
+    expect(heard).toHaveBeenCalledWith(Example.Mermaid);
+    EventBus.$off('example-replaced', heard);
   });
 
   it('puts the example back on Undo and counts that', () => {

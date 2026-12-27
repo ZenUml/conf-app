@@ -1,3 +1,4 @@
+import EventBus from '@/EventBus';
 import type { Store } from 'vuex';
 import { DiagramType } from '@/model/Diagram/Diagram';
 import { detectForeignDialect, extractMermaidSource } from '@/model/Diagram/detectForeignDialect';
@@ -25,8 +26,9 @@ export function createDiagramPasteHandler(store: Store<any>): (report: DiagramPa
 
   const announceReplacedExample = (report: DiagramPasteReport) => {
     const props = { feature_area: 'macro', surface: 'editor', macro_type: 'mermaid' } as const;
-    safely('toast', () =>
-      toast({
+    safely('title', () => EventBus.$emit('example-replaced', report.docBefore));
+    safely('toast', () => {
+      const dismiss = toast({
         message: REPLACED_MESSAGE,
         duration: 8000,
         top: '64px',
@@ -37,8 +39,15 @@ export function createDiagramPasteHandler(store: Store<any>): (report: DiagramPa
             safely('tracking', () => trackAnalyticsEvent('diagram_example_restored', props));
           },
         },
-      }),
-    );
+      });
+      // Undo writes the example over the whole body, so it goes away with the
+      // next edit. Ctrl/Cmd+Z still reaches the example then.
+      const stop = store.subscribe(({ type }) => {
+        if (type !== 'updateMermaidCode' || store.state.diagram.mermaidCode === report.docAfter) return;
+        stop();
+        dismiss();
+      });
+    });
     safely('tracking', () =>
       trackAnalyticsEvent('diagram_example_replaced', {
         ...props,

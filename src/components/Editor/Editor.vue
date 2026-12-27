@@ -1,7 +1,7 @@
 <template>
-  <div class="flex flex-col h-full overflow-y-scroll">
+  <div class="flex flex-col h-full">
     <div class="flex flex-col h-full justify-between">
-      <div class="dsl-editor flex flex-1" ref="rootElement"> </div>
+      <div class="dsl-editor flex flex-1 min-h-0" ref="rootElement"> </div>
     </div>
   </div>
 
@@ -137,11 +137,7 @@ function focusIfIdle() {
 function focusEditor({ cursorAtEnd = false } = {}) {
   const view = cmView.value;
   if (!view) return;
-  if (cursorAtEnd) {
-    view.dispatch({ selection: { anchor: view.state.doc.length } });
-    // CodeMirror's scrollIntoView stops short of our outer scroller.
-    view.contentDOM.lastElementChild?.scrollIntoView?.({ block: 'nearest' });
-  }
+  if (cursorAtEnd) view.dispatch({ selection: { anchor: view.state.doc.length }, scrollIntoView: true });
   // Focus we moved must not trap Tab: it keeps moving through the page until
   // the first other key or a click (CodeMirror would indent with it).
   view.setTabFocusMode(Number.MAX_SAFE_INTEGER);
@@ -213,6 +209,12 @@ onBeforeUnmount(() => {
   font-size: 15px;
   height: 100% !important;
   width: 100%;
+}
+
+/* The editor scrolls itself, so CodeMirror can follow the cursor. The bar is
+   always there, so lines wrap the same for short and long diagrams. */
+.dsl-editor .cm-scroller {
+  overflow-y: scroll;
 }
 
 .ͼ5 {

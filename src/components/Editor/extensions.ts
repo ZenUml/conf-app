@@ -350,6 +350,7 @@ const plantUmlReadonlyFilter = EditorState.transactionFilter.of((tr) => {
           insert: insertText + '\n'
         },
         annotations: Transaction.userEvent.of(userEvent),
+        scrollIntoView: tr.scrollIntoView,
       };
     }
     // If no content to insert (pure deletion), document is already minimal
@@ -364,6 +365,7 @@ const plantUmlReadonlyFilter = EditorState.transactionFilter.of((tr) => {
       insert: insertText
     },
     annotations: Transaction.userEvent.of(userEvent),
+    scrollIntoView: tr.scrollIntoView,
   };
 });
 

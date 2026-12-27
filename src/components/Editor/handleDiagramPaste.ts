@@ -16,7 +16,7 @@ const REPLACED_MESSAGE = 'Your diagram replaced the example.';
 // stays there.
 export function createDiagramPasteHandler(
   store: Store<any>,
-  focusEditor: () => void = () => {},
+  focusEditor: (options?: { cursorAtEnd: boolean }) => void = () => {},
 ): (report: DiagramPasteReport) => void {
   let moveDeclined = false;
 
@@ -43,7 +43,7 @@ export function createDiagramPasteHandler(
         onClick: () => {
           stop();
           undo();
-          nextTick(focusEditor);
+          nextTick(() => focusEditor());
         },
       },
     });
@@ -102,6 +102,9 @@ export function createDiagramPasteHandler(
       store.commit('updateDiagramType', DiagramType.Mermaid);
       store.dispatch('updateCode2', report.docBefore);
       store.commit('updateError', null);
+      // The Mermaid tab opens with the cursor at the start, where the next
+      // keystroke would break the diagram.
+      nextTick(() => focusEditor({ cursorAtEnd: true }));
       safely('toast', () =>
         undoToast(
           MOVE_MESSAGE,

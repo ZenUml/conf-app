@@ -134,9 +134,14 @@ function focusIfIdle() {
   if (untouched) focusEditor();
 }
 
-function focusEditor() {
+function focusEditor({ cursorAtEnd = false } = {}) {
   const view = cmView.value;
   if (!view) return;
+  if (cursorAtEnd) {
+    view.dispatch({ selection: { anchor: view.state.doc.length } });
+    // CodeMirror's scrollIntoView stops short of our outer scroller.
+    view.contentDOM.lastElementChild?.scrollIntoView?.({ block: 'nearest' });
+  }
   // Focus we moved must not trap Tab: it keeps moving through the page until
   // the first other key or a click (CodeMirror would indent with it).
   view.setTabFocusMode(Number.MAX_SAFE_INTEGER);

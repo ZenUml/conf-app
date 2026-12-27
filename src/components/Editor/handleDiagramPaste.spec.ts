@@ -230,6 +230,9 @@ describe('createDiagramPasteHandler, Undo of the move', () => {
   it('hands focus back to the code area after Undo', async () => {
     const focusEditor = vi.fn();
     createDiagramPasteHandler(store, focusEditor)(report());
+    await nextTick();
+    expect(focusEditor).toHaveBeenLastCalledWith({ cursorAtEnd: true });
+    focusEditor.mockClear();
     actionButton()!.click();
     await nextTick();
     expect(focusEditor).toHaveBeenCalledOnce();

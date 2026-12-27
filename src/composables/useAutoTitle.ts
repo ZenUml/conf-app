@@ -33,6 +33,10 @@ const lastGeneratedContentHash = ref<string | null>(null)
 // The title the model produced, as committed to the store. Read only while
 // autoNameAnimationDone is true; both are set together in generate().
 let lastGeneratedTitle = ''
+// The current title when auto-title made it from the untouched sample a new
+// diagram opens on, else ''. Such a title may be replaced once by a title for
+// the user's own code; every other existing title is final.
+let sampleTitle = ''
 
 let genToken = 0
 
@@ -100,7 +104,7 @@ function resetGenerating(): void {
 export function useAutoTitle() {
   async function generate(
     trigger: 'init' | 'user',
-    opts: { code: string; diagramType: DiagramType; currentTitle: string },
+    opts: { code: string; diagramType: DiagramType; currentTitle: string; isSample?: boolean },
   ): Promise<void> {
     const { code, diagramType, currentTitle } = opts
 
@@ -126,10 +130,12 @@ export function useAutoTitle() {
       }
       return
     }
-    const contentHash = hashString(code)
+    // The editor can add a trailing newline on its own; that is not new content.
+    const contentHash = hashString(code.trimEnd())
     if (trigger === 'init') {
       if (hasManuallyEditedTitle.value) return
-      if ((currentTitle || '').trim()) return
+      const title = (currentTitle || '').trim()
+      if (title && title !== sampleTitle) return
       if (contentHash === lastGeneratedContentHash.value) return
     }
 
@@ -185,6 +191,7 @@ export function useAutoTitle() {
       isAnimating.value = false
       isGeneratingTitle.value = false
       lastGeneratedTitle = title
+      sampleTitle = trigger === 'init' && opts.isSample ? title : ''
       autoNameAnimationDone.value = true
       aiTitleModifyTracked.value = false // fresh title → next manual edit is recordable
 
@@ -204,6 +211,7 @@ export function useAutoTitle() {
   function dismiss(): void {
     trackAnalyticsEvent('ai_title_dismissed', { feature_area: 'ai', surface: 'editor' })
     genToken += 1
+    sampleTitle = ''
     store.dispatch('updateTitle', '')
     isAnimating.value = false
     displayedTitle.value = ''
@@ -225,6 +233,7 @@ export function useAutoTitle() {
       aiTitleModifyTracked.value = true // latch: ignore the rest of this edit's keystrokes
     }
     hasManuallyEditedTitle.value = true
+    sampleTitle = ''
     genToken += 1
     resetGenerating()
   }
@@ -249,6 +258,7 @@ export function useAutoTitle() {
 
   function reset(): void {
     genToken += 1
+    sampleTitle = ''
     isGeneratingTitle.value = false
     isAnimating.value = false
     displayedTitle.value = ''
@@ -290,6 +300,7 @@ export function notifyAiTitleSaved(opts: { title?: string; contentId?: string })
       ...(opts.contentId && { content_id: opts.contentId }),
     })
     autoNameAnimationDone.value = false
+    sampleTitle = '' // published: the user kept it
   }
 }
 
@@ -306,6 +317,7 @@ export function notifyAiTitleSaved(opts: { title?: string; contentId?: string })
   aiTitleModifyTracked.value = false
   lastGeneratedContentHash.value = null
   lastGeneratedTitle = ''
+  sampleTitle = ''
   genToken = 0
   resetFeatureFlagsForTests()
 }

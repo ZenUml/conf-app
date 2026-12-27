@@ -7,6 +7,7 @@ import { toast } from '@/utils/toast';
 import type { DiagramPasteReport } from './diagramPaste';
 
 const MOVE_MESSAGE = 'This looks like Mermaid, so it is now in the Mermaid tab.';
+const REPLACED_MESSAGE = 'Your diagram replaced the example.';
 
 // One handler per mounted editor. `moveDeclined` is that editor session's
 // memory of an Undo click: after it, Mermaid pasted into the Sequence tab
@@ -22,7 +23,33 @@ export function createDiagramPasteHandler(store: Store<any>): (report: DiagramPa
     }
   };
 
+  const announceReplacedExample = (report: DiagramPasteReport) => {
+    const props = { feature_area: 'macro', surface: 'editor', macro_type: 'mermaid' } as const;
+    safely('toast', () =>
+      toast({
+        message: REPLACED_MESSAGE,
+        duration: 8000,
+        top: '64px',
+        action: {
+          label: 'Undo',
+          onClick: () => {
+            store.dispatch('updateMermaidCode', report.docBefore);
+            safely('tracking', () => trackAnalyticsEvent('diagram_example_restored', props));
+          },
+        },
+      }),
+    );
+    safely('tracking', () =>
+      trackAnalyticsEvent('diagram_example_replaced', {
+        ...props,
+        has_markdown_fence: report.fenceRemoved,
+        paste_chars: report.pastedText.length,
+      }),
+    );
+  };
+
   return (report) => {
+    if (report.replacedExample) announceReplacedExample(report);
     const mermaidSource = extractMermaidSource(report.pastedText);
     const dialect = detectForeignDialect(report.pastedText);
     const foreign = dialect !== null && dialect !== report.editorType;

@@ -145,6 +145,8 @@ const baseExtensionsFactory = (
     { key: "Mod-Shift-z", run: redo, preventDefault: true },
   ]),
   EditorView.lineWrapping,
+  // A new diagram opens with focus here; screen readers need to know where.
+  EditorView.contentAttributes.of({ 'aria-label': 'Diagram code' }),
   EditorView.updateListener.of((update) => {
     if (onTransaction) {
       for (const transaction of update.transactions) onTransaction(transaction);

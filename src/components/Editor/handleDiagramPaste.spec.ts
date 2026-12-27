@@ -32,6 +32,7 @@ const report = (over: Partial<DiagramPasteReport> = {}): DiagramPasteReport => {
     pastedText,
     fenceRemoved: true,
     fenceLanguage: 'mermaid',
+    replacedExample: false,
     docBefore,
     docAfter: editorType === 'sequence' ? docBefore + '\n' + pastedText : pastedText,
     ...over,
@@ -200,5 +201,49 @@ describe('createDiagramPasteHandler', () => {
     expect(store.state.diagram.diagramType).toBe(DiagramType.Mermaid);
     expect(store.state.diagram.mermaidCode).toBe(BODY);
     warn.mockRestore();
+  });
+});
+
+describe('createDiagramPasteHandler, example replaced', () => {
+  const replaced = () =>
+    report({
+      editorType: 'mermaid',
+      pastedText: FLOW,
+      fenceRemoved: false,
+      fenceLanguage: 'none',
+      replacedExample: true,
+      docBefore: Example.Mermaid,
+      docAfter: FLOW,
+    });
+
+  beforeEach(() => {
+    vi.mocked(trackAnalyticsEvent).mockReset();
+    setStore(Example.Sequence, FLOW);
+  });
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  it('says the example was replaced, below the header, and counts it', () => {
+    createDiagramPasteHandler(store)(replaced());
+    const toastEl = document.body.querySelector('[data-testid="toast"]') as HTMLElement;
+    expect(toastEl.textContent).toBe('Your diagram replaced the example.Undo');
+    expect(toastEl.style.top).toBe('64px');
+    expect(vi.mocked(trackAnalyticsEvent).mock.calls).toEqual([
+      ['diagram_example_replaced', {
+        feature_area: 'macro',
+        surface: 'editor',
+        macro_type: 'mermaid',
+        has_markdown_fence: false,
+        paste_chars: FLOW.length,
+      }],
+    ]);
+  });
+
+  it('puts the example back on Undo and counts that', () => {
+    createDiagramPasteHandler(store)(replaced());
+    actionButton()!.click();
+    expect(store.state.diagram.mermaidCode).toBe(Example.Mermaid);
+    expect(lastEvent('diagram_example_restored')).toHaveLength(1);
   });
 });

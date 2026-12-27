@@ -260,3 +260,51 @@ describe('Editor', () => {
     });
   });
 })
+
+describe('Editor focus for a new diagram', () => {
+  const mountNew = (type: DiagramType, body: string, { isNew = true } = {}) => {
+    store.commit('updateDiagramType', type);
+    store.commit(type === DiagramType.Mermaid ? 'updateMermaidCode' : 'updateCode2', body);
+    Object.assign(store.state.diagram, { isNew, id: isNew ? undefined : '1' });
+    return shallowMount(Editor, { global: { plugins: [store] }, attachTo: document.body });
+  };
+  const focused = () => document.activeElement?.getAttribute('aria-label') === 'Diagram code';
+  afterEach(() => {
+    Object.assign(store.state.diagram, { isNew: false, id: undefined });
+    document.body.innerHTML = '';
+  });
+
+  it.each([
+    ['the untouched Mermaid example', DiagramType.Mermaid, Example.Mermaid, {}, true],
+    ['an empty body', DiagramType.Sequence, '\n', {}, true],
+    ['the Sequence example, where a paste would be glued on', DiagramType.Sequence, Example.Sequence, {}, false],
+    ['code already written', DiagramType.Mermaid, 'flowchart LR\n  A-->B', {}, false],
+    ['a saved diagram', DiagramType.Mermaid, Example.Mermaid, { isNew: false }, false],
+  ])('with %s', (_name, type, body, options, expected) => {
+    const wrapper = mountNew(type, body, options);
+    (wrapper.vm as any).focusIfIdle();
+    expect(focused()).toBe(expected);
+  });
+
+  it('leaves focus where the user is typing', () => {
+    const title = document.body.appendChild(document.createElement('input'));
+    title.focus();
+    const wrapper = mountNew(DiagramType.Mermaid, Example.Mermaid);
+    (wrapper.vm as any).focusIfIdle();
+    expect(document.activeElement).toBe(title);
+  });
+
+  it('lets Tab move on instead of indenting the example, until the user clicks or types', () => {
+    const wrapper = mountNew(DiagramType.Mermaid, Example.Mermaid);
+    (wrapper.vm as any).focusIfIdle();
+    const content = document.querySelector('.cm-content') as HTMLElement;
+    const tab = () => {
+      const event = new KeyboardEvent('keydown', { key: 'Tab', code: 'Tab', keyCode: 9, bubbles: true, cancelable: true });
+      content.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(tab()).toBe(false);
+    content.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    expect(tab()).toBe(true);
+  });
+});

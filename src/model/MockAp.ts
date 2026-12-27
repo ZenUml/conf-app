@@ -6,6 +6,7 @@ import customContentByIdV1DiagramSequence from "@/model/Ap/MockedResponse/custom
 import customContentByIdV1DiagramMermaid from "@/model/Ap/MockedResponse/custom-content-by-id-v1-diagram-mermaid.json";
 import customContentByIdV1DiagramPlantuml from "@/model/Ap/MockedResponse/custom-content-by-id-v1-diagram-plantuml.json";
 import customContentByIdV1DiagramGraph from "@/model/Ap/MockedResponse/custom-content-by-id-v1-diagram-graph.json";
+import customContentByIdV1DiagramGraphSmall from "@/model/Ap/MockedResponse/custom-content-by-id-v1-diagram-graph-small.json";
 import customContentByIdV1DiagramOpenapi from "@/model/Ap/MockedResponse/custom-content-by-id-v1-diagram-openapi.json";
 
 const CONTRACT: any = {
@@ -56,6 +57,10 @@ export default class MockAp implements IAp {
     }
     if (req.url.startsWith('/api/v2/custom-content/fake-content-id-diagram-plantuml')) {
       return {body: JSON.stringify(customContentByIdV1DiagramPlantuml)};
+    }
+    // Before the plain graph id, which is its prefix.
+    if (req.url.startsWith('/api/v2/custom-content/fake-content-id-diagram-graph-small')) {
+      return {body: JSON.stringify(customContentByIdV1DiagramGraphSmall)};
     }
     if (req.url.startsWith('/api/v2/custom-content/fake-content-id-diagram-graph')) {
       return {body: JSON.stringify(customContentByIdV1DiagramGraph)};

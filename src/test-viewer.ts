@@ -35,6 +35,16 @@ async function main() {
     ? ((await globals.apWrapper.getCustomContentForCurrentPage(id)) as any)?.value
     : NULL_DIAGRAM;
 
+  // Graph has its own entry point in the app (forge-graph-viewer.ts), so
+  // DiagramPortal does not render it.
+  if (doc?.diagramType === 'graph') {
+    const { ensureDrawioViewerLoaded } = await import('@/utils/drawio/loadDrawioViewer');
+    await ensureDrawioViewerLoaded();
+    const ForgeGraphViewer = (await import('@/components/Viewer/ForgeGraphViewer.vue')).default;
+    mountRoot(doc, ForgeGraphViewer, { autoResize: false });
+    return;
+  }
+
   const DiagramPortal = (await import("@/components/DiagramPortal.vue")).default;
   mountRoot(doc, DiagramPortal, { autoResize: false });
 }

@@ -717,6 +717,8 @@
 
 **缩放或平移后的导出**（F23、F34）：全屏里放大、拖动过的 ZenUML、Mermaid、PlantUML、Graph，导出预览和下载都是打开时的完整视图，屏幕上的缩放位置不变。截图直接读页面 DOM，所以每个视口在 [captureRestView](src/utils/viewport/captureRestView.ts) 登记"回到初始视图"，新增视口要同样登记，否则只导出可见区域。**验证状态**：三个视口的组件单测；`tests/export-modal/export-modal.spec.ts` 用时序图比对真实下载的 PNG。Confluence 里的导出**待 UI 验证**。
 
+**Graph 拖动**（F23）：Graph 拖动不用 mxGraph 的平移。它的拖动预览改写画布 `transform`，而 GraphViewer 把缩放和平移也放在这里；被边界限住或在图外松手的拖动会丢掉视图，图偏出容器，导出空白。现在拖动直接移动视图（与滚轮平移同一方法）。**验证**：`tests/export-modal` 在小图上拖动后导出与拖动前一致。
+
 **时序图截图与页面一致**（F34、F37、F38、F39、F59）：所有截图都经 [captureBlob](src/model/captureBlob.ts#L249)。html-to-image 从 1.11.12 起不给内嵌 SVG 的子元素写样式，所以 [sequenceSvgPaintCss](src/model/captureBlob.ts#L61) 把 Core 只用类名上色的规则（自调用折线、分组虚线框）写进截图。[清成透明的只有画布和外框](src/model/captureBlob.ts#L121)；REF 框、REF 标签和条件文字保留底色，在透明底导出里也不透明。Core 若改用新的类名给 SVG 子元素上色，要同步这里。同一段样式还隐藏截图里的滚动条：站点上的导出宿主给图元素 `overflow: auto`，内容比盒子高 1px 时，PNG 右侧曾多出一条灰色滚动条。只影响含 `.zenuml` 的截图，其他图种原样返回。**验证状态**：`captureBlob.spec.ts` 检查样式；`tests/export-modal/export-modal.spec.ts` 在 Chromium 里按像素检查自调用、分组、REF、白底和透明底。Confluence 里的导出**待 UI 验证**。
 
 **深色主题的截图底色**（F34、F37、F38、F39、F59）：底色不透明时（White、Warm、Cool、Custom、PNG 备份、反馈截图），深色主题的图保留自己的深色外框，只有外框以外的边缘是所选底色；此前外框一律清成透明，浅色文字落在白底上看不清（#643 起）。透明底和浅色主题照旧清成透明。深浅由图上实际的底色判断（[isDarkSurface](src/model/captureBlob.ts#L78)），不看主题名。导出预览与下载一致：只有这类图按所选底色截预览，并在换底色时[重新截图](src/components/ExportModal/ExportModal.vue#L388)；其他图只截一次透明底，由界面垫底色。**验证状态**：单元测试，加上 Chromium 里从真实按钮下载的 PNG 与预览的像素比对（Clear Dark、Neon Dark；Core 4.13.1，下载和复制另在 4.15.3 验证）。E2E 覆盖缺口：深色主题没有登记的 E2E，Confluence 里**待 UI 验证**。

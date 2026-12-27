@@ -6,3 +6,14 @@
 - `repro.mjs <before|after>` runs the steps and saves the downloaded PNGs.
 - Result BEFORE: the zoomed export differs from the export at rest for all three. AFTER: byte-identical for all three, and the export at rest is byte-identical before and after.
 - Not covered: Confluence (Forge tunnel or staging).
+
+## Confluence (PR dev environment, commit f3902d5a)
+
+Synthetic diagrams, 1280x800, Fullscreen: Export PNG, then zoom in five times and drag, Export PNG again.
+The PNG was read from the blob the export handed to the download.
+
+| Diagram | Size | MD5 at rest | MD5 zoomed |
+|---|---|---|---|
+| Sequence | 1000x1459 | e3e50542a950dc2cb95b86b24739e5e8 | same |
+| Mermaid | 1230x540 | 778405a60202d1b5c83c91389e0b738b | same |
+| Graph | 1228x84 | 4b29bbfc0bc3f4a5dc3c46929d9df0cb | same |

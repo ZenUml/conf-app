@@ -288,6 +288,7 @@ describe('ForgeGraphViewer render-failure telemetry', () => {
       graph: { getGraphBounds: () => ({ width: 200, height: 120 }), view: { scale: 1 }, border: 0, setPanning: vi.fn(), panningHandler: {} },
       diagrams: [{}, {}],
       currentPage: 0,
+      addListener: vi.fn(),
       selectPage,
     }));
     mount(ForgeGraphViewer, { global: { plugins: [store] } });
@@ -368,6 +369,66 @@ describe('ForgeGraphViewer render-failure telemetry', () => {
 
       expect(await viewDuringExport(wrapper.element, view)).toEqual(opening);
       expect(view()).toEqual(zoomed);
+    });
+
+    describe('on another page', () => {
+      /**
+       * Two pages, changed the way GraphViewer does it: selectPage puts that
+       * page's fitted view on the graph, then fires graphChanged.
+       */
+      const mountTwoPages = async () => {
+        const graph = graphStub();
+        const listeners: (() => void)[] = [];
+        const viewer = {
+          graph,
+          diagrams: [{}, {}],
+          currentPage: 0,
+          addListener: (name: string, listener: () => void) => { if (name === 'graphChanged') listeners.push(listener); },
+          selectPage: (index: number) => {
+            viewer.currentPage = index;
+            graph.view.scaleAndTranslate(0.25, -900, -500);
+            listeners.forEach((listener) => listener());
+          },
+        };
+        window.GraphViewer = vi.fn(() => viewer);
+        const wrapper = mount(ForgeGraphViewer, { global: { plugins: [store] } });
+        await vi.waitFor(() => expect(graph.setPanning).toHaveBeenCalled());
+        Object.defineProperties(wrapper.get('.graph-viewer-canvas').element, {
+          clientWidth: { value: 200 }, clientHeight: { value: 120 },
+        });
+        const view = () => ({ scale: graph.view.scale, ...graph.view.translate });
+        return { wrapper, viewer, view };
+      };
+      const secondPage = { scale: 0.25, x: -900, y: -500 };
+      // The toolbar's page button, and a page link inside the diagram, which
+      // calls the viewer without going through this component.
+      const turns = {
+        'page buttons': async ({ wrapper }: Awaited<ReturnType<typeof mountTwoPages>>) => {
+          await wrapper.get('[aria-label="Next page"]').trigger('click');
+        },
+        'a page link in the diagram': async ({ viewer }: Awaited<ReturnType<typeof mountTwoPages>>) => {
+          viewer.selectPage(1);
+        },
+      };
+
+      it.each(Object.entries(turns))('is exported as that page opens after %s', async (_name, turn) => {
+        const pages = await mountTwoPages();
+        await pages.wrapper.get('[aria-label="Zoom in"]').trigger('click');
+
+        await turn(pages);
+
+        expect(await viewDuringExport(pages.wrapper.element, pages.view)).toEqual(secondPage);
+        expect(pages.view()).toEqual(secondPage);
+      });
+
+      it.each(Object.entries(turns))('is exported in its own opening view after a zoom, reached by %s', async (_name, turn) => {
+        const pages = await mountTwoPages();
+        await pages.wrapper.get('[aria-label="Zoom in"]').trigger('click');
+        await turn(pages);
+        await pages.wrapper.get('[aria-label="Zoom in"]').trigger('click');
+
+        expect(await viewDuringExport(pages.wrapper.element, pages.view)).toEqual(secondPage);
+      });
     });
 
     it('turns on drag-to-pan once the graph is rendered', async () => {

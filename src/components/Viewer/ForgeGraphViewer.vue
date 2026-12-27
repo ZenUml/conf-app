@@ -254,6 +254,9 @@ export default {
         }
         this.pageCount = this.graphViewer.diagrams?.length || 0;
         this.currentPage = this.graphViewer.currentPage || 0;
+        // Page buttons, comment back-links and page links inside the diagram
+        // all end in GraphViewer's graphChanged, with the new page fitted.
+        if (this.pageCount > 1) this.graphViewer.addListener('graphChanged', () => this.onPageShown());
         this.showRequestedPage();
         // Classify the XML that was rendered (effectiveGraphXml honours the
         // `graphXml` prop and the Board document), not just store.graphXml.
@@ -575,6 +578,11 @@ export default {
       if (!this.graphViewer || index < 0 || index >= this.pageCount) return;
       this.graphViewer.selectPage(index);
       this.currentPage = index;
+    },
+    /** A zoom or drag belongs to the page it was made on. */
+    onPageShown() {
+      this.userMoved = false;
+      this.openTranslate = null;
       this.updateCaptureBox();
     },
     updateCaptureBox() {

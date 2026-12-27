@@ -1,0 +1,55 @@
+[
+ {
+  "engine": "firefox",
+  "sc": "title",
+  "titleBeforePaste": "Request Approval and Execution Process",
+  "titleRightAfterPaste": "",
+  "pasted": true,
+  "titleLater": "Order Fulfillment Process"
+ },
+ {
+  "engine": "firefox",
+  "sc": "at-once",
+  "titleBeforePaste": "",
+  "titleRightAfterPaste": "",
+  "pasted": true,
+  "titleLater": "Order Fulfillment Process"
+ },
+ {
+  "engine": "firefox",
+  "sc": "undo-toast",
+  "titleBeforePaste": "Request Approval and Execution Process",
+  "titleRightAfterPaste": "",
+  "pasted": true,
+  "titleBeforeUndo": "Order Fulfillment Process",
+  "exampleBack": true,
+  "titleAfterUndo": "Request Approval and Execution Process"
+ },
+ {
+  "engine": "firefox",
+  "sc": "undo-key",
+  "titleBeforePaste": "Request Approval and Execution Process",
+  "titleRightAfterPaste": "",
+  "pasted": true,
+  "titleBeforeUndo": "Order Fulfillment Process",
+  "exampleBack": true,
+  "titleAfterUndo": "Request Approval and Execution Process"
+ },
+ {
+  "engine": "firefox",
+  "sc": "typed-title",
+  "titleBeforePaste": "My release flow",
+  "titleRightAfterPaste": "My release flow",
+  "pasted": true,
+  "titleLater": "My release flow"
+ },
+ {
+  "engine": "firefox",
+  "sc": "edit-after",
+  "titleBeforePaste": "Request Approval and Execution Process",
+  "titleRightAfterPaste": "",
+  "pasted": true,
+  "toastBeforeEdit": 1,
+  "toastAfterEdit": 0
+ }
+]

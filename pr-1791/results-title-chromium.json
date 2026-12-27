@@ -1,0 +1,55 @@
+[
+ {
+  "engine": "chromium",
+  "sc": "title",
+  "titleBeforePaste": "Request Approval and Implementation Process",
+  "titleRightAfterPaste": "",
+  "pasted": true,
+  "titleLater": "Order Fulfillment Process"
+ },
+ {
+  "engine": "chromium",
+  "sc": "at-once",
+  "titleBeforePaste": "",
+  "titleRightAfterPaste": "",
+  "pasted": true,
+  "titleLater": "Order Fulfillment Process"
+ },
+ {
+  "engine": "chromium",
+  "sc": "undo-toast",
+  "titleBeforePaste": "Request Approval and Workflow Process",
+  "titleRightAfterPaste": "",
+  "pasted": true,
+  "titleBeforeUndo": "",
+  "exampleBack": true,
+  "titleAfterUndo": "Request Approval and Workflow Process"
+ },
+ {
+  "engine": "chromium",
+  "sc": "undo-key",
+  "titleBeforePaste": "Request Approval and Implementation Workflow",
+  "titleRightAfterPaste": "",
+  "pasted": true,
+  "titleBeforeUndo": "Order Fulfillment Process",
+  "exampleBack": true,
+  "titleAfterUndo": "Request Approval and Implementation Workflow"
+ },
+ {
+  "engine": "chromium",
+  "sc": "typed-title",
+  "titleBeforePaste": "My release flow",
+  "titleRightAfterPaste": "My release flow",
+  "pasted": true,
+  "titleLater": "My release flow"
+ },
+ {
+  "engine": "chromium",
+  "sc": "edit-after",
+  "titleBeforePaste": "Request Approval and Fulfillment Process",
+  "titleRightAfterPaste": "",
+  "pasted": true,
+  "toastBeforeEdit": 1,
+  "toastAfterEdit": 0
+ }
+]

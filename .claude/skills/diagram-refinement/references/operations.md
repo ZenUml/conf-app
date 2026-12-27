@@ -30,6 +30,8 @@ python3 scripts/site-proof/site_proof.py newest-diagrams --cloud-id <cloudId> --
 
 A content ID is unique only inside one site, and `CustomContent.cloudId` of an older row is not proof. The statement returns only rows that are proven to be of the site. `withheld` is on every row: the number of other rows that name the site, by reason (`scripts/site-proof/reasons.json`). Report it with the selection. A result with only `withheld` means that nothing is proven, not that the site has no diagrams. Do not read a withheld row with your own SQL.
 
+A returned row has no `macroUuid` and no `diagramType`: a save without them keeps the old values, which can be of another site. Take the macro UUID from the verified page and the diagram type from the parsed body. `no such index: idx_diagram_audience_content` means that this D1 lacks the index of migration 0022: stop, and do not remove `INDEXED BY`, because the statement would then read all view records for each row.
+
 - `cloudid-unproven` rows were made before 2026-08-30 or have no valid date. A dated one is older than every returned row, so it cannot be a newer diagram.
 - Any other reason can hide a newer diagram. Treat it as a newer candidate with unresolved evidence.
 
@@ -71,7 +73,7 @@ Create private `handoff.json`; paths may be relative to it:
 }
 ```
 
-Snapshot is one exact current D1 row, returned by the selection command, with body/status/type/diagramType/version and identity. Review has `status` (`ACCEPTED` or `ACCEPTED_WITH_DISCLOSED_TRADEOFFS`), `sourceHash`, `svgHash`. Compatibility has `sourceHash`, `reviewedSvgHash`, prepared `svgHash`, `displayValidation: PASS`, `highlightBinding: PASS`, `paintGeometryTextAttributesPreserved: true`, produced from actual deployed-code checks. Receipt declarations never replace those checks.
+Snapshot is one exact current D1 row, returned by the selection command, with body/status/type/version and identity. Add `macroUuid` from the verified page/macro mapping and `diagramType` from the parsed body; the insert statement compares both with the D1 row and writes nothing when they differ. Review has `status` (`ACCEPTED` or `ACCEPTED_WITH_DISCLOSED_TRADEOFFS`), `sourceHash`, `svgHash`. Compatibility has `sourceHash`, `reviewedSvgHash`, prepared `svgHash`, `displayValidation: PASS`, `highlightBinding: PASS`, `paintGeometryTextAttributesPreserved: true`, produced from actual deployed-code checks. Receipt declarations never replace those checks.
 
 ```sh
 python3 <skill-dir>/scripts/stage_request.py freeze --handoff <run-dir>/handoff.json --out <run-dir>/frozen-stage-request.json --client-domain example-tenant --product-type lite --environment PRODUCTION

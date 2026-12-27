@@ -70,6 +70,8 @@ A space number is unique only inside one site, so never count by `spaceId` alone
 `withheld` may be of this site or another one: it does not confirm a space, and
 `diagrams` below 100 with `withheld` above 0 means unknown, not "under the limit".
 Rows without a cloudId are in neither number.
+The error `no such index: idx_diagram_audience_content` means that this D1 lacks
+the index of migration 0022: stop, and do not remove `INDEXED BY` from the statement.
 
 Caveat: D1 keys on numeric `spaceId`, Mixpanel on `space_key` — resolve the
 mapping before trusting a match.

@@ -51,15 +51,18 @@ const DB = {
   },
 };
 
-/** Saves one version through the app's own writer, or as an `old` release did, whose rows stay in the table. Without `savedAt` the version has the diagram's date, as before 2026-12. */
-async function save(cloudId, version, { contentId = '100', spaceId = '7', createdAt = MADE[cloudId], savedAt = createdAt, old = false } = {}) {
+/** Saves one version through the app's own writer, or as an `old` release did, whose rows stay in the table. With `names` false it
+ * sends no macroUuid and no diagramType, and the row keeps the old ones. Without `savedAt` the version has the diagram's date, as before 2026-12. */
+async function save(cloudId, version, { contentId = '100', spaceId = '7', createdAt = MADE[cloudId], savedAt = createdAt, old = false, names = true } = {}) {
+  const macroUuid = names ? `macro of ${cloudId}` : '';
+  const diagramType = names ? `type of ${cloudId}` : '';
   const content = {
     id: contentId, type: 'synthetic', spaceId, pageId: `page of ${cloudId}`, title: `title of ${cloudId}`, status: 'current', createdAt,
     body: { raw: { value: `diagram of ${cloudId}, version ${version}` } }, version: { number: version, authorId: 'account-1', createdAt: savedAt },
   };
-  if (old) return saveWithOldRelease(DB, cloudId, APP, content, `macro of ${cloudId}`);
+  if (old) return saveWithOldRelease(DB, cloudId, APP, content, macroUuid, diagramType);
   vi.mocked(getCustomContentFromConfluenceForForge).mockResolvedValue(content);
-  const request = new Request('https://local.invalid', { method: 'POST', headers: { 'x-forge-oauth-user': 'fake' }, body: JSON.stringify({ contentId, macroUuid: `macro of ${cloudId}` }) });
+  const request = new Request('https://local.invalid', { method: 'POST', headers: { 'x-forge-oauth-user': 'fake' }, body: JSON.stringify({ contentId, macroUuid, diagramType }) });
   const answer = await onRequest({ request, env: { DB }, data: { forgeContext: { apiBaseUrl: `https://api.atlassian.com/ex/confluence/${cloudId}`, forgeAppId: APP } } });
   expect(answer.status).toBe(200);
 }
@@ -79,7 +82,7 @@ function read(cloudId = A) {
 }
 function expectWithheld(code, cloudId = A) {
   const { rows, withheld, counted, notCounted, text } = read(cloudId);
-  expect(text).not.toMatch(/(title|page|macro|diagram) of/);
+  expect(text).not.toMatch(/(title|page|macro|type|diagram) of/);
   expect(rows).toEqual([]);
   expect(withheld).toEqual({ [code]: 1 });
   expect([counted, notCounted]).toEqual([0, 1]);
@@ -88,8 +91,9 @@ function expectRead(cloudId = A) {
   const { rows, withheld, counted, notCounted } = read(cloudId);
   const { withheld: _, v1CreatedAt, ...row } = rows[0];
   expect(rows).toHaveLength(1);
-  expect(row).toEqual({ ...db.prepare("SELECT * FROM CustomContent WHERE contentId = '100'").get() });
-  expect(row).toMatchObject({ cloudId, title: `title of ${cloudId}`, pageId: `page of ${cloudId}`, macroUuid: `macro of ${cloudId}` });
+  expect(Object.keys(row)).toEqual(['contentId', 'type', 'latestVersionNumber', 'body', 'createdAt', 'appId', 'spaceId', 'title', 'pageId', 'status', 'cloudId']);
+  expect(db.prepare("SELECT * FROM CustomContent WHERE contentId = '100'").get()).toMatchObject(row);
+  expect(row).toMatchObject({ cloudId, title: `title of ${cloudId}`, pageId: `page of ${cloudId}` });
   expect(v1CreatedAt).toBe(row.createdAt);
   expect(withheld).toEqual({});
   expect([counted, notCounted]).toEqual([1, 0]);
@@ -150,23 +154,30 @@ describe('two sites with the same content ID and app', () => {
     expect(read(A).rows).toMatchObject([{ title: `title of ${A}`, v1CreatedAt: null }]);
   });
 
+  it('never gives a macroUuid or a diagramType: a save without them keeps those of the other site', async () => {
+    await save(A, 1, { old: true }); await save(B, 1, { old: true }); await save(B, 3, { old: true }); await save(A, 2, { old: true, names: false });
+    expect(db.prepare('SELECT title, macroUuid, diagramType FROM CustomContent').get()).toMatchObject({ title: `title of ${A}`, macroUuid: `macro of ${B}`, diagramType: `type of ${B}` });
+    expectRead();
+    expect(read().text).not.toContain(B);
+  });
+
   it('is withheld when another site viewed the same ID', async () => {
     await save(A, 1); await view(B);
     expectWithheld('other-site-evidence');
   });
 
-  it('never mixes the two, for every order of the saves, before and after an upgrade at any point, with and without version dates, and both kinds of space', async () => {
+  it('never mixes the two, for every order of the saves, before and after an upgrade at any point, with and without version dates, with and without a macroUuid on an edit, and both kinds of space', async () => {
     const saves = [[A, 1], [A, 2], [B, 1], [B, 3]];
     const orders = (list) => (list.length === 0 ? [[]] : list.flatMap((item, i) => orders(list.toSpliced(i, 1)).map((rest) => [item, ...rest])));
     let n = 0;
-    for (const order of orders(saves)) for (const spaceOfB of ['7', '8']) for (const dated of [false, true]) for (let upgradeAt = 0; upgradeAt <= order.length; upgradeAt++) {
+    for (const order of orders(saves)) for (const spaceOfB of ['7', '8']) for (const dated of [false, true]) for (const named of [false, true]) for (let upgradeAt = 0; upgradeAt <= order.length; upgradeAt++) {
       const contentId = String(1000 + n++);
       for (const [i, [cloudId, version]] of order.entries()) {
         const savedAt = dated && version > 1 ? `2026-12-26T00:00:0${i}.000Z` : undefined;
-        await save(cloudId, version, { contentId, spaceId: cloudId === A ? '7' : spaceOfB, savedAt, old: i < upgradeAt });
+        await save(cloudId, version, { contentId, spaceId: cloudId === A ? '7' : spaceOfB, savedAt, old: i < upgradeAt, names: named || version === 1 });
       }
     }
-    expect(n).toBe(96 * 5);
+    expect(n).toBe(96 * 5 * 2);
     let shown = 0;
     for (const [mine, other] of [[A, B], [B, A]]) {
       const { rows, withheld } = read(mine);
@@ -214,6 +225,11 @@ describe('a row from before the cloudId was saved', () => {
 });
 
 describe('the statements', () => {
+  it.each([['newest-diagrams', newestDiagrams], ['count-by-space', countBySpace]])('%s fails, and does not scan the view records, when their index is missing', (_name, statement) => {
+    db.exec('DROP INDEX idx_diagram_audience_content');
+    expect(() => db.prepare(statement({ cloudId: A, appId: APP }))).toThrow('no such index: idx_diagram_audience_content');
+  });
+
   it('return the newest diagram first, and all correct diagrams', async () => {
     for (let i = 1; i <= 5; i++) await save(A, 1, { contentId: String(200 + i), createdAt: `2026-11-0${i}T00:00:00.000Z`, spaceId: String(i % 2) });
     const { rows, withheld, counted } = read();

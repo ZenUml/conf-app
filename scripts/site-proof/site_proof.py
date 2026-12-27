@@ -27,15 +27,20 @@ UNPROVEN = _sql("unproven.sql")
 TOKEN_UNPROVEN = "CASE WHEN c.runId GLOB 'save:[0-9]*' THEN NULL ELSE 'batch-indexed' END"
 
 
+# Not macroUuid and diagramType: a save without them keeps the old values, which can be of another site.
+COLUMNS = ("contentId", "type", "latestVersionNumber", "body", "createdAt", "appId", "spaceId", "title", "pageId", "status", "cloudId")
+
+
 def newest_diagrams(cloud_id, app_id, content_id=None):
     """Proven rows, newest first. `withheld` is on every row, and there is one row with only `withheld` when nothing is proven.
-    `v1CreatedAt` is empty when version 1 is missing or has the date of another diagram."""
+    `v1CreatedAt` is empty when version 1 is missing or has the date of another diagram.
+    A row has no macroUuid and no diagramType, see COLUMNS."""
     only = f" AND c.contentId = '{content_id}'" if content_id else ""
     return f"""WITH checked AS (
   SELECT c.contentId, c.appId, {UNPROVEN} AS reason
   FROM CustomContent c WHERE c.cloudId = '{cloud_id}' AND c.appId = '{app_id}' AND c.status = 'current'{only}
 )
-SELECT w.withheld, cc.*, v1.createdAt AS v1CreatedAt
+SELECT w.withheld, {', '.join(f'cc.{name}' for name in COLUMNS)}, v1.createdAt AS v1CreatedAt
 FROM (SELECT json_group_object(reason, n) AS withheld FROM (SELECT reason, count(*) AS n FROM checked WHERE reason IS NOT NULL GROUP BY reason)) w
 LEFT JOIN checked ON checked.reason IS NULL
 LEFT JOIN CustomContent cc ON cc.contentId = checked.contentId AND cc.appId = checked.appId

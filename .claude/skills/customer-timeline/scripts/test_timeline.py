@@ -481,6 +481,18 @@ class SiteProof(unittest.TestCase):
         self.assertEqual((cov["d1:CustomContent"]["status"], cov["d1:CustomContent"]["n"], content), ("found", 1, ["100"]))
         self.assertIn("WITHHELD 1 row(s)", t.coverage_label(cov["d1:CustomContent"]))
 
+    def test_the_diagram_type_is_not_returned_because_a_save_can_keep_that_of_another_site(self):
+        self.d1.version(CID, "100")
+        self.d1.row(CID, "100")
+        self.d1.db.execute("UPDATE CustomContent SET diagramType = 'type of the other site'")
+        rows, _, _ = self.collect()
+        self.assertNotIn("diagram_type", rows[0]["props"])
+
+    def test_a_missing_index_is_an_error_and_not_a_scan(self):
+        self.d1.db.execute("DROP INDEX idx_diagram_audience_content")
+        with self.assertRaisesRegex(sqlite3.OperationalError, "no such index"):
+            self.collect()
+
     def test_no_row_at_all_is_still_empty(self):
         _, cov, _ = self.collect()
         self.assertEqual(cov["d1:CustomContent"]["status"], "empty")

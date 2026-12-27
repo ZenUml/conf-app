@@ -556,7 +556,8 @@ TABLE_SPECS = [
      "props": {"addon_key": "key", "product_type": "productType"}},
     {"table": "CustomContent", "keys": [("cloudId", "cloud")], "times": [("createdAt", "custom_content_created")], "windowed": False,
      "unproven": site_proof.UNPROVEN,
-     "props": {"content_id": "contentId", "title": "title", "diagram_type": "diagramType", "latest_version": "latestVersionNumber",
+     # no diagramType: a save without it keeps the old value, which can be of another site
+     "props": {"content_id": "contentId", "title": "title", "latest_version": "latestVersionNumber",
                "page_id": "pageId", "space_id": "spaceId", "status": "status", "type": "type"}},
     {"table": "FeedbackReport", "keys": [("cloudId", "cloud"), ("clientDomain", "domain")], "times": [("createdAt", "feedback_report")],
      "props": {"surface": "surface", "host_module": "hostModule", "diagram_type": "diagramType", "content_id": "contentId",

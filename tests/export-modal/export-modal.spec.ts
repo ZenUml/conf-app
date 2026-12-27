@@ -1046,7 +1046,7 @@ test('a Sequence PNG matches the page for self-calls, groups and REF', async ({ 
     const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
     const loop = box('.message.self svg.arrow > path');
     const group = box('.zenuml .stroke-skin-group');
-    const refLabel = box('.fragment-ref .polygon-content');
+    const refLabel = box('.fragment-ref .frame-tab');
     const frame = box('.zenuml .frame');
     const onWhite = await read('white');
     const onTransparent = await read();
@@ -1063,7 +1063,8 @@ test('a Sequence PNG matches the page for self-calls, groups and REF', async ({ 
   expect.soft(pixels.loopInside, 'inside of the self-call loop').toBeGreaterThan(240);
   expect.soft(pixels.loopRightEdge, 'line of the self-call loop').toBeLessThan(120);
   expect.soft(pixels.groupLeftEdge, 'dashed outline of the group').toBeLessThan(180);
-  expect.soft(pixels.refLabelCorner, 'background of the REF label').toBeGreaterThan(240);
+  // Core 4.17 draws the REF header as a light grey tab; a lost fill comes out black.
+  expect.soft(pixels.refLabelCorner, 'background of the REF label').toBeGreaterThan(230);
   expect.soft(pixels.frameOnWhite).toEqual({ darkest: 255, alpha: 255 });
   expect.soft(pixels.frameOnTransparent.alpha, 'frame on a transparent background').toBe(0);
 });

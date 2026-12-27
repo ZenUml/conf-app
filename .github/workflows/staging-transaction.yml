@@ -100,7 +100,7 @@ jobs:
           ARGS=()
           if [ "$BACKEND_SHA_ONLY" = true ]; then ARGS+=(--sha-only); fi
           node "$VERIFY_SCRIPT" --sha "$TARGET_SHA" --variant "$VARIANT" --url "$BACKEND" "${ARGS[@]}"
-      - run: cd tests/e2e-tests && pnpm install --ignore-workspace --frozen-lockfile && pnpm exec playwright install --with-deps chromium
+      - run: cd tests/e2e-tests && pnpm install --ignore-workspace --frozen-lockfile && pnpm exec playwright install chromium
       # The tool comes from the commit that this workflow file comes from, not
       # from the tested commit, which can be older.
       - name: Check out the artifact tool

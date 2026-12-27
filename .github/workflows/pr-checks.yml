@@ -313,11 +313,10 @@ jobs:
           key: ${{ runner.os }}-pw-chromium-webkit-firefox-${{ hashFiles('tests/e2e-tests/pnpm-lock.yaml') }}
       - name: Install Playwright browsers
         if: steps.pw-cache.outputs.cache-hit != 'true'
-        run: cd tests/e2e-tests && pnpm exec playwright install --with-deps chromium webkit firefox
+        run: cd tests/e2e-tests && pnpm exec playwright install chromium webkit firefox
       # The cache holds the browsers, not the system libraries they need.
       - name: Install WebKit and Firefox system libraries
-        if: steps.pw-cache.outputs.cache-hit == 'true'
-        run: cd tests/e2e-tests && pnpm exec playwright install-deps webkit firefox
+        run: scripts/ci/install-webkit-libraries.sh
       - name: Verify Mixpanel isolation without network egress
         run: cd tests/e2e-tests && pnpm exec playwright test -c playwright.mixpanel-isolation.config.ts
       - name: Verify Clarity recording metadata in isolated Chromium

@@ -20,23 +20,24 @@ const LATER = '2026-12-28T00:00:00.000Z';
 let env;
 beforeEach(async () => { env = openMemory(); await seed(env); });
 
-const addVersion = (versionNumber, createdAt = MADE, appId = APP) => insert(env.DB, 'CustomContentVersion', { appId, contentId: ID, versionNumber, createdAt, seed: ID }).run();
+/** Without `savedCloudId` as releases from before migration 0053 wrote it. */
+const addVersion = (versionNumber, createdAt = MADE, appId = APP, savedCloudId = null) => insert(env.DB, 'CustomContentVersion', { savedCloudId, appId, contentId: ID, versionNumber, createdAt, seed: ID }).run();
 const addView = (cloudId, forgeAppId = APP) => insert(env.DB, 'DiagramAudience', { cloudId, forgeAppId, customContentId: ID, seed: ID }).run();
 /** One more diagram of the target, with two versions. */
-async function addDiagram(createdAt = MADE, appId = APP) {
-  await insert(env.DB, 'CustomContent', { cloudId: TARGET, appId, contentId: ID, createdAt, seed: ID }).run();
+async function addDiagram(createdAt = MADE, appId = APP, savedCloudId = TARGET) {
+  await insert(env.DB, 'CustomContent', { cloudId: TARGET, savedCloudId, appId, contentId: ID, createdAt, seed: ID }).run();
   await addVersion(1, createdAt, appId);
   await addVersion(2, createdAt, appId);
 }
 
 /** Saves one version of the diagram through the app's own writer. */
-async function save(version, savedAt) {
+async function save(version, savedAt, site = TARGET) {
   vi.mocked(getCustomContentFromConfluenceForForge).mockResolvedValue({
     id: ID, type: 'synthetic', spaceId: '7', pageId: '8', title: 'synthetic', status: 'current', createdAt: MADE,
     body: { raw: { value: 'synthetic diagram' } }, version: { number: version, authorId: 'account-1', createdAt: savedAt },
   });
   const request = new Request('https://local.invalid', { method: 'POST', headers: { 'x-forge-oauth-user': 'fake' }, body: JSON.stringify({ contentId: ID }) });
-  const response = await onRequest({ request, env, data: { forgeContext: { apiBaseUrl: `https://api.atlassian.com/ex/confluence/${TARGET}`, forgeAppId: APP } } });
+  const response = await onRequest({ request, env, data: { forgeContext: { apiBaseUrl: `https://api.atlassian.com/ex/confluence/${site}`, forgeAppId: APP } } });
   expect(response.status).toBe(200);
 }
 
@@ -92,6 +93,24 @@ describe('a diagram is deleted', () => {
     await expectDeleted();
   });
 
+  it.each([[APP, '2026-12-24T00:00:00.000Z'], [FULL, '2026-12-27T00:00:00.000Z']])('when app %s made it at %s, the first moment that counts for that app', async (appId, createdAt) => {
+    await addDiagram(createdAt, appId);
+    await expectDeleted();
+  });
+
+  it('when it was edited later: each version names the site that saved it', async () => {
+    await save(1, MADE);
+    await save(2, LATER);
+    await expectDeleted();
+  });
+
+  it('when an older release saved the first version and a later save names the site', async () => {
+    await addDiagram();
+    await env.DB.prepare('DELETE FROM CustomContentVersion WHERE contentId = ?1 AND versionNumber = 2').bind(ID).run();
+    await save(2, LATER);
+    await expectDeleted();
+  });
+
   it('when only the view records of another app differ', async () => {
     await addDiagram();
     await addView(NEIGHBOUR, 'app-other');
@@ -100,10 +119,26 @@ describe('a diagram is deleted', () => {
 });
 
 describe('a diagram stays', () => {
-  it('when the app saved a version later, with a date of its own', async () => {
+  it('when an older release saved a version later, with a date of its own and no site', async () => {
     await save(1, MADE);
-    await save(2, LATER);
+    await addVersion(2, LATER);
     await expectKept('version-date-differs');
+  });
+
+  it('when its cloudId was filled in later: only a save writes savedCloudId', async () => {
+    await addDiagram(MADE, APP, null);
+    await expectKept('cloudid-not-saved');
+  });
+
+  it('when a save of another site wrote the row last', async () => {
+    await addDiagram(MADE, APP, NEIGHBOUR);
+    await expectKept('cloudid-not-saved');
+  });
+
+  it('when a save of another site wrote a version, also with the same date', async () => {
+    await save(1, MADE);
+    await addVersion(2, MADE, APP, NEIGHBOUR);
+    await expectKept('version-site-differs');
   });
 
   it.each([['also', [TARGET, NEIGHBOUR]], ['only', [NEIGHBOUR]]])('when the view records %s name another cloudId', async (_word, viewers) => {
@@ -117,9 +152,24 @@ describe('a diagram stays', () => {
     await expectKept('no-version-dates');
   });
 
-  it('when its app does not save version dates yet', async () => {
-    await addDiagram(MADE, FULL);
+  it.each([['Full, whose backend saves version dates later than Lite', FULL, '2026-12-26T23:59:59.999Z'], ['an unknown app', 'app-other', LATER]])('when it was made by %s', async (_name, appId, createdAt) => {
+    await addDiagram(createdAt, appId);
     await expectKept('no-version-dates');
+  });
+});
+
+describe('a site that is a full copy of another: same content ID, space, page and creation date', () => {
+  it('loses nothing of the other site, which can still save its diagram', async () => {
+    await save(1, MADE, NEIGHBOUR);
+    // As a release from before migration 0053 left it.
+    for (const table of ['CustomContent', 'CustomContentVersion']) await env.DB.prepare(`UPDATE ${table} SET savedCloudId = NULL WHERE contentId = ?1`).bind(ID).run();
+    await save(2, LATER);
+    const before = await checkedRows();
+    await run({ execute: true });
+    expect(await checkedRows()).toEqual(before);
+    expect(before[0]).toMatchObject([{ cloudId: NEIGHBOUR, latestVersionNumber: 1 }]);
+    await save(3, LATER, NEIGHBOUR);
+    expect((await checkedRows())[0]).toMatchObject([{ cloudId: NEIGHBOUR, savedCloudId: NEIGHBOUR, latestVersionNumber: 3 }]);
   });
 });
 

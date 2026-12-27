@@ -82,6 +82,10 @@ paths:
 info:
   title: Orders API
   version: 1.4.0
+servers:
+  production:
+    host: kafka.example.com:9092
+    protocol: kafka
 channels:
   orderEvents:
     address: 'orders/{orderId}'
@@ -105,6 +109,9 @@ channels:
       paymentSettled:
         payload:
           type: object
+      paymentFailed:
+        payload:
+          type: object
   inventoryEvents:
     address: inventory/reserved
     messages:
@@ -124,6 +131,8 @@ operations:
     action: receive
     channel:
       $ref: '#/channels/paymentEvents'
+    messages:
+      - $ref: '#/channels/paymentEvents/messages/paymentSettled'
   reserveStock:
     action: send
     channel:

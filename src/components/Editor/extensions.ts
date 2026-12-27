@@ -334,6 +334,12 @@ const plantUmlReadonlyFilter = EditorState.transactionFilter.of((tr) => {
   if (edits.length > 1) return [];
   const [{ fromA, toA, fromB, text }] = edits;
 
+
+  // Only typed or pasted text moves off a pinned line into the body. A command
+  // aimed at that line (indent, transpose) does nothing.
+  const onPinnedLine = fromA > editableEnd || toA < editableStart;
+  if (onPinnedLine && !(tr.isUserEvent('input') && !tr.isUserEvent('input.indent'))) return [];
+
   // The paste carries its own @startuml/@enduml; strip them so they don't nest
   // inside the pinned scaffold (conf-app#632).
   const normalized = normalizePastedPlantUml(text);
@@ -374,8 +380,34 @@ const plantUmlReadonlyFilter = EditorState.transactionFilter.of((tr) => {
   };
 });
 
+// An input method restarts if its text moves while it composes, leaving the first
+// keystroke behind. So on a pinned line, move to a body line before it starts:
+// its first key arrives as keyCode 229.
+const plantUmlComposeInBody = EditorView.domEventHandlers({
+  keydown(event, view) {
+    if (event.keyCode !== 229 || view.composing) return false;
+    const { doc, selection } = view.state;
+    const { empty, head } = selection.main;
+    if (!empty || doc.lines < 3) return false;
+    const editableStart = doc.line(2).from;
+    const editableEnd = doc.line(doc.lines - 1).to;
+    if (head >= editableStart && head <= editableEnd) return false;
+    const below = head > editableEnd;
+    const at = below ? editableEnd : editableStart;
+    const insert = doc.lineAt(at).length ? '\n' : '';
+    view.dispatch({
+      changes: { from: at, insert },
+      selection: { anchor: below ? at + insert.length : at },
+      userEvent: 'input',
+      scrollIntoView: true,
+    });
+    return false;
+  },
+});
+
 const plantUmlExtensions = [
   plantUmlReadonlyFilter,
+  plantUmlComposeInBody,
   plantUmlReadonlyDecoration,
   plantumlLinter,
 ];

@@ -387,7 +387,7 @@
 
 **契约与边界**：ZenUML completion、Mermaid language/linter/comment shortcut、PlantUML scaffold/paste normalization 有不同代码入口。Swagger/DrawIO/Studio 的原生编辑行为由各自壳和依赖提供，不能从 CodeMirror 的能力继承。
 
-**PlantUML 固定首尾行**：`@startuml` / `@enduml` 不可改。改动只作用于正文内实际碰到的部分；写在固定行上的内容落到正文首/末的新行；移动行、缩进这类多处改动碰到固定行时整个忽略。验证：`src/components/Editor/extensions.spec.ts`；真实浏览器 `tests/ui-details/editor-plantuml-pinned-lines.spec.ts`（需手动运行，CI 不跑）。
+**PlantUML 固定首尾行**：`@startuml` / `@enduml` 不可改。改动只作用于正文内实际碰到的部分；写在固定行上的内容落到正文首/末的新行；移动行、缩进这类命令碰到固定行时忽略；输入法（keyCode 229）开始前先把光标移到正文的新行。验证：`src/components/Editor/extensions.spec.ts`；真实浏览器 `tests/ui-details/editor-plantuml-pinned-lines.spec.ts`（需手动运行，CI 不跑）。
 
 **代码区跟随光标**：文字图表的代码区由 CodeMirror 自己滚动，粘贴、方向键、Ctrl+End 等移动光标后光标保持可见。验证：`tests/ui-details/editor-scroll.spec.ts`（真实浏览器，需手动运行，CI 不跑）。
 

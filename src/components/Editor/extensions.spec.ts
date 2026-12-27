@@ -1,4 +1,4 @@
-import { history, undo } from '@codemirror/commands';
+import { history, indentLess, indentMore, transposeChars, undo } from '@codemirror/commands';
 import { EditorState, Transaction } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { describe, expect, it, vi } from 'vitest';
@@ -196,6 +196,40 @@ describe('PlantUML readonly filter keeps the body', () => {
     expect(state.doc.toString()).toBe(DOC);
   });
 
+  // Only typed or pasted text moves into the body; a command aimed at a pinned line does nothing.
+  it.each([
+    ['Tab on @enduml', () => indentMore, DOC.length],
+    ['Tab on @startuml', () => indentMore, 3],
+    ['transposing characters at the end of @enduml', () => transposeChars, DOC.length],
+    ['Tab over a selection of everything', () => indentMore, -1],
+    ['Shift+Tab over a selection of everything', () => indentLess, -1],
+  ])('ignores %s', (_, command, at) => {
+    let state = EditorState.create({
+      doc: DOC,
+      selection: at < 0 ? { anchor: 0, head: DOC.length } : { anchor: at },
+      extensions: plantUmlExtensions,
+    });
+    command()({ state, dispatch: (tr) => { state = tr.state; } });
+    expect(state.doc.toString()).toBe(DOC);
+  });
+
+  // A diagram saved without markers still has its first and last line pinned.
+  it('keeps every line of a diagram that has no markers', () => {
+    const doc = 'A -> B: 1\nA -> B: 2\nA -> B: 3';
+    expect(edit(doc.length, doc.length, 'z', 'input.type', doc).doc.toString()).toBe('A -> B: 1\nA -> B: 2\nz\nA -> B: 3');
+    expect(edit(0, 0, 'z', 'input.type', doc).doc.toString()).toBe('A -> B: 1\nz\nA -> B: 2\nA -> B: 3');
+  });
+
+  // A body that is one empty line takes the text on that line.
+  it.each([
+    ['z', 'input.type', 'z'],
+    ['\n', 'input', '\n'],
+    ['A -> B: hi\n', 'input.paste', 'A -> B: hi\n'],
+  ])('writes %j after @enduml into a blank body', (text, userEvent, body) => {
+    const doc = '@startuml\n\n@enduml';
+    expect(edit(doc.length, doc.length, text, userEvent, doc).doc.toString()).toBe(WITH_END(body));
+  });
+
   it('writes into an empty scaffold', () => {
     const doc = '@startuml\n@enduml';
     expect(result(edit(doc.length, doc.length, 'z', 'input.type', doc))).toEqual([WITH_END('z'), START_OF_BODY + 1]);
@@ -209,6 +243,28 @@ describe('PlantUML readonly filter keeps the body', () => {
       userEvent: 'move.line',
     });
     expect(next.newDoc.toString()).toBe(DOC);
+  });
+});
+
+// keyCode 229 is how an input method announces itself, before it writes.
+describe('PlantUML input method on a pinned line', () => {
+  it.each([
+    ['after @enduml', 'A -> B: hi', 100, '@startuml\nA -> B: hi\n\n@enduml', 21],
+    ['on @startuml', 'A -> B: hi', 0, '@startuml\n\nA -> B: hi\n@enduml', 10],
+    ['in the body', 'A -> B: hi', 12, '@startuml\nA -> B: hi\n@enduml', 12],
+    ['after @enduml of a blank body', '', 100, '@startuml\n\n@enduml', 10],
+  ])('moves to a body line before composing %s', (_, body, at, doc, head) => {
+    const start = `@startuml\n${body}\n@enduml`;
+    const view = new EditorView({
+      state: EditorState.create({
+        doc: start,
+        selection: { anchor: Math.min(at, start.length) },
+        extensions: plantUmlExtensions,
+      }),
+    });
+    view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { keyCode: 229, bubbles: true }));
+    expect([view.state.doc.toString(), view.state.selection.main.head]).toEqual([doc, head]);
+    view.destroy();
   });
 });
 

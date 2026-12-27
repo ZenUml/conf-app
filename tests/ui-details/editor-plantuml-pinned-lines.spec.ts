@@ -70,6 +70,41 @@ test('typing after @enduml keeps the PlantUML body', async ({ page }) => {
   expect(await lines(page)).toEqual(['@startuml', 'A -> B: pasted!', '@enduml']);
 });
 
+test('commands and an input method leave the PlantUML body whole', async ({ page }) => {
+  await page.route(/mixpanel\.com/, (route) => route.abort());
+  await page.route('**/ai-generate-title', (route) => route.fulfill({ status: 500, body: '' }));
+  await openStory(page, 'editor-diagram-workspacenewdiagram--new-diagram');
+  const gallery = page.getByTestId('template-gallery-close');
+  if (await gallery.isVisible()) await gallery.click();
+  await page.getByText('PlantUML', { exact: true }).click();
+  await page.locator('.cm-content').focus();
+  const before = await lines(page);
+
+  for (const key of ['Tab', 'Shift+Tab', 'Control+/']) {
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press(key);
+    expect(await lines(page)).toEqual(before);
+  }
+
+  // Chromium's emulated input method: keyCode 229, composing, then commit.
+  const cdp = await page.context().newCDPSession(page);
+  const compose = async (steps: string[], text: string) => {
+    await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Process', windowsVirtualKeyCode: 229 });
+    for (const step of steps) {
+      await cdp.send('Input.imeSetComposition', { text: step, selectionStart: step.length, selectionEnd: step.length });
+    }
+    await cdp.send('Input.insertText', { text });
+  };
+  const body = before.slice(1, -1);
+  await page.keyboard.press('Control+End');
+  await compose(['z', 'zhong', 'zhongwen'], '中文');
+  await evidence(page, 'plantuml-5-ime-after-enduml');
+  expect(await lines(page)).toEqual(['@startuml', ...body, '中文', '@enduml']);
+  await page.keyboard.press('Control+Home');
+  await compose(['c', 'ci'], '词');
+  expect(await lines(page)).toEqual(['@startuml', '词', ...body, '中文', '@enduml']);
+});
+
 // Sequence and Mermaid pin no lines: a key at the end is only added.
 for (const tab of ['Sequence', 'Mermaid']) {
   test(`typing at the end of a ${tab} diagram keeps it`, async ({ page }) => {

@@ -5,7 +5,8 @@ import { mountRoot } from '@/mount-root';
 import './assets/tailwind.css'
 
 import './utils/IgnoreEsc'
-import { Diagram, NULL_DIAGRAM } from "@/model/Diagram/Diagram";
+import { Diagram, DiagramType, NULL_DIAGRAM } from "@/model/Diagram/Diagram";
+import { applyBylineExample } from "@/utils/byline/exampleSources";
 import { openDocument } from '@/utils/documentOpening/openDocument';
 import { buildOpenApiEditorTarget } from '@/utils/documentOpening/targets/openApiTarget';
 import { saveToPlatform, LoadFailedSaveError } from "@/model/ContentProvider/Persistence";
@@ -286,7 +287,8 @@ async function initializeMacro() {
 
     // Figma 01.05: a failed outcome (404, 403, 5xx or network) opens as "not
     // loaded" — warning shown, Publish off, saveToPlatform refuses.
-    const doc: Diagram = openApiEditorDoc(outcome);
+    // The byline's "Draw one like this" opens on the example it showed.
+    const doc: Diagram = applyBylineExample(openApiEditorDoc(outcome), DiagramType.OpenApi, context, !isNewOpenApi);
     capturedOrigin = outcome.kind === 'opened'
       ? {
           originalCustomContentId: outcome.document.origin.originalCustomContentId,

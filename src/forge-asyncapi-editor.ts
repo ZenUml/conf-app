@@ -12,7 +12,8 @@ import globals from '@/model/globals'
 import { getContext as initForgeContext, getView, isInserting, isConfiguring } from '@/model/globals/forgeGlobal'
 import AsyncApiStudioEditor from '@/components/Editor/AsyncApiEditor/AsyncApiStudioEditor'
 import AsyncApiForgeEditorShell from '@/components/Editor/AsyncApiEditor/AsyncApiForgeEditorShell.vue'
-import { Diagram, NULL_DIAGRAM } from '@/model/Diagram/Diagram'
+import { Diagram, DiagramType, NULL_DIAGRAM } from '@/model/Diagram/Diagram'
+import { BYLINE_EXAMPLE_SOURCES, wantsBylineExample } from '@/utils/byline/exampleSources'
 import { saveToPlatform } from '@/model/ContentProvider/Persistence'
 import { tryPageEditorPaywall } from '@/utils/paywall/mountPaywallGate'
 import { markPublishClicked, trackPublishCompleted } from '@/utils/analytics/publishTiming'
@@ -104,7 +105,10 @@ async function initializeMacro() {
   const isDashboardEdit = !configContentId && !!modalContentId
 
   let existing: Diagram | undefined
-  let initialSpec = DEFAULT_ASYNCAPI_SPEC
+  // The byline's "Draw one like this" opens on the example it showed.
+  let initialSpec = !customContentId && wantsBylineExample(context)
+    ? BYLINE_EXAMPLE_SOURCES[DiagramType.AsyncApi]
+    : DEFAULT_ASYNCAPI_SPEC
   let loadFailed = false
   if (customContentId) {
     try {

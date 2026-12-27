@@ -1,3 +1,4 @@
+import { applyBylineExample } from '@/utils/byline/exampleSources';
 import globals from "@/model/globals";
 import { httpStatusProp, viewSubmitFailedProps } from '@/utils/analytics/legacyErrorProps';
 import forgeGlobal, { getView, getContext as initForgeContext, isInserting, isConfiguring } from './model/globals/forgeGlobal';
@@ -540,6 +541,9 @@ async function initializeMacro() {
       loadError: ccLoadError,
     } as Diagram;
   }
+
+  // The byline's "Draw one like this": open on the example it showed.
+  if (doc.isNew) doc = applyBylineExample(doc, DiagramType.Graph, context, !!customContentId);
 
   // ADR-0013 5.2: a diagram with no content yet carries the draftKey into the
   // body of its create.

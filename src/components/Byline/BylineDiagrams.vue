@@ -234,25 +234,43 @@
          first diagram. Also the state shown WHILE the list loads: the picker is
          valid on every page, so rendering it immediately beats a skeleton that
          promises four diagrams to a page that has none. -->
-    <div v-else class="byline__body byline__body--stack" data-testid="byline-empty">
+    <div v-else class="byline__body byline__body--stack byline__body--empty" data-testid="byline-empty">
       <div class="byline__lede">{{ noun.make }} it here, then drop it on the page. Takes about a minute.</div>
-      <div class="picker">
+      <!-- Picking a type only swaps the example below. Opening the editor on the
+           first click sent readers who were still looking into a blank editor,
+           and most left without typing. -->
+      <div class="types" role="group" aria-label="Type">
         <button
           v-for="t in DIAGRAM_TYPES"
           :key="t.key"
           type="button"
-          class="typerow"
-          :class="{ 'typerow--recommended': t.recommended }"
+          class="types__item"
+          :class="{ 'types__item--selected': t.key === selected.key }"
+          :aria-pressed="t.key === selected.key"
           :disabled="creating"
           :data-testid="`byline-type-${t.key}`"
-          @click="onAddDiagram(t.macroType, t.diagramType)"
-        >
-          <span class="typerow__preview"><img class="typerow__example" :src="t.example" alt="" /></span>
-          <span class="typerow__text">
-            <span class="typerow__name">{{ t.name }}</span>
-            <span class="typerow__desc">{{ t.desc }}</span>
-          </span>
-        </button>
+          @click="onPreviewType(t)"
+        >{{ t.name }}</button>
+      </div>
+      <figure class="example">
+        <img class="example__img" :src="selected.example" :alt="`Example: ${selected.name}`" data-testid="byline-preview" />
+      </figure>
+      <div class="example__actions">
+        <span class="example__desc">{{ selected.desc }}</span>
+        <button
+          type="button"
+          class="btn-secondary"
+          :disabled="creating"
+          data-testid="byline-start-blank"
+          @click="onAddDiagram(selected.macroType, selected.diagramType)"
+        >Start from scratch</button>
+        <button
+          type="button"
+          class="btn-primary"
+          :disabled="creating"
+          data-testid="byline-draw-example"
+          @click="onAddDiagram(selected.macroType, selected.diagramType, 'example')"
+        >Draw one like this</button>
       </div>
     </div>
 
@@ -289,8 +307,10 @@
 
     <!-- Footer. Pinned in every state; only the hint and the right slot vary. -->
     <div class="byline__footer">
+      <!-- Stays as the spacer when there is no hint, so the buttons keep to the right. -->
       <span class="byline__hint">
-        <template v-if="createdLink && hostInEditor">Paste it anywhere on the page — the {{ noun.one }} is already saved.</template>
+        <template v-if="offerCopyFirst"></template>
+        <template v-else-if="createdLink && hostInEditor">Paste it anywhere on the page — the {{ noun.one }} is already saved.</template>
         <template v-else-if="createdLink">Saved either way — paste it any time.</template>
         <template v-else-if="createUnresolved">Nothing was lost — retry when you're ready.</template>
         <!-- Nothing, deliberately: the body already says it is reading, and a
@@ -316,7 +336,7 @@
       <template v-if="createdLink && hostInEditor && !finishedInEditor">
         <button
           type="button"
-          class="btn-primary"
+          :class="offerCopyFirst ? 'btn-secondary' : 'btn-primary'"
           data-testid="byline-created-done"
           @click="onDismissCreated"
         >Done</button>
@@ -336,7 +356,7 @@
              step that finishes the job, and the button is what carries it. -->
         <button
           type="button"
-          class="btn-primary"
+          :class="offerCopyFirst ? 'btn-secondary' : 'btn-primary'"
           data-testid="byline-open-editor"
           @click="onOpenEditorToPaste"
         >Open editor &amp; paste</button>
@@ -352,6 +372,15 @@
         data-testid="byline-learn-more"
         @click.prevent="onLearnMore"
       >Learn more</a>
+      <!-- The automatic copy failed, so there is nothing to paste yet: copying
+           is the next step, and the only primary button. -->
+      <button
+        v-if="offerCopyFirst"
+        type="button"
+        class="btn-primary byline__footer-copy"
+        data-testid="byline-copy-primary"
+        @click="onCopyCreatedLink"
+      >Copy link</button>
     </div>
   </div>
 </template>
@@ -415,7 +444,9 @@ const failed = ref(false)
 const createUnresolved = ref(false)
 /** The arguments of the create that `createUnresolved` refers to, so its retry
  *  can re-run the same diff instead of starting over. */
-let pendingCreate: { before: string[]; macroType: MacroTypeValue } | null = null
+let pendingCreate: { before: string[]; macroType: MacroTypeValue; source: CreateSource } | null = null
+/** Whether the editor was asked to start from the panel's example. */
+type CreateSource = 'example' | 'blank'
 /** customContentId -> data: URL. Fills in after the rows paint. */
 const thumbs = ref<Record<string, string>>({})
 
@@ -493,6 +524,9 @@ const createdCopied = ref(false)
  *  automatic and the manual copy and cleared after COPY_FLASH_MS so the button
  *  returns to an obviously-clickable state. */
 const linkJustCopied = ref(false)
+/** The last copy of the created link failed. False while the first is pending. */
+const copyFailed = ref(false)
+const offerCopyFirst = computed(() => !!createdLink.value && copyFailed.value && !finishedInEditor.value)
 const COPY_FLASH_MS = 2000
 let copyFlashTimer: ReturnType<typeof setTimeout> | undefined
 const creating = ref(false)
@@ -646,6 +680,15 @@ function macroIcon(diagramType: string): string {
 }
 
 const label = typeLabel
+
+/** The type whose example the empty panel is showing. */
+const selected = ref<TypeTile>(DIAGRAM_TYPES[0])
+
+function onPreviewType(t: TypeTile) {
+  if (t.key === selected.value.key) return
+  selected.value = t
+  trackAnalyticsEvent('byline_example_previewed', { ...baseProps(), macro_type: t.macroType })
+}
 
 // Dwell is measured from mount (when the user's click actually opened this
 // iframe), so byline_dismissed can tell a mis-click from a real evaluation.
@@ -1094,9 +1137,9 @@ async function onCopyUrl(d: PageDiagram) {
  * picker choice now, and the untyped variant that used to exist reported no
  * macro_type and silently opened the sequence editor whatever the user wanted.
  */
-async function onAddDiagram(macroType: MacroTypeValue, diagramType: string) {
+async function onAddDiagram(macroType: MacroTypeValue, diagramType: string, source: CreateSource = 'blank') {
   acted = true
-  trackAnalyticsEvent('byline_create_clicked', { ...baseProps(), macro_type: macroType })
+  trackAnalyticsEvent('byline_create_clicked', { ...baseProps(), macro_type: macroType, create_source: source })
 
   const before = diagrams.value.map(d => d.id)
   creating.value = true
@@ -1114,13 +1157,14 @@ async function onAddDiagram(macroType: MacroTypeValue, diagramType: string) {
         // instead of `page_editor_create`, so a byline create dying at the limit
         // is countable against byline_create_clicked.
         origin: BYLINE_MODAL_ORIGIN,
+        ...(source === 'example' ? { useExample: true } : {}),
         // The editor runs in the modal's own iframe, so the host page mode
         // (view or edit) has to ride along for macro_create_started /
         // _succeeded / _cancelled to say which byline they came from (#614).
         creationOrigin: bylineCreationOrigin(hostInEditor),
       },
       onClose: () => {
-        void afterEditorClosed(before, macroType)
+        void afterEditorClosed(before, macroType, source)
       },
     })
   } catch (e) {
@@ -1140,11 +1184,11 @@ async function onAddDiagram(macroType: MacroTypeValue, diagramType: string) {
  * A re-read that cannot answer is retried quietly (REREAD_RETRY_DELAYS_MS)
  * before the unresolved status is shown.
  */
-async function afterEditorClosed(before: string[], macroType: MacroTypeValue) {
+async function afterEditorClosed(before: string[], macroType: MacroTypeValue, source: CreateSource) {
   try {
     for (let attempt = 0; ; attempt++) {
       const final = attempt >= REREAD_RETRY_DELAYS_MS.length
-      const resolved = await resolveCreatedDiagram(before, macroType, final)
+      const resolved = await resolveCreatedDiagram(before, macroType, source, final)
       if (resolved || final) return
       await new Promise((r) => setTimeout(r, REREAD_RETRY_DELAYS_MS[attempt]))
     }
@@ -1156,7 +1200,7 @@ async function afterEditorClosed(before: string[], macroType: MacroTypeValue) {
 /** One re-read. Returns false when it could not answer and `final` is not set
  *  (the caller retries quietly); on the final attempt it shows the status. */
 async function resolveCreatedDiagram(
-  before: string[], macroType: MacroTypeValue, final: boolean,
+  before: string[], macroType: MacroTypeValue, source: CreateSource, final: boolean,
 ): Promise<boolean> {
   try {
     const responses = await globals.apWrapper.listPageDiagramContents(pageId)
@@ -1171,11 +1215,12 @@ async function resolveCreatedDiagram(
       // That inverts the very funnel byline_create_cancelled exists to measure.
       // Hold the list, say so, and offer a retry.
       if (!final) return false
-      pendingCreate = { before, macroType }
+      pendingCreate = { before, macroType, source }
       createUnresolved.value = true
       trackAnalyticsEvent('byline_diagram_created', {
         ...baseProps(),
         macro_type: macroType,
+        create_source: source,
         ...health,
         result: 'listing_failed',
       })
@@ -1191,11 +1236,12 @@ async function resolveCreatedDiagram(
     // no-id-and-something-failed combination stays unresolved.
     if (!newId && health.failed_type_count > 0) {
       if (!final) return false
-      pendingCreate = { before, macroType }
+      pendingCreate = { before, macroType, source }
       createUnresolved.value = true
       trackAnalyticsEvent('byline_diagram_created', {
         ...baseProps(),
         macro_type: macroType,
+        create_source: source,
         ...health,
         result: 'listing_partial',
       })
@@ -1213,7 +1259,7 @@ async function resolveCreatedDiagram(
     // cannot yet show it.
     void syncUnplacedState()
     if (!newId) {
-      trackAnalyticsEvent('byline_create_cancelled', { ...baseProps(), macro_type: macroType })
+      trackAnalyticsEvent('byline_create_cancelled', { ...baseProps(), macro_type: macroType, create_source: source })
       return true
     }
     // Same accessor model/Attachment.ts uses — `globals` is the app singleton
@@ -1232,6 +1278,7 @@ async function resolveCreatedDiagram(
     trackAnalyticsEvent('byline_diagram_created', {
       ...baseProps(),
       macro_type: macroType,
+      create_source: source,
       custom_content_id: String(newId),
       // buildDiagramDeeplink returns undefined for a missing cloudId or a type
       // outside DEEPLINK_TYPES; every picker tile is in that set, so the second
@@ -1261,7 +1308,7 @@ async function resolveCreatedDiagram(
   } catch (e) {
     console.error('[byline] failed to resolve the created diagram', e)
     if (!final) return false
-    pendingCreate = { before, macroType }
+    pendingCreate = { before, macroType, source }
     createUnresolved.value = true
     return true
   }
@@ -1271,10 +1318,10 @@ async function resolveCreatedDiagram(
  *  saved before the failed re-read is still recognised as new. */
 function onRetryCreate() {
   if (!pendingCreate) return
-  const { before, macroType } = pendingCreate
+  const { before, macroType, source } = pendingCreate
   createUnresolved.value = false
   creating.value = true
-  void afterEditorClosed(before, macroType)
+  void afterEditorClosed(before, macroType, source)
 }
 
 async function copyText(text: string): Promise<boolean> {
@@ -1306,6 +1353,7 @@ async function copyCreatedLink(trigger: 'auto' | 'manual'): Promise<boolean> {
   if (!createdLink.value) return false
   const copied = await copyText(createdLink.value)
   createdCopied.value = copied
+  copyFailed.value = !copied
   if (copied) flashCopied()
   trackAnalyticsEvent('advocacy_message_copied', {
     ...baseProps(),
@@ -1413,6 +1461,7 @@ async function onDismissCreated() {
     createdType.value = ''
     createdId.value = ''
     createdCopied.value = false
+    copyFailed.value = false
   }
   linkJustCopied.value = false
   if (copyFlashTimer) clearTimeout(copyFlashTimer)
@@ -2086,5 +2135,61 @@ async function onLearnMore() {
 }
 .btn-primary:hover {
   background: #0065ff;
+}
+/* Empty state: type buttons, one large example, then the two ways in. */
+.byline__body--empty {
+  gap: 10px;
+  min-height: 0;
+}
+.types {
+  display: flex;
+  gap: 6px;
+}
+.types__item {
+  flex: 1;
+  padding: 7px 4px;
+  border: 1px solid #dfe1e6;
+  border-radius: 4px;
+  background: #ffffff;
+  color: #172b4d;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.types__item--selected {
+  border-color: #0052cc;
+  background: #deebff;
+  color: #0052cc;
+}
+.types__item:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.example {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  margin: 0;
+  padding: 10px;
+  border: 1px solid #dfe1e6;
+  border-radius: 6px;
+}
+.example__img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.example__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.example__desc {
+  margin-right: auto;
+  font-size: 13px;
+  color: #5e6c84;
+}
+.byline__footer-copy {
+  order: 1;
 }
 </style>

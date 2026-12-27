@@ -27,7 +27,7 @@ import { AUTH_STATE_PATH } from '../../config/auth-state.js';
 import { createPageAndSetup, publishAndVerifyMacros } from './insert-helpers.js';
 import { expectVisibleOrFailOnLogin } from '../../helpers/authGuard.js';
 import { setAppMocks } from '../../helpers/pageBanner.js';
-import { openBylineModal } from '../../helpers/byline.js';
+import { openBylineModal, openEditorForType } from '../../helpers/byline.js';
 
 const MACRO_IFRAME =
   '[data-testid="ForgeExtensionContainer"] [data-testid="hosted-resources-iframe"]';
@@ -99,7 +99,7 @@ test.describe.serial(`Byline create is not paywalled - ${testConfig.productType}
     // Any type tile: all of them route through tryPageEditorPaywall's create
     // branch. Sequence is the one every variant ships.
     const framesBefore = page.frames().length;
-    await bylineFrame.locator('[data-testid="byline-type-sequence"]').first().click();
+    await openEditorForType(bylineFrame, '[data-testid="byline-type-sequence"]');
 
     // Wait for the editor modal to actually open before asserting the ABSENCE of
     // the gate — otherwise "no paywall yet" passes as "no paywall". A new frame

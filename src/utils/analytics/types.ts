@@ -814,6 +814,9 @@ export type AnalyticsProperties = {
   // detection degrading to false is otherwise indistinguishable from "nobody
   // opens the byline while editing".
   host_in_editor?: boolean;
+  // byline_create_clicked / _diagram_created / _create_cancelled: 'example' when
+  // the editor was opened on the panel's example, 'blank' otherwise.
+  create_source?: "example" | "blank";
   // `enrolled` means the installation renders the byline. Since the
   // 2026-08-22 general rollout that is every installation with a resolvable
   // cloudId, so `not_enrolled` is no longer emitted — it is retained here

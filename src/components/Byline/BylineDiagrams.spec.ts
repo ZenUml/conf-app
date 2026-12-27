@@ -103,6 +103,14 @@ async function mountByline() {
   return wrapper;
 }
 
+/** Open the editor for a type: a list chip does it in one click, the empty
+ *  panel previews first and opens from "Start from scratch". */
+async function createFromType(wrapper: Awaited<ReturnType<typeof mountByline>>, key: string) {
+  await wrapper.find(`[data-testid="byline-type-${key}"]`).trigger('click');
+  const blank = wrapper.find('[data-testid="byline-start-blank"]');
+  if (blank.exists()) await blank.trigger('click');
+}
+
 /** Run the modal's onClose, which is what drives the post-create diff. */
 async function closeEditor() {
   const opts = vi.mocked(openModal).mock.calls.at(-1)?.[0] as any;
@@ -264,7 +272,7 @@ describe('BylineDiagrams', () => {
     it('stays silent on a productive open', async () => {
       apWrapper.listPageDiagramContents.mockResolvedValue([ok()]);
       const wrapper = await mountByline();
-      await wrapper.find('[data-testid="byline-type-sequence"]').trigger('click');
+      await createFromType(wrapper, 'sequence');
       await flushPromises();
 
       window.dispatchEvent(new Event('pagehide'));
@@ -289,7 +297,7 @@ describe('BylineDiagrams', () => {
 
   describe('after the byline editor closes', () => {
     async function openEditorFrom(wrapper: any) {
-      await wrapper.find('[data-testid="byline-type-sequence"]').trigger('click');
+      await createFromType(wrapper, 'sequence');
       await flushPromises();
     }
 
@@ -458,7 +466,7 @@ describe('BylineDiagrams', () => {
     async function reachCreatedPanel() {
       apWrapper.listPageDiagramContents.mockResolvedValue([ok()]);
       const wrapper = await mountByline();
-      await wrapper.find('[data-testid="byline-type-sequence"]').trigger('click');
+      await createFromType(wrapper, 'sequence');
       await flushPromises();
       apWrapper.listPageDiagramContents.mockResolvedValue([
         ok(child('99', 'New', DiagramType.Sequence)),
@@ -548,7 +556,7 @@ describe('BylineDiagrams', () => {
     async function reachCreatedPanel() {
       apWrapper.listPageDiagramContents.mockResolvedValue([ok()]);
       const wrapper = await mountByline();
-      await wrapper.find('[data-testid="byline-type-sequence"]').trigger('click');
+      await createFromType(wrapper, 'sequence');
       await flushPromises();
       apWrapper.listPageDiagramContents.mockResolvedValue([
         ok(child('99', 'New', DiagramType.Sequence)),
@@ -641,7 +649,7 @@ describe('BylineDiagrams', () => {
     async function reachCreatedPanel() {
       apWrapper.listPageDiagramContents.mockResolvedValue([ok()]);
       const wrapper = await mountByline();
-      await wrapper.find('[data-testid="byline-type-sequence"]').trigger('click');
+      await createFromType(wrapper, 'sequence');
       await flushPromises();
       apWrapper.listPageDiagramContents.mockResolvedValue([
         ok(child('99', 'New', DiagramType.Sequence)),
@@ -735,7 +743,7 @@ describe('BylineDiagrams', () => {
     it('names the saved diagram once there is one', async () => {
       apWrapper.listPageDiagramContents.mockResolvedValue([ok()]);
       const wrapper = await mountByline();
-      await wrapper.find('[data-testid="byline-type-sequence"]').trigger('click');
+      await createFromType(wrapper, 'sequence');
       await flushPromises();
       apWrapper.listPageDiagramContents.mockResolvedValue([
         ok(child('99', 'Checkout call flow', DiagramType.Sequence)),
@@ -817,7 +825,7 @@ describe('BylineDiagrams', () => {
       const wrapper = await mountByline();
       expect(wrapper.find('[data-testid="byline-add-diagram"]').exists()).toBe(false);
 
-      await wrapper.find('[data-testid="byline-type-graph"]').trigger('click');
+      await createFromType(wrapper, 'graph');
       await flushPromises();
 
       expect(events('byline_create_clicked')[0][1]).toMatchObject({ macro_type: 'graph' });
@@ -832,7 +840,7 @@ describe('BylineDiagrams', () => {
       apWrapper.listPageDiagramContents.mockResolvedValue([ok()]);
       const wrapper = await mountByline();
 
-      await wrapper.find('[data-testid="byline-type-graph"]').trigger('click');
+      await createFromType(wrapper, 'graph');
       await flushPromises();
 
       const opts = vi.mocked(openModal).mock.calls.at(-1)?.[0] as any;
@@ -847,7 +855,7 @@ describe('BylineDiagrams', () => {
       apWrapper.listPageDiagramContents.mockResolvedValue([ok()]);
       const wrapper = await mountByline();
 
-      await wrapper.find('[data-testid="byline-type-graph"]').trigger('click');
+      await createFromType(wrapper, 'graph');
       await flushPromises();
 
       const opts = vi.mocked(openModal).mock.calls.at(-1)?.[0] as any;
@@ -864,7 +872,7 @@ describe('BylineDiagrams', () => {
       apWrapper.listPageDiagramContents.mockResolvedValue([ok()]);
       const wrapper = await mountByline();
 
-      await wrapper.find('[data-testid="byline-type-asyncapi"]').trigger('click');
+      await createFromType(wrapper, 'asyncapi');
       await flushPromises();
 
       expect(events('byline_create_clicked')[0][1]).toMatchObject({ macro_type: 'asyncapi' });
@@ -880,7 +888,8 @@ describe('BylineDiagrams', () => {
       const wrapper = await mountByline();
 
       for (const key of ['flowchart', 'sequence', 'graph', 'openapi', 'asyncapi']) {
-        const img = wrapper.find(`[data-testid="byline-type-${key}"] img`);
+        await wrapper.find(`[data-testid="byline-type-${key}"]`).trigger('click');
+        const img = wrapper.find('[data-testid="byline-preview"]');
         expect(img.exists(), `${key} has no sample render`).toBe(true);
         expect(img.attributes('src')).toBe(`./image/byline-example-${key}.png`);
       }
@@ -897,7 +906,7 @@ describe('BylineDiagrams', () => {
       vi.mocked(fetchThumbnailDataUrl).mockResolvedValue(thumb ?? '');
       apWrapper.listPageDiagramContents.mockResolvedValue([ok()]);
       const wrapper = await mountByline();
-      await wrapper.find('[data-testid="byline-type-sequence"]').trigger('click');
+      await createFromType(wrapper, 'sequence');
       await flushPromises();
       apWrapper.listPageDiagramContents.mockResolvedValue([
         ok(child('99', 'Checkout call flow', DiagramType.Sequence)),
@@ -1272,7 +1281,7 @@ describe('BylineDiagrams', () => {
       apWrapper.listPageDiagramContents.mockResolvedValue([
         ok(child('9', 'Brand new', DiagramType.Mermaid)),
       ]);
-      await wrapper.find('[data-testid="byline-type-flowchart"]').trigger('click');
+      await createFromType(wrapper, 'flowchart');
       await flushPromises();
       await closeEditor();
 
@@ -1323,5 +1332,99 @@ describe('BylineDiagrams', () => {
       expect(copy.tagName).toBe('BUTTON');
       expect(copy.parentElement?.closest('button')).toBeNull();
     });
+  });
+});
+
+describe('empty panel: preview first, then draw', () => {
+  beforeEach(() => {
+    vi.mocked(trackAnalyticsEvent).mockClear();
+    vi.mocked(openModal).mockClear();
+    apWrapper.listPageDiagramContents.mockReset().mockResolvedValue([ok()]);
+    forgeGlobalMock.forgeContext = { cloudId: 'cloud-1' };
+  });
+  const context = () => (vi.mocked(openModal).mock.calls.at(-1)?.[0] as any).context;
+
+  it('shows one large example and previews a type without opening the editor', async () => {
+    const wrapper = await mountByline();
+    const preview = () => wrapper.find('[data-testid="byline-preview"]').attributes('src');
+    expect(preview()).toContain('byline-example-flowchart');
+
+    await wrapper.find('[data-testid="byline-type-sequence"]').trigger('click');
+
+    expect(preview()).toContain('byline-example-sequence');
+    expect(openModal).not.toHaveBeenCalled();
+    expect(events('byline_create_clicked')).toHaveLength(0);
+    expect(events('byline_example_previewed')[0][1]).toMatchObject({ macro_type: 'sequence' });
+  });
+
+  it('opens the editor with the shown example from "Draw one like this"', async () => {
+    const wrapper = await mountByline();
+    await wrapper.find('[data-testid="byline-type-graph"]').trigger('click');
+    await wrapper.find('[data-testid="byline-draw-example"]').trigger('click');
+    await flushPromises();
+
+    expect(context()).toMatchObject({ diagramType: 'graph', origin: 'byline', useExample: true });
+    expect(events('byline_create_clicked')[0][1]).toMatchObject({ macro_type: 'graph', create_source: 'example' });
+
+    await closeEditor();
+    expect(events('byline_create_cancelled')[0][1]).toMatchObject({ create_source: 'example' });
+  });
+
+  it('keeps a start without the example', async () => {
+    const wrapper = await mountByline();
+    await wrapper.find('[data-testid="byline-start-blank"]').trigger('click');
+    await flushPromises();
+
+    expect(context().useExample).toBeUndefined();
+    expect(events('byline_create_clicked')[0][1]).toMatchObject({ macro_type: 'mermaid', create_source: 'blank' });
+  });
+});
+
+describe('saved, but the copy failed', () => {
+  const originalExecCommand = document.execCommand;
+  let works = false;
+
+  beforeEach(() => {
+    works = false;
+    vi.mocked(openModal).mockClear();
+    forgeGlobalMock.forgeContext = { cloudId: 'cloud-1' };
+    apWrapper.listPageDiagramContents.mockReset().mockResolvedValue([ok()]);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: vi.fn(async () => { if (!works) throw new Error('denied'); }) },
+    });
+    document.execCommand = vi.fn(() => works);
+  });
+  afterEach(() => { document.execCommand = originalExecCommand; });
+
+  async function save() {
+    const wrapper = await mountByline();
+    await wrapper.find('[data-testid="byline-draw-example"]').trigger('click');
+    apWrapper.listPageDiagramContents.mockResolvedValue([ok(child('2', 'New', DiagramType.Mermaid))]);
+    await closeEditor();
+    return wrapper;
+  }
+
+  it('makes "Copy link" the primary button, and hands primary back once it copies', async () => {
+    const wrapper = await save();
+    const copy = () => wrapper.find('[data-testid="byline-copy-primary"]');
+    const openEditor = () => wrapper.find('[data-testid="byline-open-editor"]');
+    expect(copy().classes()).toContain('btn-primary');
+    expect(openEditor().classes()).toContain('btn-secondary');
+    expect(wrapper.findAll('.byline .btn-primary')).toHaveLength(1);
+
+    works = true;
+    await copy().trigger('click');
+    await flushPromises();
+
+    expect(copy().exists()).toBe(false);
+    expect(openEditor().classes()).toContain('btn-primary');
+  });
+
+  it('leaves "Open editor & paste" primary when the copy worked', async () => {
+    works = true;
+    const wrapper = await save();
+    expect(wrapper.find('[data-testid="byline-copy-primary"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="byline-open-editor"]').classes()).toContain('btn-primary');
   });
 });

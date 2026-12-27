@@ -13,6 +13,7 @@ import OpenApiExample from '@/model/OpenApi/OpenApiExample';
 import { EMPTY_GRAPH } from '@/utils/graph/emptyGraph';
 import { decompress } from '@/utils/compress';
 import { resolveGraphXml } from '@/utils/graph/boardDocument';
+import { BYLINE_EXAMPLE_SOURCES } from '@/utils/byline/exampleSources';
 import type { ContentState } from './catalog';
 
 type BodyFields = Pick<
@@ -87,6 +88,9 @@ export function classifyContentState(
   const body = normalise(diagramType === DiagramType.Graph ? plainGraphXml(raw) : raw);
   if (body === normalise(seed)) return 'default';
   if (diagramType === DiagramType.Mermaid && body === normalise(LegacyMermaid)) return 'default';
+  // The byline's "Draw one like this" seeds its own starter.
+  const example = BYLINE_EXAMPLE_SOURCES[diagramType as keyof typeof BYLINE_EXAMPLE_SOURCES];
+  if (example !== undefined && body === normalise(example)) return 'default';
   return 'authored';
 }
 

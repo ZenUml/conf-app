@@ -193,6 +193,17 @@ async function appFrameWithSelector(
 }
 
 /**
+ * Choose a type in the byline and open its blank editor. A page with diagrams
+ * opens the editor from the type chip itself; the empty panel only previews the
+ * type, so there a second click on "Start from scratch" opens it.
+ */
+export async function openEditorForType(bylineFrame: Frame, typeSelector: string): Promise<void> {
+  const empty = await bylineFrame.locator('[data-testid="byline-empty"]').count();
+  await bylineFrame.locator(typeSelector).first().click();
+  if (empty) await bylineFrame.locator('[data-testid="byline-start-blank"]').click();
+}
+
+/**
  * Pick a type in the byline and save the diagram its editor opens.
  *
  * This is the byline's whole create path: the tile opens the ordinary diagram
@@ -206,7 +217,7 @@ export async function createDiagramFromByline(
   typeKey: string,
   title: string,
 ): Promise<void> {
-  await bylineFrame.locator(`[data-testid="byline-type-${typeKey}"]`).first().click();
+  await openEditorForType(bylineFrame, `[data-testid="byline-type-${typeKey}"]`);
 
   const editor = await appFrameWithSelector(page, 'button:has-text("Publish")', bylineFrame);
   await dismissStarterGalleryIfPresent(page, editor);
@@ -242,7 +253,7 @@ export async function createAsyncApiDiagramFromByline(
   page: Page,
   bylineFrame: Frame,
 ): Promise<void> {
-  await bylineFrame.locator('[data-testid="byline-type-asyncapi"]').first().click();
+  await openEditorForType(bylineFrame, '[data-testid="byline-type-asyncapi"]');
 
   const editor = await appFrameWithSelector(page, 'button:has-text("Publish")', bylineFrame);
   await dismissStarterGalleryIfPresent(page, editor);

@@ -124,6 +124,19 @@ describe('the type a new diagram opens in, and macro_create_started', { timeout:
     expect(await open()).toEqual({ opened: type, reported: type });
   });
 
+  it.each([
+    ['mermaid', 'mermaidCode'],
+    ['sequence', 'code'],
+  ] as const)('opens %s on the byline example, without the starter gallery', async (type, field) => {
+    h.context.moduleKey = 'zenuml-byline-diagrams';
+    h.context.extension.modal = { macroMode: 'editor', diagramType: type, origin: 'byline', useExample: true };
+    expect(await open()).toEqual({ opened: type, reported: type });
+    const { default: store } = await import('@/model/store2');
+    const { BYLINE_EXAMPLE_SOURCES } = await import('@/utils/byline/exampleSources');
+    expect(store.state.diagram[field]).toBe(BYLINE_EXAMPLE_SOURCES[type]);
+    expect(h.trackAnalyticsEvent.mock.calls.filter(([name]) => name === 'editor_template_gallery_opened')).toHaveLength(0);
+  });
+
   it('is the type of a pasted /new/<type> link', async () => {
     localStorage.setItem('zenuml-preferred-diagram-type', 'mermaid');
     h.context.extension.config = { autoConvertLink: 'https://confluence.zenuml.com/new/sequence' };

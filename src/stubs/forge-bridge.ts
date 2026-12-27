@@ -87,8 +87,14 @@ export const invokeRemote = async (opts: { path: string; method?: string; body?:
 
 export const invoke = async (_name: string, _payload?: any) => ({})
 
+/** Options of every Modal a story's component opened, newest last. A story
+ *  calls `onClose` on one to stand in for the modal closing. */
+export const openedModals: any[] = []
+
 export class Modal {
-  constructor(_opts: any) {}
+  constructor(opts: any) {
+    openedModals.push(opts)
+  }
   async open() {}
   async close() {}
 }

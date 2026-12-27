@@ -1,7 +1,8 @@
+import { history, undo } from '@codemirror/commands';
 import { EditorState, Transaction } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { describe, expect, it, vi } from 'vitest';
-import { baseExtensionsFactory, plantUmlExtensions } from './extensions';
+import { baseExtensionsFactory, mermaidExtensions, plantUmlExtensions, zenumlExtensions } from './extensions';
 import { analyzeEditorTransaction } from '@/utils/analytics/editorMutationTelemetry';
 
 describe('PlantUML readonly transaction filter', () => {
@@ -100,3 +101,123 @@ describe('base editor extensions', () => {
     view.destroy();
   });
 });
+
+// Editing on a pinned @startuml/@enduml line used to replace the whole body with
+// whatever was typed there (Cmd+End then any key).
+describe('PlantUML readonly filter keeps the body', () => {
+  const DOC = '@startuml\nAlice -> Bob: hi\nBob --> Alice: yo\n@enduml';
+  const END_OF_BODY = DOC.indexOf('\n@enduml');
+  const START_OF_BODY = '@startuml\n'.length;
+  const WITH_END = (body: string) => `@startuml\n${body}\n@enduml`;
+  const BODY = 'Alice -> Bob: hi\nBob --> Alice: yo';
+
+  const edit = (from: number, to: number, insert: string, userEvent = 'input.type', doc = DOC) => {
+    const state = EditorState.create({ doc, selection: { anchor: from, head: to }, extensions: plantUmlExtensions });
+    return state.update(state.replaceSelection(insert), { userEvent }).state;
+  };
+  const result = (state: EditorState) => [state.doc.toString(), state.selection.main.head];
+
+  it.each([['after @enduml', DOC.length], ['inside @enduml', DOC.length - 3]])(
+    'puts text typed %s on its own line at the end of the body', (_, at) => {
+      const next = edit(at, at, 'z');
+      expect(result(next)).toEqual([WITH_END(`${BODY}\nz`), END_OF_BODY + 2]);
+      // The next key lands next to the first one.
+      expect(next.update(next.replaceSelection('y'), { userEvent: 'input.type' }).newDoc.toString())
+        .toBe(WITH_END(`${BODY}\nzy`));
+    });
+
+  it('opens an empty line at the end of the body for Enter after @enduml', () => {
+    expect(result(edit(DOC.length, DOC.length, '\n', 'input'))).toEqual([WITH_END(`${BODY}\n`), END_OF_BODY + 1]);
+  });
+
+  it('pastes after @enduml below the body', () => {
+    expect(edit(DOC.length, DOC.length, 'A -> B\nB -> C', 'input.paste').doc.toString())
+      .toBe(WITH_END(`${BODY}\nA -> B\nB -> C`));
+  });
+
+  it('puts text typed on the @startuml line at the top of the body', () => {
+    expect(result(edit(3, 3, 'z'))).toEqual([WITH_END(`z\n${BODY}`), START_OF_BODY + 1]);
+  });
+
+  it('opens an empty line at the top of the body for Enter after @startuml', () => {
+    expect(result(edit(START_OF_BODY - 1, START_OF_BODY - 1, '\n', 'input')))
+      .toEqual([WITH_END(`\n${BODY}`), START_OF_BODY]);
+  });
+
+  it.each([
+    ['Backspace after @enduml', DOC.length - 1, DOC.length],
+    ['Backspace at the start of the body', START_OF_BODY - 1, START_OF_BODY],
+    ['Delete at the end of the body', END_OF_BODY, END_OF_BODY + 1],
+  ])('ignores %s', (_, from, to) => {
+    expect(edit(from, to, '', 'delete').doc.toString()).toBe(DOC);
+  });
+
+  it('replaces only the selected body text when the selection runs into @enduml', () => {
+    expect(result(edit(DOC.indexOf('yo'), DOC.length, 'ok')))
+      .toEqual([WITH_END('Alice -> Bob: hi\nBob --> Alice: ok'), DOC.indexOf('yo') + 2]);
+  });
+
+  it('keeps the cursor between auto-closed brackets typed after @enduml', () => {
+    const state = EditorState.create({ doc: DOC, extensions: plantUmlExtensions });
+    const next = state.update({
+      changes: { from: DOC.length, insert: '()' },
+      selection: { anchor: DOC.length + 1 },
+      userEvent: 'input.type',
+    }).state;
+    expect(result(next)).toEqual([WITH_END(`${BODY}\n()`), END_OF_BODY + 2]);
+  });
+
+  describe.each([['a full body', DOC], ['an empty scaffold', '@startuml\n@enduml']])('select all in %s', (_, doc) => {
+    it.each([
+      ['pasting a body', 'A -> B: new', 'input.paste'],
+      ['pasting a whole document', '@startuml\nA -> B: new\n@enduml', 'input.paste'],
+      ['typing', 'z', 'input.type'],
+    ])('%s leaves a cursor at its end', (_, text, userEvent) => {
+      const { selection, doc: next } = edit(0, doc.length, text, userEvent, doc);
+      expect(selection.main.empty).toBe(true);
+      expect(selection.main.head).toBe(next.line(next.lines).from - 1);
+      expect(next.lines).toBe(3);
+    });
+  });
+
+  it('does not add a second @startuml when the pasted-over selection starts on it', () => {
+    expect(edit(3, START_OF_BODY + 5, '@startuml\nX\n@enduml', 'input.paste').doc.toString())
+      .toBe(WITH_END(`X${BODY.slice(5)}`));
+  });
+
+  it('undoes a redirected edit in one step', () => {
+    let state = EditorState.create({
+      doc: DOC,
+      selection: { anchor: DOC.length },
+      extensions: [history(), ...plantUmlExtensions],
+    });
+    state = state.update(state.replaceSelection('z'), { userEvent: 'input.type' }).state;
+    undo({ state, dispatch: (tr) => { state = tr.state; } });
+    expect(state.doc.toString()).toBe(DOC);
+  });
+
+  it('writes into an empty scaffold', () => {
+    const doc = '@startuml\n@enduml';
+    expect(result(edit(doc.length, doc.length, 'z', 'input.type', doc))).toEqual([WITH_END('z'), START_OF_BODY + 1]);
+  });
+
+  // Moving a line is two edits; applying only the unpinned half would copy it.
+  it('ignores a multi-part edit that reaches a pinned line', () => {
+    const state = EditorState.create({ doc: DOC, extensions: plantUmlExtensions });
+    const next = state.update({
+      changes: [{ from: 0, to: START_OF_BODY }, { from: END_OF_BODY, insert: '\n@startuml' }],
+      userEvent: 'move.line',
+    });
+    expect(next.newDoc.toString()).toBe(DOC);
+  });
+});
+
+describe.each([['sequence', zenumlExtensions], ['mermaid', mermaidExtensions]] as const)(
+  'typing at the end of a %s diagram', (_, extensions) => {
+    it.each(['z', '\n'])('only adds %j', (key) => {
+      const doc = 'A -> B: hi\nB -> A: yo';
+      const state = EditorState.create({ doc, selection: { anchor: doc.length }, extensions: [...extensions] });
+      expect(state.update(state.replaceSelection(key), { userEvent: 'input.type' }).newDoc.toString())
+        .toBe(doc + key);
+    });
+  });

@@ -36,8 +36,8 @@ const BODY_FIELD: Partial<Record<DiagramType, keyof BodyFields>> = {
   [DiagramType.Markdown]: 'markdownCode',
 };
 
-// The sample a new macro of this type is seeded with. Types without a seed
-// (AsyncAPI, Markdown) can only be `empty` or `authored`.
+// The sample a new macro of this type is seeded with. Markdown has none, and
+// AsyncAPI only the byline's example.
 const DEFAULT_BODY: Partial<Record<DiagramType, string>> = {
   [DiagramType.Sequence]: Example.Sequence,
   [DiagramType.Mermaid]: Example.Mermaid,
@@ -83,14 +83,14 @@ export function classifyContentState(
   if (!field) return 'authored';
   const raw = bodyOf(diagram, diagramType, field);
   if (raw == null || typeof raw !== 'string' || raw.trim() === '') return 'empty';
-  const seed = DEFAULT_BODY[diagramType];
-  if (seed === undefined) return 'authored';
   const body = normalise(diagramType === DiagramType.Graph ? plainGraphXml(raw) : raw);
-  if (body === normalise(seed)) return 'default';
-  if (diagramType === DiagramType.Mermaid && body === normalise(LegacyMermaid)) return 'default';
   // The byline's "Draw one like this" seeds its own starter.
   const example = BYLINE_EXAMPLE_SOURCES[diagramType as keyof typeof BYLINE_EXAMPLE_SOURCES];
   if (example !== undefined && body === normalise(example)) return 'default';
+  const seed = DEFAULT_BODY[diagramType];
+  if (seed === undefined) return 'authored';
+  if (body === normalise(seed)) return 'default';
+  if (diagramType === DiagramType.Mermaid && body === normalise(LegacyMermaid)) return 'default';
   return 'authored';
 }
 

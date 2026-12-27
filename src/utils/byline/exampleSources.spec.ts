@@ -34,9 +34,14 @@ describe('applyBylineStart', () => {
     expect(Object.keys((yaml.load(BYLINE_EXAMPLE_SOURCES[DiagramType.AsyncApi]) as any).channels)).toHaveLength(4)
   })
 
-  it('counts a saved, unchanged example as starter content, not as authored', () => {
-    expect(classifyContentState({ mermaidCode: BYLINE_EXAMPLE_SOURCES[DiagramType.Mermaid] }, DiagramType.Mermaid)).toBe('default')
-    expect(classifyContentState({ code: BYLINE_EXAMPLE_SOURCES[DiagramType.Sequence] }, DiagramType.Sequence)).toBe('default')
+  it.each([
+    [DiagramType.Mermaid, 'mermaidCode'],
+    [DiagramType.Sequence, 'code'],
+    [DiagramType.Graph, 'graphXml'],
+    [DiagramType.OpenApi, 'code'],
+    [DiagramType.AsyncApi, 'code'],
+  ] as const)('counts a saved, unchanged %s example as starter content, not as authored', (type, field) => {
+    expect(classifyContentState({ [field]: BYLINE_EXAMPLE_SOURCES[type] }, type)).toBe('default')
   })
 })
 

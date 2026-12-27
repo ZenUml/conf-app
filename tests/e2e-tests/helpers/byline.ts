@@ -199,6 +199,8 @@ async function appFrameWithSelector(
  * that renders once published.
  */
 export async function openEditorForType(bylineFrame: Frame, typeSelector: string): Promise<void> {
+  // The modal is open before the page has been read; wait for the layout.
+  await bylineFrame.locator('[data-testid="byline-empty"], [data-testid="byline-list"]').first().waitFor();
   const empty = await bylineFrame.locator('[data-testid="byline-empty"]').count();
   await bylineFrame.locator(typeSelector).first().click();
   if (empty) await bylineFrame.locator('[data-testid="byline-draw-example"]').click();

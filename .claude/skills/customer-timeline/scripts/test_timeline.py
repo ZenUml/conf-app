@@ -224,6 +224,8 @@ class FakeD1:
             if isinstance(self.schema, Exception):
                 raise self.schema
             return self.schema
+        if "AS reason" in sql:
+            return []  # nothing withheld
         for table, res in self.results.items():
             if f"FROM {table} " in sql:
                 if isinstance(res, Exception):
@@ -394,6 +396,132 @@ class D1Collection(unittest.TestCase):
         spec = [s for s in t.TABLE_SPECS if s["table"] == "lifecycle_touchpoint"]
         _, _, cov, _ = self.run_collect(schema, {}, spec)
         self.assertEqual(cov["d1:lifecycle_touchpoint"]["status"], "missing")
+
+
+# ---- Rows whose site is not proven ---------------------------------------
+
+OTHER = "00000000-0000-4000-8000-00000000000b"
+MIGRATIONS = Path(__file__).resolve().parents[4] / "functions" / "migrations"
+MADE = {CID: "2026-10-05T08:00:00.123Z", OTHER: "2026-10-07T09:30:00.456Z"}
+PROOF_SPECS = [s for s in t.TABLE_SPECS if s["table"] in ("CustomContent", "ArchitectureTokenOccurrence")]
+
+
+class SqliteD1:
+    """The real migrations in memory. Two sites, one app, the same content ID."""
+
+    def __init__(self):
+        self.db = sqlite3.connect(":memory:", check_same_thread=False)
+        self.db.row_factory = sqlite3.Row
+        for path in sorted(MIGRATIONS.glob("*.sql")):
+            self.db.executescript(path.read_text())
+        self.db.execute("CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY, name TEXT, applied_at TIMESTAMP)")
+        self.db.execute("INSERT INTO d1_migrations VALUES (1, '0023_backfill_custom_content_cloud_id.sql', '2026-08-28 12:00:00')")
+
+    def query(self, sql):
+        return [dict(r) for r in self.db.execute(sql)]
+
+    def version(self, site, content_id, number=1, saved_at=None, made=None):
+        self.db.execute("INSERT INTO CustomContentVersion (contentId, body, authorId, createdAt, versionNumber, appId, title) VALUES (?, 'x', 'u', ?, ?, 'app', ?)",
+                        (content_id, saved_at or made or MADE[site], number, f"title of {site}"))
+
+    def row(self, site, content_id, made=None, page_of=None):
+        self.db.execute("INSERT INTO CustomContent (contentId, type, latestVersionNumber, body, createdAt, appId, spaceId, title, pageId, status, cloudId) "
+                        "VALUES (?, 't', 1, 'x', ?, 'app', '7', ?, ?, 'current', ?)",
+                        (content_id, made or MADE[site], f"title of {site}", f"page of {page_of or site}", site))
+
+    def token(self, content_id, run_id):
+        self.db.execute("INSERT INTO ArchitectureTokenOccurrence VALUES (?, '7', ?, '1', 1, 'a', 'label', 'key', 'participant', 1, ?, '2026-10-05T00:00:00Z')",
+                        (CID, content_id, run_id))
+
+
+class SiteProof(unittest.TestCase):
+    def setUp(self):
+        self.d1 = SqliteD1()
+
+    def collect(self):
+        rows, covs, content = t.collect_d1(self.d1, {"cloud": [CID], "domain": []}, (None, None), specs=PROOF_SPECS, workers=1)
+        return rows, {c["source"]: c for c in covs}, content
+
+    def test_a_correct_row_is_returned_unchanged_also_after_an_edit(self):
+        self.d1.version(CID, "100")
+        self.d1.version(CID, "100", 2, saved_at="2026-12-26T00:00:00.000Z")
+        self.d1.row(CID, "100")
+        rows, cov, content = self.collect()
+        self.assertEqual([(r["event"], r["props"]) for r in rows], [("custom_content_created", {
+            "content_id": "100", "title": f"title of {CID}", "latest_version": 1, "page_id": f"page of {CID}", "space_id": "7", "status": "current", "type": "t"})])
+        self.assertEqual((cov["d1:CustomContent"]["status"], content), ("found", ["100"]))
+        self.assertNotIn("WITHHELD", cov["d1:CustomContent"]["detail"])
+
+    def test_unproven_rows_are_counted_by_reason_and_nothing_of_them_is_returned(self):
+        old = "2026-05-01T00:00:00.789Z"
+        self.d1.version(OTHER, "100", made=old)  # older than the saved cloudId
+        self.d1.row(CID, "100", made=old)
+        self.d1.version(OTHER, "200")  # the first version is not of CID
+        self.d1.version(CID, "200", 2)
+        self.d1.row(CID, "200", page_of=OTHER)
+        self.d1.version(CID, "300")  # another site viewed the same ID
+        self.d1.row(CID, "300")
+        self.d1.db.execute("INSERT INTO DiagramAudience VALUES (?, 'app', '300', 'u', 'x', 'x', 1)", (OTHER,))
+        rows, cov, content = self.collect()
+        self.assertEqual((rows, content), ([], []))
+        self.assertEqual(cov["d1:CustomContent"]["status"], "withheld")
+        label = t.coverage_label(cov["d1:CustomContent"])
+        for text in ("WITHHELD 3 row(s)", "cloudid-unproven 1", "other-site-evidence 1", "version-unproven 1"):
+            self.assertIn(text, label)
+        self.assertNotIn("empty", label)
+        for text in ("title of", "page of", "'100'"):
+            self.assertNotIn(text, str(cov))
+
+    def test_proven_and_unproven_rows_together(self):
+        self.d1.version(CID, "100")
+        self.d1.row(CID, "100")
+        self.d1.row(CID, "200", made="2026-05-01T00:00:00.789Z")
+        rows, cov, content = self.collect()
+        self.assertEqual([r["props"]["content_id"] for r in rows], ["100"])
+        self.assertEqual((cov["d1:CustomContent"]["status"], cov["d1:CustomContent"]["n"], content), ("found", 1, ["100"]))
+        self.assertIn("WITHHELD 1 row(s)", t.coverage_label(cov["d1:CustomContent"]))
+
+    def test_the_diagram_type_is_not_returned_because_a_save_can_keep_that_of_another_site(self):
+        self.d1.version(CID, "100")
+        self.d1.row(CID, "100")
+        self.d1.db.execute("UPDATE CustomContent SET diagramType = 'type of the other site'")
+        rows, _, _ = self.collect()
+        self.assertNotIn("diagram_type", rows[0]["props"])
+
+    def test_a_missing_index_is_an_error_and_not_a_scan(self):
+        self.d1.db.execute("DROP INDEX idx_diagram_audience_content")
+        with self.assertRaisesRegex(sqlite3.OperationalError, "no such index"):
+            self.collect()
+
+    def test_no_row_at_all_is_still_empty(self):
+        _, cov, _ = self.collect()
+        self.assertEqual(cov["d1:CustomContent"]["status"], "empty")
+
+    def test_token_rows_of_the_batch_tool_are_withheld(self):
+        self.d1.token("100", "save:3")
+        self.d1.token("200", "2026-10-05")
+        rows, cov, _ = self.collect()
+        self.assertEqual([r["props"]["content_id"] for r in rows], ["100"])
+        self.assertIn("batch-indexed 1", cov["d1:ArchitectureTokenOccurrence"]["detail"])
+
+    def test_a_whole_space_of_the_other_site_indexed_by_the_batch_tool_is_withheld(self):
+        for n in range(3):  # the batch run did not check the site of a diagram
+            self.d1.version(OTHER, str(200 + n))
+            self.d1.row(OTHER, str(200 + n))
+            self.d1.token(str(200 + n), "2026-10-05")
+        rows, cov, content = self.collect()
+        self.assertEqual((rows, content), ([], []))
+        self.assertEqual((cov["d1:CustomContent"]["status"], cov["d1:ArchitectureTokenOccurrence"]["status"]), ("empty", "withheld"))
+        self.assertIn("batch-indexed 3", cov["d1:ArchitectureTokenOccurrence"]["detail"])
+
+    def test_a_withheld_row_is_not_reported_as_missing_in_d1(self):
+        self.d1.row(CID, "200", made="2026-05-01T00:00:00.789Z")
+        _, cov, content = self.collect()
+        covs = [t.coverage("mixpanel", "found", 1), *cov.values()]
+        gaps = t.compute_gaps([mrow(0, "macro_create_succeeded", custom_content_id="200")], covs, None, content, (None, None))
+        flag = next(g for g in gaps if g["flag"] == "d1_vs_mixpanel_content")
+        self.assertIsNone(flag["mixpanel_create_without_d1_content"])
+        self.assertTrue(flag["d1_withheld"])
 
 
 # ---- Mixpanel -------------------------------------------------------------

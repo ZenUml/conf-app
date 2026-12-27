@@ -11,3 +11,11 @@ AFTER: c1b41c3b1 (product code).
 Capture: PRODUCT_TYPE=lite pnpm exec storybook dev -p 6137, then shoot.sh.
 
 Not covered: the editor opening with the example inside Confluence.
+
+## Live checks in Confluence (PR dev environment, Lite, fictional test page)
+
+`live.sh` opens the panel, picks a type, clicks "Draw one like this" or "Start from scratch", and takes a screenshot. Nothing is published.
+
+- `live-<Type>-example.png` and `live-{Sequence,Graph,AsyncAPI}-blank.png`: build of `5a45908e8`.
+- `live-{Flowchart,OpenAPI}-blank-beforefix.png`: build of `5a45908e8`, false syntax error bar.
+- `live-{Flowchart,OpenAPI}-blank.png`: build of `a258985fe`, after the fix.

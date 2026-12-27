@@ -17,7 +17,7 @@ import store from '@/model/store2'
 import globals from '@/model/globals'
 import forgeGlobal from '@/model/globals/forgeGlobal'
 import { DataSource, DiagramType } from '@/model/Diagram/Diagram'
-import { classifyViewerLoadOutcome, setViewerLoadState } from '@/utils/viewerLoadOutcome'
+import { classifyViewerLoadOutcome, mapCustomContentLoadError, setViewerLoadState } from '@/utils/viewerLoadOutcome'
 import { resetStubResponses, stubResponses } from '@/stubs/forge-bridge'
 import { startHeaderComments } from '@/features/diagramComments/headerCommentsStoryFixture'
 import { __resetMermaidLoaderForTests, loadMermaid } from '@/utils/mermaid/loadMermaid'
@@ -1499,11 +1499,62 @@ export const LoadFailedWithoutSource: Story = {
   render: (args: Args) => renderViewer(args),
   play: async () => {
     const canvas = within(document.body)
-    await expect(await canvas.findByText('The diagram data is no longer available')).toBeVisible()
+    await expect(await canvas.findByText(/may be stored on another page or site/)).toBeVisible()
     await expect(canvas.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
     await expect(canvas.getByRole('button', { name: 'Contact support' })).toBeVisible()
   },
 }
+
+/**
+ * The request is overridden and the real loader and classifier run on the
+ * answer, so each story shows what that Confluence response produces.
+ */
+function loadFailedStory(name: string, accountId: string, respond: () => unknown, expected: string, retry: boolean): Story {
+  return {
+    name,
+    loaders: [
+      async () => {
+        configureStory({ diagramType: DiagramType.Mermaid, title: 'Login flow', accountId })
+        const apWrapper = globals.apWrapper as any
+        const request = apWrapper.request
+        apWrapper.request = async () => respond()
+        try {
+          const loaded = await apWrapper.loadCustomContentWithOrphanRecovery(undefined, '425987')
+          const outcome = classifyViewerLoadOutcome({
+            customContentId: '425987',
+            loadError: mapCustomContentLoadError(loaded),
+            macroKind: 'mermaid',
+          })
+          setViewerLoadState(outcome.state, outcome.loadError)
+        } finally {
+          apWrapper.request = request
+        }
+        return {}
+      },
+    ],
+    render: (args: Args) => renderViewer(args),
+    play: async () => {
+      const canvas = within(document.body)
+      await waitFor(() => expect(document.querySelector('.viewer-lf-body')?.textContent).toContain(expected))
+      await expect(canvas.queryByRole('button', { name: 'Try again' }) !== null).toBe(retry)
+    },
+  }
+}
+
+const notFound = () => ({ errors: [{ status: 404, code: 'NOT_FOUND' }] })
+
+export const LoadFailedNotFound = loadFailedStory(
+  'Load failed — 404, signed in', 'storybook-user', notFound,
+  'Ask the author of this page to check it.', false)
+export const LoadFailedNotFoundAnonymous = loadFailedStory(
+  'Load failed — 404, not logged in', '', notFound,
+  'Log in to Confluence, then open this page again.', false)
+export const LoadFailedRateLimited = loadFailedStory(
+  'Load failed — 429 rate limited', 'storybook-user', () => ({ errors: [{ status: 429, code: 'TOO_MANY_REQUESTS' }] }),
+  'just now', true)
+export const LoadFailedNetworkError = loadFailedStory(
+  'Load failed — network error', 'storybook-user', () => { throw new TypeError('Failed to fetch') },
+  'just now', true)
 
 /**
  * A macro placed by pasting a typed deeplink (byline paste-to-place) has no

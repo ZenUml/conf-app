@@ -374,41 +374,39 @@
               </div>
 
               <h3 class="viewer-lf-heading">
-                {{ hasRetryableFailure ? "This diagram isn't available" : 'The diagram data is no longer available' }}
+                This diagram isn't available
               </h3>
 
               <p class="viewer-lf-body">
-                <template v-if="hasRetryableFailure">
-                  You may not have permission to view it, or the source content has been removed.
-                  Other people on this page might still see it.
+                <template v-if="retryOffered">
+                  Confluence couldn't load this diagram just now. Try again.
+                </template>
+                <template v-else-if="failureReason === 'log_in'">
+                  This diagram may be stored on another page or site.
+                  Log in to Confluence, then open this page again.
+                </template>
+                <template v-else-if="failureReason === 'ask_author'">
+                  This diagram may be stored on another page or site.
+                  Ask the author of this page to check it.
                 </template>
                 <template v-else>
-                  The original diagram data couldn't be recovered. Contact support; the details we need are included.
+                  This diagram may be stored on another page or site.
+                  Contact support; the details we need are included.
                 </template>
               </p>
 
               <div class="viewer-lf-actions">
-                <button v-if="hasRetryableFailure" type="button" class="viewer-lf-btn-primary" data-testid="load-failed-retry" @click="retry">
+                <button v-if="retryOffered" type="button" class="viewer-lf-btn-primary" data-testid="load-failed-retry" @click="retry">
                   <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" width="14" height="14" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182m0-4.991v4.99"/></svg>
                   Try again
                 </button>
                 <button
-                  v-else
                   type="button"
-                  class="viewer-lf-btn-primary"
+                  :class="retryOffered ? 'viewer-lf-btn-secondary' : 'viewer-lf-btn-primary'"
                   data-testid="load-failed-support-link"
                   @click="contactSupport"
                 >
-                  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" width="14" height="14" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 6H5.25A2.25 2.25 0 0 0 3 8.25v10.5A2.25 2.25 0 0 0 5.25 21h10.5A2.25 2.25 0 0 0 18 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25"/></svg>
-                  Contact support
-                </button>
-                <button
-                  v-if="hasRetryableFailure"
-                  type="button"
-                  class="viewer-lf-btn-secondary"
-                  data-testid="load-failed-support-link"
-                  @click="contactSupport"
-                >
+                  <svg v-if="!retryOffered" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" width="14" height="14" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 6H5.25A2.25 2.25 0 0 0 3 8.25v10.5A2.25 2.25 0 0 0 5.25 21h10.5A2.25 2.25 0 0 0 18 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25"/></svg>
                   Contact support
                 </button>
               </div>
@@ -610,6 +608,7 @@ import LicenseNoticeStrip from '@/components/Viewer/LicenseNoticeStrip.vue'
 import forgeGlobal, { getContext, openUrl } from '@/model/globals/forgeGlobal'
 import { getClientDomain, getSpaceKey } from '@/utils/ContextParameters/ContextParameters'
 import { getForgeCustomContentId } from '@/utils/viewerLoadOutcome'
+import { loadFailedReason } from '@/utils/loadFailedReason'
 import { readRetryMarker, startRetryMarker, settleRetryMarker, clearRetryMarker, reloadViewer } from '@/utils/loadFailedRetry'
 import { deeplinkHostForProductType, buildEmbedDeeplink } from '@/utils/embedDeeplink'
 import DiagramAttributionFooter from '@/components/Viewer/DiagramAttributionFooter.vue'
@@ -986,6 +985,16 @@ export default {
     },
     hasRetryableFailure() {
       return this.viewerLoadState === 'failed_with_source';
+    },
+    // null for failed_without_source, which keeps its own wording.
+    failureReason() {
+      if (!this.hasRetryableFailure) return null;
+      return loadFailedReason(this.loadError, {
+        anonymous: this.accountResolved && !this.currentAccountId,
+      });
+    },
+    retryOffered() {
+      return this.failureReason === 'temporary';
     },
     failedCustomContentId() {
       return getForgeCustomContentId();

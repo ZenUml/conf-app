@@ -31,13 +31,13 @@ async function addDiagram(createdAt = MADE, appId = APP, savedCloudId = TARGET) 
 }
 
 /** Saves one version of the diagram through the app's own writer. */
-async function save(version, savedAt) {
+async function save(version, savedAt, site = TARGET) {
   vi.mocked(getCustomContentFromConfluenceForForge).mockResolvedValue({
     id: ID, type: 'synthetic', spaceId: '7', pageId: '8', title: 'synthetic', status: 'current', createdAt: MADE,
     body: { raw: { value: 'synthetic diagram' } }, version: { number: version, authorId: 'account-1', createdAt: savedAt },
   });
   const request = new Request('https://local.invalid', { method: 'POST', headers: { 'x-forge-oauth-user': 'fake' }, body: JSON.stringify({ contentId: ID }) });
-  const response = await onRequest({ request, env, data: { forgeContext: { apiBaseUrl: `https://api.atlassian.com/ex/confluence/${TARGET}`, forgeAppId: APP } } });
+  const response = await onRequest({ request, env, data: { forgeContext: { apiBaseUrl: `https://api.atlassian.com/ex/confluence/${site}`, forgeAppId: APP } } });
   expect(response.status).toBe(200);
 }
 
@@ -155,6 +155,21 @@ describe('a diagram stays', () => {
   it.each([['Full, whose backend saves version dates later than Lite', FULL, '2026-12-26T23:59:59.999Z'], ['an unknown app', 'app-other', LATER]])('when it was made by %s', async (_name, appId, createdAt) => {
     await addDiagram(createdAt, appId);
     await expectKept('no-version-dates');
+  });
+});
+
+describe('a site that is a full copy of another: same content ID, space, page and creation date', () => {
+  it('loses nothing of the other site, which can still save its diagram', async () => {
+    await save(1, MADE, NEIGHBOUR);
+    // As a release from before migration 0053 left it.
+    for (const table of ['CustomContent', 'CustomContentVersion']) await env.DB.prepare(`UPDATE ${table} SET savedCloudId = NULL WHERE contentId = ?1`).bind(ID).run();
+    await save(2, LATER);
+    const before = await checkedRows();
+    await run({ execute: true });
+    expect(await checkedRows()).toEqual(before);
+    expect(before[0]).toMatchObject([{ cloudId: NEIGHBOUR, latestVersionNumber: 1 }]);
+    await save(3, LATER, NEIGHBOUR);
+    expect((await checkedRows())[0]).toMatchObject([{ cloudId: NEIGHBOUR, savedCloudId: NEIGHBOUR, latestVersionNumber: 3 }]);
   });
 });
 

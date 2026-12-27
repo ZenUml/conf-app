@@ -128,15 +128,19 @@ async function createOrUpdateContent(env, data, appId, macroUuid, diagramType, c
     // Persistence.ts and existing rows stay misaligned with Mixpanel forever.
     //
     // Another site can have the same content ID, and often the same space ID.
-    // Update only the row of this site, or a row not proven to be of any site
-    // (savedCloudId NULL) that holds this diagram: Confluence never changes
-    // createdAt. Otherwise the row is another site's diagram; leave it.
+    // Update only the row of this site, or a row that no save has marked
+    // (savedCloudId NULL), names no other site and holds this diagram:
+    // Confluence never changes createdAt. The date alone is not enough, because
+    // a copy of a whole site can keep it. Otherwise leave the row.
     const result = await env.DB.prepare(
-      "UPDATE CustomContent SET latestVersionNumber=?1, body=?2, createdAt=?3, title=?4, status=?5, macroUuid = COALESCE(NULLIF(?6, ''), macroUuid), diagramType = COALESCE(NULLIF(?7, ''), diagramType), cloudId = COALESCE(?11, cloudId), savedCloudId = ?11 WHERE contentId=?8 AND appId=?9 AND spaceId=?10 AND (savedCloudId = ?11 OR (savedCloudId IS NULL AND julianday(createdAt) = julianday(?3)))"
+      "UPDATE CustomContent SET latestVersionNumber=?1, body=?2, createdAt=?3, title=?4, status=?5, macroUuid = COALESCE(NULLIF(?6, ''), macroUuid), diagramType = COALESCE(NULLIF(?7, ''), diagramType), cloudId = COALESCE(?11, cloudId), savedCloudId = ?11 WHERE contentId=?8 AND appId=?9 AND spaceId=?10 AND (savedCloudId = ?11 OR (savedCloudId IS NULL AND (cloudId IS NULL OR cloudId = ?11) AND julianday(createdAt) = julianday(?3)))"
     )
     .bind(data.version.number, JSON.stringify(data.body), data.createdAt, data.title || '', data.status || '', macroUuid || '', diagramType || '', data.id, appId, data.spaceId, cloudId || null)
     .run();
     console.log('update content result:', result);
+    if (result?.meta?.changes === 0) {
+      console.warn(`CustomContent row not updated: it is not proven to be of the saving site (contentId ${data.id}, appId ${appId}, version ${data.version.number})`);
+    }
     return;
   }
 

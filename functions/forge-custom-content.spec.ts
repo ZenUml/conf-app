@@ -370,7 +370,7 @@ describe('who saved each mirrored version, and when', () => {
       bind: (...values: any[]) => ({
         first: async () => sqlite.prepare(sql).get(...values) ?? null,
         all: async () => ({ results: sqlite.prepare(sql).all(...values) }),
-        run: async () => sqlite.prepare(sql).run(...values),
+        run: async () => ({ meta: { changes: Number(sqlite.prepare(sql).run(...values).changes) } }),
       }),
     });
     return { sqlite, DB: { prepare } as unknown as D1Database };
@@ -452,7 +452,7 @@ describe('who saved each mirrored version, and when', () => {
       sqlite.prepare('UPDATE CustomContent SET savedCloudId = NULL, cloudId = ?').run(cloudId);
     };
 
-    it.each([[A, 'its own site'], [B, 'another site'], [null, 'no site']])('takes over an old row of the same diagram that names %s: %s', async (named) => {
+    it.each([[A, 'its own site'], [null, 'no site']])('takes over an old row of the same diagram that names %s: %s', async (named) => {
       const { sqlite, DB } = makeSqliteD1();
       await save(DB, 1, 'alice', A);
       asOldCode(sqlite, named);
@@ -460,6 +460,30 @@ describe('who saved each mirrored version, and when', () => {
       expect(row(sqlite)).toEqual({ title: 'Next', latestVersionNumber: 2, cloudId: A, savedCloudId: A });
       // The old version stays not proven: nothing fills it.
       expect(sqlite.prepare('SELECT savedCloudId FROM CustomContentVersion ORDER BY versionNumber').all().map((v) => v.savedCloudId)).toEqual([null, A]);
+    });
+
+    // A copy of a whole site can keep the content ID, the space ID and the creation time.
+    it('leaves an old row that names another site alone, and that site can still update it', async () => {
+      const { sqlite, DB } = makeSqliteD1();
+      await save(DB, 1, 'alice', A);
+      asOldCode(sqlite, A);
+      await save(DB, 2, 'dave', B, { title: 'copy' });
+      expect(row(sqlite)).toEqual({ title: 'Test', latestVersionNumber: 1, cloudId: A, savedCloudId: null });
+      await save(DB, 3, 'alice', A, { title: 'Next' });
+      expect(row(sqlite)).toEqual({ title: 'Next', latestVersionNumber: 3, cloudId: A, savedCloudId: A });
+    });
+
+    it('warns, without naming a site, when it leaves the row as it is', async () => {
+      const { DB } = makeSqliteD1();
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      await save(DB, 1, 'alice', A);
+      await save(DB, 2, 'alice', A);
+      expect(warn).not.toHaveBeenCalled();
+      await save(DB, 3, 'dave', B);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0].join(' ')).toContain('CustomContent row not updated');
+      expect(warn.mock.calls[0].join(' ')).not.toMatch(/aaaa-1|bbbb-2/);
+      warn.mockRestore();
     });
 
     it.each([A, B, null])('leaves an old row of another diagram alone, whatever site it names: %s', async (named) => {

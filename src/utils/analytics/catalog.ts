@@ -1422,6 +1422,9 @@ export type AnalyticsEventName =
   // "Add a diagram" clicked. Splits from byline_editor_deeplinked so an
   // intent-to-create that fails to route is still visible.
   | "byline_create_clicked"
+  // A type picked in the empty panel: it swaps the large example and does not
+  // open the editor. `macro_type` is the previewed type.
+  | "byline_example_previewed"
   // The modal routed the user to the page editor (router.navigate). Phase 1's
   // create path ends here: the macro itself is inserted with the editor's own
   // insert menu. North star = a first-ever macro_create_succeeded by an

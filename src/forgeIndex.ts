@@ -72,6 +72,7 @@ import * as renderPerf from '@/utils/analytics/renderPerf';
 import { getCachedContent, putCachedContent, hashContent } from '@/utils/renderCache/contentCacheStore';
 import { holdBackupForCachedRender, isBackupSourceConfirmed } from '@/utils/renderCache/backupSourceGate';
 import { inferLegacyDiagramType, withLegacyDiagramType } from '@/model/Diagram/legacyDiagramType';
+import { applyBylineStart } from '@/utils/byline/exampleSources';
 import { applyNewDiagramLink, applyRequestedDiagramType, diagramTypeFromModalType, readAutoConvertLink } from '@/utils/newDiagramLink';
 import { maybeGateViewerRender, awaitGateBlocking, getGateMode } from '@/utils/renderGate/maybeGateViewerRender';
 import { trackEditorMutationLifecycleEvent } from '@/utils/analytics/editorMutationTelemetry';
@@ -1210,6 +1211,8 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
         );
     doc = fromModal.doc;
     const seededType = seeded.seededType || fromModal.seededType;
+    // The byline asked for its example, or for an empty diagram.
+    if (doc && seededType) doc = applyBylineStart(doc, seededType, context, !!customContentId);
     if (seededType) {
       // Normalised, not the raw enum: DiagramType.OpenApi is 'OpenAPI', and
       // emitting it verbatim splits Mixpanel's macro_type into two buckets

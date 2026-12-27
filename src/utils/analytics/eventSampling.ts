@@ -243,6 +243,10 @@ export const OCTOBER_STOP_EVENTS = new Set<string>([
 // The reviewed core/error list is explicit so an expanded success/info
 // allowlist cannot silently reduce a protected event during this budget.
 export const OCTOBER_RETAINED_EVENTS = new Set<string>([
+  // A type previewed in the empty byline panel. Panel opens by new users run
+  // about 105 a week and each preview is one click: a few thousand a month at
+  // most. It is the only record of looking without opening the editor.
+  "byline_example_previewed",
   // Lite licence-inactive macro notice (item 236), rate 1. A click on "Copy
   // message for admin": at most a handful per site, and the notice runs only on
   // the ~25 Lite sites the uninstall-risk patrol lists. Under 100 a month.

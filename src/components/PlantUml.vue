@@ -59,7 +59,10 @@ export default {
   },
   computed: {
     plantUmlCode() {
-      return this.$store.state.diagram.diagramType === DiagramType.PlantUml && this.$store.state.diagram.plantUmlCode;
+      const { diagramType, plantUmlCode } = this.$store.state.diagram;
+      if (diagramType !== DiagramType.PlantUml || !plantUmlCode) return false;
+      // Blank lines alone are "nothing written yet", as in Mermaid.vue.
+      return plantUmlCode.trim() ? plantUmlCode : false;
     },
     isDisplayMode() {
       return this.$store.getters.isDisplayMode;
@@ -79,12 +82,6 @@ export default {
   },
   async mounted() {
     this.debouncedRender = debounce(this.fetchSvg, 500);
-    // A whitespace-only loaded body is empty even if syntax validation below
-    // rejects it. Preserve that validation/render path and report the view once.
-    if (this.plantUmlCode && this.plantUmlCode.trim() === '' && isLoadedEmptyBody(this.$store.state.diagram, DiagramType.PlantUml)) {
-      this.initialRenderTracked = true;
-      trackRenderTime('plantuml', this.isDisplayMode, 'live_render', 'none', 'empty');
-    }
     if (!this.plantUmlCode) {
       // #113: the embed viewer mounts the referenced document as stored,
       // without the main loader’s example fallback, so a wiped body

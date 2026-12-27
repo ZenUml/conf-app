@@ -6,6 +6,18 @@ import { DiagramType, NULL_DIAGRAM } from '@/model/Diagram/Diagram';
 import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
 import { callRemote } from '@/utils/requestUtil';
 import { awaitExternalIcons } from '@/utils/graph/externalIcons';
+import { useExportEngine } from '@/components/ExportModal/useExportEngine';
+import { captureBlob } from '@/model/captureBlob';
+
+vi.mock('@/model/captureBlob', () => ({ captureBlob: vi.fn(), keepsDarkSurface: vi.fn(() => false) }));
+
+/** Run a real export and read the view as it is when the DOM is photographed. */
+async function viewDuringExport<T>(node: Element, read: () => T): Promise<T | undefined> {
+  let seen: T | undefined;
+  vi.mocked(captureBlob).mockImplementationOnce(async () => { seen = read(); return null; });
+  await useExportEngine().exportDiagramToClipboard({ background: 'white' } as never, node as HTMLElement);
+  return seen;
+}
 
 // These specs check rendering, not volume: keep every macro_viewed regardless
 // of the December 2026 per-user cohort (tested in trackRenderTime.spec.ts).
@@ -276,6 +288,7 @@ describe('ForgeGraphViewer render-failure telemetry', () => {
       graph: { getGraphBounds: () => ({ width: 200, height: 120 }), view: { scale: 1 }, border: 0, setPanning: vi.fn(), panningHandler: {} },
       diagrams: [{}, {}],
       currentPage: 0,
+      addListener: vi.fn(),
       selectPage,
     }));
     mount(ForgeGraphViewer, { global: { plugins: [store] } });
@@ -343,6 +356,78 @@ describe('ForgeGraphViewer render-failure telemetry', () => {
         macro_type: 'graph',
         viewport_action: 'zoom_in',
         viewport_input: 'toolbar',
+      });
+    });
+
+    it('is exported in its opening view after a zoom, and stays zoomed', async () => {
+      const graph = graphStub();
+      const { wrapper } = await mountGraph(graph);
+      const view = () => ({ scale: graph.view.scale, ...graph.view.translate });
+      const opening = view();
+      await wrapper.get('[aria-label="Zoom in"]').trigger('click');
+      const zoomed = view();
+
+      expect(await viewDuringExport(wrapper.element, view)).toEqual(opening);
+      expect(view()).toEqual(zoomed);
+    });
+
+    describe('on another page', () => {
+      /**
+       * Two pages, changed the way GraphViewer does it: selectPage puts that
+       * page's fitted view on the graph, then fires graphChanged.
+       */
+      const mountTwoPages = async () => {
+        const graph = graphStub();
+        const listeners: (() => void)[] = [];
+        const viewer = {
+          graph,
+          diagrams: [{}, {}],
+          currentPage: 0,
+          addListener: (name: string, listener: () => void) => { if (name === 'graphChanged') listeners.push(listener); },
+          selectPage: (index: number) => {
+            viewer.currentPage = index;
+            graph.view.scaleAndTranslate(0.25, -900, -500);
+            listeners.forEach((listener) => listener());
+          },
+        };
+        window.GraphViewer = vi.fn(() => viewer);
+        const wrapper = mount(ForgeGraphViewer, { global: { plugins: [store] } });
+        await vi.waitFor(() => expect(graph.setPanning).toHaveBeenCalled());
+        Object.defineProperties(wrapper.get('.graph-viewer-canvas').element, {
+          clientWidth: { value: 200 }, clientHeight: { value: 120 },
+        });
+        const view = () => ({ scale: graph.view.scale, ...graph.view.translate });
+        return { wrapper, viewer, view };
+      };
+      const secondPage = { scale: 0.25, x: -900, y: -500 };
+      // The toolbar's page button, and a page link inside the diagram, which
+      // calls the viewer without going through this component.
+      const turns = {
+        'page buttons': async ({ wrapper }: Awaited<ReturnType<typeof mountTwoPages>>) => {
+          await wrapper.get('[aria-label="Next page"]').trigger('click');
+        },
+        'a page link in the diagram': async ({ viewer }: Awaited<ReturnType<typeof mountTwoPages>>) => {
+          viewer.selectPage(1);
+        },
+      };
+
+      it.each(Object.entries(turns))('is exported as that page opens after %s', async (_name, turn) => {
+        const pages = await mountTwoPages();
+        await pages.wrapper.get('[aria-label="Zoom in"]').trigger('click');
+
+        await turn(pages);
+
+        expect(await viewDuringExport(pages.wrapper.element, pages.view)).toEqual(secondPage);
+        expect(pages.view()).toEqual(secondPage);
+      });
+
+      it.each(Object.entries(turns))('is exported in its own opening view after a zoom, reached by %s', async (_name, turn) => {
+        const pages = await mountTwoPages();
+        await pages.wrapper.get('[aria-label="Zoom in"]').trigger('click');
+        await turn(pages);
+        await pages.wrapper.get('[aria-label="Zoom in"]').trigger('click');
+
+        expect(await viewDuringExport(pages.wrapper.element, pages.view)).toEqual(secondPage);
       });
     });
 

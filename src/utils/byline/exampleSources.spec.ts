@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import yaml from 'js-yaml'
 import { DiagramType } from '@/model/Diagram/Diagram'
@@ -42,6 +44,38 @@ describe('applyBylineStart', () => {
     [DiagramType.AsyncApi, 'code'],
   ] as const)('counts a saved, unchanged %s example as starter content, not as authored', (type, field) => {
     expect(classifyContentState({ [field]: BYLINE_EXAMPLE_SOURCES[type] }, type)).toBe('default')
+  })
+})
+
+// The preview is a drawn picture, so no test can read it. What it states is
+// copied here, and the picture is pinned: a new picture fails until these
+// figures are checked against it.
+describe('the AsyncAPI preview picture and the source it opens', () => {
+  const spec = yaml.load(BYLINE_EXAMPLE_SOURCES[DiagramType.AsyncApi]) as any
+
+  it('is the picture these figures were read from', () => {
+    const png = readFileSync('public/image/byline-example-asyncapi.png')
+    expect(createHash('sha256').update(png).digest('hex')).toBe('130084ff12231beb14583f452c472feb05b95c70caf885d100deec26dcc0d8e8')
+  })
+
+  it('has the server, channel and message counts on the picture', () => {
+    expect(Object.values(spec.servers ?? {}).map((server: any) => server.protocol)).toEqual(['kafka'])
+    expect(Object.keys(spec.channels)).toHaveLength(4)
+    expect(Object.values(spec.channels).flatMap((channel: any) => Object.keys(channel.messages))).toHaveLength(5)
+  })
+
+  it('shows the four operations on the picture, each with its one message', () => {
+    const rows = Object.values(spec.operations).map((operation: any) => {
+      const channel = spec.channels[operation.channel.$ref.split('/').pop()]
+      const messages = operation.messages?.map((m: any) => m.$ref.split('/').pop()) ?? Object.keys(channel.messages)
+      return [operation.action, channel.address, ...messages]
+    })
+    expect(rows).toEqual([
+      ['receive', 'orders/{orderId}', 'orderPlaced'],
+      ['send', 'orders/{orderId}/status', 'orderShipped'],
+      ['receive', 'payments/settled', 'paymentSettled'],
+      ['send', 'inventory/reserved', 'stockReserved'],
+    ])
   })
 })
 

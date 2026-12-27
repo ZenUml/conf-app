@@ -120,6 +120,7 @@ describe('OpenApiViewer', () => {
       });
 
       expect(wrapper.text()).toContain("This diagram isn't available");
+      expect(wrapper.text()).toContain('It may be stored on another page or site.');
       expect(wrapper.find('#swagger-ui').exists()).toBe(false);
       // Nothing SwaggerUI-related should run when there's nothing to mount.
       expect(swaggerMock.swaggerFactory).not.toHaveBeenCalled();
@@ -136,8 +137,16 @@ describe('OpenApiViewer', () => {
       await wrapper.vm.$nextTick();
 
       expect(wrapper.text()).toContain("This diagram isn't available");
+      expect(wrapper.text()).toContain('It may be stored on another page or site.');
       expect(wrapper.find('#swagger-ui').exists()).toBe(false);
       expect(swaggerMock.updateSpec).not.toHaveBeenCalled();
+    });
+
+    it('does not say the diagram is elsewhere when the reader is only rate limited', () => {
+      store.state.diagram = { ...NULL_DIAGRAM, loadError: { directFetchStatus: 'other_error', httpStatus: 429 } };
+      const wrapper = mount(OpenApiViewer, { global: { plugins: [store] } });
+      expect(wrapper.text()).toContain("Confluence couldn't load this diagram just now.");
+      expect(wrapper.text()).not.toContain('another page or site');
     });
 
     it('renders the swagger UI normally when loadError is absent (happy path unaffected)', () => {

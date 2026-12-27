@@ -233,6 +233,23 @@ describe('Editor', () => {
       expect(view.state.doc.toString()).toBe(BODY);
     });
 
+    // At the start, the next keystroke would break the diagram's first line.
+    it('leaves the cursor at the end of the moved diagram, with focus on the code', async () => {
+      store.commit('updateCode2', Example.Sequence);
+      store.commit('updateMermaidCode', Example.Mermaid);
+      const view = (shallowMount(Editor, { global: { plugins: [store] }, attachTo: document.body }).vm as any).cmView;
+
+      view.dispatch({
+        changes: { from: view.state.doc.length, insert: '\n' + FENCED },
+        userEvent: 'input.paste',
+      });
+      await settle();
+
+      expect(view.state.selection.main.head).toBe(BODY.length);
+      expect(document.activeElement).toBe(view.contentDOM);
+      document.body.innerHTML = '';
+    });
+
     it('removes the fence in the Mermaid tab', async () => {
       store.commit('updateDiagramType', DiagramType.Mermaid);
       store.commit('updateMermaidCode', '');

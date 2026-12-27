@@ -46,6 +46,7 @@ import {
   alignOf, axisOffset, bindSafariPinch, classifyWheel, createGestureGate, zoomLimits, zoomRoom,
 } from '@/utils/viewport/wheelZoom';
 import { trackViewportControl } from '@/utils/viewport/trackViewportControl';
+import { provideRestView } from '@/utils/viewport/captureRestView';
 import { endFullscreenZoomSession, rebaseFullscreenZoom, startFullscreenZoomSession } from '@/utils/viewport/fullscreenZoomSummary';
 import { wheelFallsThroughToPage } from '@/utils/viewport/surface';
 
@@ -134,6 +135,7 @@ export default {
   },
   mounted() {
     this.bindWheelZoom();
+    provideRestView(this.$refs.viewport, () => this.showRestView());
   },
   beforeUnmount() {
     endFullscreenZoomSession();
@@ -382,6 +384,30 @@ export default {
       const available = this.$refs.viewport.clientWidth;
       const width = this.inlineMaxWidth ? Math.min(available, this.inlineMaxWidth) : available;
       if (width > 0) this.$refs.viewport.style.height = `${width / this.inlineAspectRatio}px`;
+    },
+    /**
+     * The view reset() opens with, for a capture; returns the way back (see
+     * captureRestView). Written straight onto svg-pan-zoom's group: its own
+     * zoom() and pan() paint on the next animation frame, and changing its state
+     * would move the reader's view.
+     */
+    showRestView() {
+      const group = this.panZoomSvg?.querySelector('.svg-pan-zoom_viewport');
+      if (!group || !this.hasLayout()) return () => {};
+      const { width, height, viewBox } = this.panZoom.getSizes();
+      const margin = this.isFullscreenMode || !this.isDisplayMode ? 0.875 : 1;
+      const zoom = Math.min(1, margin * Math.min(width / viewBox.width, height / viewBox.height));
+      const x = (width - viewBox.width * zoom) / 2 - viewBox.x * zoom;
+      const y = (height - viewBox.height * zoom) / 2 - viewBox.y * zoom;
+      const attribute = group.getAttribute('transform');
+      const style = group.style.transform;
+      const rest = `matrix(${zoom},0,0,${zoom},${x},${y})`;
+      group.setAttribute('transform', rest);
+      group.style.transform = rest;
+      return () => {
+        group.setAttribute('transform', attribute);
+        group.style.transform = style;
+      };
     },
     reset() {
       if (!this.panZoom || !this.hasLayout()) return;

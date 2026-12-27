@@ -48,6 +48,7 @@ import {
 import { trackViewportControl } from '@/utils/viewport/trackViewportControl';
 import { endFullscreenZoomSession, rebaseFullscreenZoom, startFullscreenZoomSession } from '@/utils/viewport/fullscreenZoomSummary';
 import { wheelFallsThroughToPage } from '@/utils/viewport/surface';
+import { provideRestView } from '@/utils/viewport/captureRestView';
 
 const ZOOM_STEP = 1.2;
 /** Below this a press is a click on the diagram, not a pan. */
@@ -134,6 +135,7 @@ export default {
       this.resizeObserver.observe(this.$refs.viewport);
     }
     this.bindGestures();
+    provideRestView(this.$refs.viewport, () => this.showRestView());
   },
   beforeUnmount() {
     endFullscreenZoomSession();
@@ -211,6 +213,16 @@ export default {
       this.target.style.transformOrigin = 'top left';
       this.target.style.transform =
         `translate(${this.panX}px, ${this.panY}px) scale(${this.scale})`;
+    },
+    /** The opening view, for a capture; returns the way back (see captureRestView). */
+    showRestView() {
+      const target = this.target;
+      if (!target) return () => {};
+      const current = target.style.transform;
+      const x = this.centerOnFit ? (this.$refs.viewport.clientWidth - this.naturalWidth * this.fitScale) / 2 : 0;
+      const y = this.centerOnFit ? (this.$refs.viewport.clientHeight - this.naturalHeight * this.fitScale) / 2 : 0;
+      target.style.transform = `translate(${x}px, ${y}px) scale(${this.fitScale})`;
+      return () => { target.style.transform = current; };
     },
     /** Toolbar zoom: about the box centre. */
     zoomBy(factor) {

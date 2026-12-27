@@ -579,6 +579,8 @@
 
 **ZenUML Core 4.15.3**：从 4.13.1 升级，影响全部绘制 ZenUML 的界面以及 Mermaid 的 `zenuml` 图。画法有变的写法：单独一行的 `return` 不再吞掉下一行；`return A->B: msg` 和 `return A: msg` 画成一条返回；`X.read(in)` 画成一条消息；`ref` 或嵌套自调用之后，创建的方框与箭头对齐。版本历史预览和 Mermaid `zenuml` 用 `renderToSvg`，页面和编辑器用 HTML 渲染，两条路径要分别核对。**验证状态**：Storybook 里 38 份合成图在页面、全屏、编辑器、版本历史和 PNG 导出上与 4.13.1 对照，节点和连接只在上述写法上不同；深色主题的颜色不变。
 
+**ZenUML Core 4.17.5**：从 4.15.3 升级，影响全部绘制 ZenUML 的界面以及 Mermaid 的 `zenuml` 图。外观有意改变（事业部 2026-12-27 接受）：图标题和片段头改为左上角的小标签（45 度切角），`ref` 头加图标；没有标题的图少一条横线。布局：自调用标签不再压到生命线或边框，长标签换行（与下一参与者的间距最多撑到 240px），因此部分已有的图变宽或变高；重复 `new X()` 的 «create» 箭头不再停在空白处；被缩小显示的图下方不再多出可滚动空白；打开标签不修改就离开，不再改写 DSL。版本历史预览和 Mermaid `zenuml` 走 `renderToSvg`，页面、全屏和编辑器走 HTML 渲染，两条路径分别核对；钉的元素锚点（[F84](#f84)）和深色 PNG 底色读 Core 的 DOM 类名。
+
 **Mermaid 时序图的空行（WebKit）**：标签里的空行（`<br/><br/>`、末尾 `<br/>`）在 WebKit 量出 0 x 0，只有空格的行在所有引擎都量出 0 x 0，Mermaid 12.4.1 因此报 `svg element not in render tree`，整张图不显示。`patches/mermaid@12.4.1.patch` 在这种情况下改用全角空格量行高，两份构建（查看器和编辑器预览的 `mermaid.esm.min`、MCP 视图的 `mermaid.core`）都改；画出的文字不变，[F78](#f78) 的逐行比对不受影响。真正没有布局时仍报同一个错，`Mermaid.vue` 的等待重试不变。升级到 Mermaid 13 后删除（见 `patches/README.md`）。**验证**：`pnpm test:mermaid-engines` 在 WebKit 和 Chromium 里渲染真实组件和两份构建，由 `E2E: Viewer preview` 作业运行；它是仓库里唯一的 WebKit 测试，不经过 Confluence，不能证明 Safari 里的 Forge iframe。
 
 **Mermaid 模块的完整性**：构建把每个 Mermaid 模块的 SHA-384 写进 `index.html` 的 import map（[scripts/build/mermaid-integrity.mjs](scripts/build/mermaid-integrity.mjs)）。没有哈希时，Firefox 会把正文前就断线的压缩响应当成完整的空模块，之后同一 iframe 的 Mermaid 都画不出；有哈希时浏览器拒收。`loadMermaid` 的重试能否重新下载取决于 Firefox 版本：161 和 162 会重新下载并画出；148 记住失败的加载，不再下载，该 iframe 的 Mermaid 仍画不出，结果与没有哈希时相同；中间版本未实测。哈希与线上文件不一致时，所有浏览器都画不出 Mermaid。浏览器把空响应当完整文件缓存时，重试仍会失败；排版模块断线时第一张仍失败，重画可恢复。Mermaid 模块失败时 `viewer_load_failed` 报固定文字、模块文件名和下载情况，不报完整地址（[moduleFailure.ts](src/utils/mermaid/moduleFailure.ts)）；这些值能说明模块是空的，不能说明为什么空。**验证状态**：`pnpm test:mermaid-engines` 在 Chromium、WebKit、Firefox 里通过；官方 Firefox 161 和 162 本地断线实测。线上读者遇到的原因未证实。
@@ -708,6 +710,8 @@
 **交互面**：`inline-viewer` ↗；`fullscreen-viewer` ↗；`export-workspace` ●；`embedded-viewer` G；`page-editor-preview` G。
 
 **契约与边界**：内联入口通过更大 Forge modal 承载，已有全屏查看器原位打开；关闭临时 export host 会关闭该宿主。普通格式不能向 AsyncAPI raw fullscreen 自动继承同一导出动作。AsyncAPI 内联 Export 仍交到 fullscreen modal，但 raw AsyncApiViewer 不消费 openExport，也没有 ExportWorkspace；规范仍可渲染。**待 UI 验证**：该按钮交接后的画面及导出结果。
+
+**缩放或平移后的导出**（F23、F34）：全屏里放大、拖动过的 ZenUML、Mermaid、PlantUML、Graph，导出预览和下载都是打开时的完整视图，屏幕上的缩放位置不变。截图直接读页面 DOM，所以每个视口在 [captureRestView](src/utils/viewport/captureRestView.ts) 登记"回到初始视图"，新增视口要同样登记，否则只导出可见区域。**验证状态**：三个视口的组件单测；`tests/export-modal/export-modal.spec.ts` 用时序图比对真实下载的 PNG。Confluence 里的导出**待 UI 验证**。
 
 **时序图截图与页面一致**（F34、F37、F38、F39、F59）：所有截图都经 [captureBlob](src/model/captureBlob.ts#L249)。html-to-image 从 1.11.12 起不给内嵌 SVG 的子元素写样式，所以 [sequenceSvgPaintCss](src/model/captureBlob.ts#L61) 把 Core 只用类名上色的规则（自调用折线、分组虚线框）写进截图。[清成透明的只有画布和外框](src/model/captureBlob.ts#L121)；REF 框、REF 标签和条件文字保留底色，在透明底导出里也不透明。Core 若改用新的类名给 SVG 子元素上色，要同步这里。同一段样式还隐藏截图里的滚动条：站点上的导出宿主给图元素 `overflow: auto`，内容比盒子高 1px 时，PNG 右侧曾多出一条灰色滚动条。只影响含 `.zenuml` 的截图，其他图种原样返回。**验证状态**：`captureBlob.spec.ts` 检查样式；`tests/export-modal/export-modal.spec.ts` 在 Chromium 里按像素检查自调用、分组、REF、白底和透明底。Confluence 里的导出**待 UI 验证**。
 

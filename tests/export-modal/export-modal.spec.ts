@@ -1046,7 +1046,7 @@ test('a Sequence PNG matches the page for self-calls, groups and REF', async ({ 
     const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
     const loop = box('.message.self svg.arrow > path');
     const group = box('.zenuml .stroke-skin-group');
-    const refLabel = box('.fragment-ref .polygon-content');
+    const refLabel = box('.fragment-ref .frame-tab');
     const frame = box('.zenuml .frame');
     const onWhite = await read('white');
     const onTransparent = await read();
@@ -1063,7 +1063,8 @@ test('a Sequence PNG matches the page for self-calls, groups and REF', async ({ 
   expect.soft(pixels.loopInside, 'inside of the self-call loop').toBeGreaterThan(240);
   expect.soft(pixels.loopRightEdge, 'line of the self-call loop').toBeLessThan(120);
   expect.soft(pixels.groupLeftEdge, 'dashed outline of the group').toBeLessThan(180);
-  expect.soft(pixels.refLabelCorner, 'background of the REF label').toBeGreaterThan(240);
+  // Core 4.17 draws the REF header as a light grey tab; a lost fill comes out black.
+  expect.soft(pixels.refLabelCorner, 'background of the REF label').toBeGreaterThan(230);
   expect.soft(pixels.frameOnWhite).toEqual({ darkest: 255, alpha: 255 });
   expect.soft(pixels.frameOnTransparent.alpha, 'frame on a transparent background').toBe(0);
 });
@@ -1158,3 +1159,43 @@ for (const sandbox of ['seq-fullscreen', 'mermaid-fullscreen']) {
     expect(await page.evaluate(() => (window as unknown as { previewCaptures: number }).previewCaptures)).toBe(0);
   });
 }
+
+// ─── Zoomed viewport ───
+//
+// The capture photographs the live DOM, so a zoomed or panned Fullscreen view
+// used to be exported as is: only the part on screen reached the PNG.
+test.describe('Export PNG from a zoomed viewport', () => {
+  // Small enough that each sandbox diagram opens scaled down, so it can zoom in.
+  test.use({ viewport: { width: 640, height: 400 } });
+
+  async function downloadPng(page: Page): Promise<Buffer> {
+    await openExportModal(page);
+    const [download] = await Promise.all([page.waitForEvent('download'), exportButton(page).click()]);
+    await expect(page.locator('.export-modal-backdrop')).toHaveCount(0);
+    return readFileSync((await download.path())!);
+  }
+
+  // Sequence only: it is the sandbox fixture large enough to zoom. The SVG and
+  // Graph viewports have the same check in their component specs.
+  test('the export is the whole diagram, and the zoom stays', async ({ page }) => {
+    await waitForViewerReady(page);
+    const zoomIn = page.getByRole('button', { name: 'Zoom in' });
+    await expect(zoomIn, 'the fixture must have room to zoom').toBeEnabled({ timeout: 10000 });
+    const atRest = await downloadPng(page);
+
+    while (await zoomIn.isEnabled()) await zoomIn.click();
+    // Pan too: a centred zoom and a panned one must both export whole.
+    await page.mouse.move(320, 250);
+    await page.mouse.down();
+    await page.mouse.move(200, 180, { steps: 5 });
+    await page.mouse.up();
+    const diagram = page.locator('.zenuml > div').first();
+    const zoomedTransform = await diagram.evaluate((el: HTMLElement) => el.style.transform);
+
+    const zoomed = await downloadPng(page);
+
+    expect(readPngSize(zoomed)).toEqual(readPngSize(atRest));
+    expect(zoomed.equals(atRest), 'zoomed export must match the export at rest').toBe(true);
+    expect(await diagram.evaluate((el: HTMLElement) => el.style.transform), 'the view on screen is unchanged').toBe(zoomedTransform);
+  });
+});

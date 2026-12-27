@@ -3,6 +3,18 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import DiagramViewport from '@/components/Viewer/DiagramViewport.vue';
 import svgPanZoom from 'svg-pan-zoom';
 import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
+import { useExportEngine } from '@/components/ExportModal/useExportEngine';
+import { captureBlob } from '@/model/captureBlob';
+
+vi.mock('@/model/captureBlob', () => ({ captureBlob: vi.fn(), keepsDarkSurface: vi.fn(() => false) }));
+
+/** Run a real export and read the view as it is when the DOM is photographed. */
+async function viewDuringExport<T>(node: Element, read: () => T): Promise<T | undefined> {
+  let seen: T | undefined;
+  vi.mocked(captureBlob).mockImplementationOnce(async () => { seen = read(); return null; });
+  await useExportEngine().exportDiagramToClipboard({ background: 'white' } as never, node as HTMLElement);
+  return seen;
+}
 
 vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({
   trackAnalyticsEvent: vi.fn(),
@@ -82,6 +94,21 @@ describe('DiagramViewport initial zoom', () => {
     wrapper.vm.fitAxis('width');
     expect(panZoom.zoom).toHaveBeenLastCalledWith(1.6);
     expect(panZoom.center).toHaveBeenCalledTimes(2);
+  });
+
+  it('is exported in its opening view after a zoom, and stays zoomed', async () => {
+    const wrapper = mount(DiagramViewport, {
+      props: { html: '<svg viewBox="0 0 1000 200"><g class="svg-pan-zoom_viewport"></g></svg>', macroType: 'mermaid', label: 'Mermaid' },
+      global: { mocks: { $store: { getters: { isDisplayMode: true } } } },
+    });
+    await wrapper.vm.attach();
+    panZoom.getSizes.mockReturnValue({ realZoom: 2, width: 800, height: 300, viewBox: { x: 0, y: 0, width: 1000, height: 200 } } as any);
+    const group = wrapper.get('.svg-pan-zoom_viewport').element;
+    group.setAttribute('transform', 'matrix(2,0,0,2,-600,-40)');
+
+    // Fitted to the 800px box and centred in its height.
+    expect(await viewDuringExport(wrapper.element, () => group.getAttribute('transform'))).toBe('matrix(0.8,0,0,0.8,0,70)');
+    expect(group.getAttribute('transform')).toBe('matrix(2,0,0,2,-600,-40)');
   });
 
   it('shrinks a diagram the editor pane enlarged back to 1:1', async () => {

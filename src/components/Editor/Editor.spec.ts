@@ -185,6 +185,17 @@ describe('Editor', () => {
     wrapper.unmount();
   });
 
+  it('reports no syntax error for a blank Mermaid body', async () => {
+    vi.useFakeTimers();
+    store.commit('updateDiagramType', DiagramType.Mermaid);
+    store.commit('updateMermaidCode', '\n');
+    validationMocks.mermaid.mockResolvedValue({ valid: false, error: 'No diagram type detected', location: null });
+    shallowMount(Editor, { global: { plugins: [store] } });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(validationMocks.mermaid).not.toHaveBeenCalled();
+    expect(store.state.error).toBeNull();
+  });
+
   describe('pasting Mermaid', () => {
     const BODY = `sequenceDiagram
   autonumber

@@ -1,3 +1,4 @@
 chromium moved {"focus":true,"line":"flowchart TD","visible":true,"toast":true}
-chromium typed {"last":"    S59[Step 59] --> S60[Step 60]","brokeFirstLine":true,"focus":true,"line":"%% typedflowchart TD","visible":true,"toast":false}
-chromium switched-back {"focus":true,"line":"%% typedflowchart TD","visible":true,"toast":false}
+chromium syntax-error 1
+chromium typed {"last":"    S59[Step 59] --> S60[Step 60]","brokeFirstLine":true,"focus":true,"line":"; S60 --> S61flowchart TD","visible":true,"toast":false}
+chromium switched-back {"focus":true,"line":"; S60 --> S61flowchart TD","visible":true,"toast":false}

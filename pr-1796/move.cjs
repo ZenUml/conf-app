@@ -23,10 +23,11 @@ const [engine, tag, out] = process.argv.slice(2);
   await p.keyboard.press('Control+v'); await p.waitForTimeout(1500);
   console.log(engine, 'moved', JSON.stringify(await cursor()));
   await p.screenshot({ path: `${out}/${tag}-${engine}-moved.png` });
-  await p.keyboard.type(' %% typed'); await p.waitForTimeout(900);
+  await p.keyboard.type('; S60 --> S61'); await p.waitForTimeout(3000);
+  console.log(engine, 'syntax-error', await p.getByText('Syntax error').count());
   const lines = async () => p.evaluate(() => [...document.querySelectorAll('.cm-line')].map(l => l.textContent));
   const l = await lines();
-  console.log(engine, 'typed', JSON.stringify({ last: l[l.length - 1], brokeFirstLine: l[0] !== undefined && /typed/.test(l[0]), ...(await cursor()) }));
+  console.log(engine, 'typed', JSON.stringify({ last: l[l.length - 1], brokeFirstLine: l[0] !== undefined && /S61/.test(l[0]), ...(await cursor()) }));
   await p.screenshot({ path: `${out}/${tag}-${engine}-typed.png` });
   // A tab switch by hand keeps the cursor where the user left it.
   await tab('Sequence'); await tab('Mermaid'); await p.locator('.cm-content').focus(); await p.waitForTimeout(400);

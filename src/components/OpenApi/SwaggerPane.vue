@@ -18,7 +18,7 @@ let unsubscribe: (() => void) | undefined
 let paste: { text: string; before: string; at: number } | undefined
 
 const validate = debounce(async (source: string, version: number) => {
-  if (!source) return
+  if (!source?.trim()) return
   const result = await validateOpenApiSpec(source)
   if (revision === version && store.state.diagram.code === source) {
     store.dispatch('updateError', result.error)

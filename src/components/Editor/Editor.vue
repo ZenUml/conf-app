@@ -52,7 +52,9 @@ const onEditorCodeChange = (newCode) => {
 let validationRevision = 0;
 const debouncedValidate = debounce(async (newCode, revision) => {
   let result;
-  if (!newCode || diagramType.value === DiagramType.Markdown) {
+  // Blank lines alone are "nothing written yet" (a byline start from scratch
+  // opens that way), not a syntax error.
+  if (!newCode?.trim() || diagramType.value === DiagramType.Markdown) {
     result = { error: null };
   } else if(diagramType.value===DiagramType.Mermaid){
     result = await validateMermaidSyntax(newCode);

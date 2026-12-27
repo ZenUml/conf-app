@@ -204,6 +204,72 @@ describe('unpublished edits', () => {
     expect(pages['1'].version).toBe(2);
     expect(lastStats()).toMatchObject({ pagesSkippedUnpublishedEdits: 1, pagesFailed: 0, macrosConverted: 0 });
   });
+
+  /** The same JSON with the keys of every object written in the opposite order. */
+  const reorder = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(reorder);
+    if (!value || typeof value !== 'object') return value;
+    return Object.fromEntries(Object.entries(value).toReversed().map(([k, v]) => [k, reorder(v)]));
+  };
+  const heading = { type: 'heading', attrs: { level: 1, localId: 'h' }, content: [{ type: 'text', text: 'Plan' }] };
+  const published = JSON.parse(doc(heading, liteMacro('101', 'a')));
+  const addPublished = (draft: unknown) => {
+    addPage('1', JSON.stringify(published));
+    addLite('101', 'A-->B');
+    pages['1'].draft = { title: 'Page 1', adf: JSON.stringify(draft) };
+  };
+  const expectUntouched = () => {
+    expect(pages['1']).toMatchObject({ version: 1, adf: JSON.stringify(published) });
+    expect(fullCopies()).toHaveLength(0);
+    expect(lastStats()).toMatchObject({ pagesSucceeded: 0, macrosConverted: 0 });
+  };
+
+  it.each([
+    ['top-level', { content: published.content, version: published.version, type: published.type }],
+    ['nested', { ...published, content: reorder(published.content) }],
+  ])('converts a page whose draft differs only in %s key order', async (_what, draft) => {
+    addPublished(draft);
+    expect(pages['1'].draft!.adf).not.toBe(pages['1'].adf);
+    await runConversionTick();
+    expect(referencedIds('1')).toEqual([fullCopies()[0].id]);
+    expect(lastStats()).toMatchObject({ pagesSucceeded: 1, pagesSkippedUnpublishedEdits: 0, macrosConverted: 1 });
+  });
+
+  const [title, macro] = published.content;
+  it.each([
+    ['array order', { ...published, content: [macro, title] }],
+    ['text', { ...published, content: [{ ...title, content: [{ type: 'text', text: 'Plans' }] }, macro] }],
+    ['attribute', { ...published, content: [{ ...title, attrs: { ...title.attrs, level: 2 } }, macro] }],
+    ['extra key', { ...published, content: [{ ...title, marks: [] }, macro] }],
+    ['missing key', { ...published, content: [{ ...title, attrs: { level: 1 } }, macro] }],
+  ])('leaves a page alone when its draft differs in %s', async (_what, draft) => {
+    addPublished(reorder(draft));
+    await runConversionTick();
+    expectUntouched();
+    expect(lastStats()).toMatchObject({ pagesSkippedUnpublishedEdits: 1 });
+  });
+
+  it.each([
+    ['draft', () => { pages['1'].draft!.adf = 'not json'; }],
+    ['published body', () => { pages['1'].adf = 'not json'; }],
+  ])('writes nothing when the %s cannot be parsed', async (_what, corrupt) => {
+    addPublished(published);
+    corrupt();
+    const before = JSON.stringify([pages, contents]);
+    await runConversionTick();
+    expect(JSON.stringify([pages, contents])).toBe(before);
+    expect(lastStats()).toMatchObject({ pagesFailed: 1, pagesSucceeded: 0, macrosConverted: 0 });
+  });
+
+  it('publishes when only the key order of the draft changes while the copies are made', async () => {
+    addPublished(published);
+    intercept = (method, _path, when) => {
+      if (method === 'POST' && when === 'after') pages['1'].draft!.adf = JSON.stringify(reorder(published));
+    };
+    await runConversionTick();
+    expect(referencedIds('1')).toEqual([fullCopies()[0].id]);
+    expect(lastStats()).toMatchObject({ pagesSucceeded: 1, macrosConverted: 1 });
+  });
 });
 
 describe('a page that is no longer current', () => {

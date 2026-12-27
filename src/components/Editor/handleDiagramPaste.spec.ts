@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { nextTick } from 'vue';
 import store from '@/model/store2/';
 import { DiagramType } from '@/model/Diagram/Diagram';
 import Example from '@/utils/sequence/Example';
@@ -205,6 +206,36 @@ describe('createDiagramPasteHandler', () => {
   });
 });
 
+describe('createDiagramPasteHandler, Undo of the move', () => {
+  beforeEach(() => {
+    vi.mocked(trackAnalyticsEvent).mockReset();
+    setStore(Example.Sequence, Example.Mermaid);
+  });
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  // Undo writes both bodies back as they were, so it must not outlive an edit.
+  it.each([
+    ['the moved diagram', 'updateMermaidCode', `${BODY}\n  GW->>R: more`],
+    ['the Sequence code', 'updateCode2', 'A.more()'],
+  ])('takes the toast away once %s is edited', (_name, action, edited) => {
+    createDiagramPasteHandler(store)(report());
+    store.dispatch('updateMermaidCode', BODY);
+    expect(actionButton()).not.toBeNull();
+    store.dispatch(action, edited);
+    expect(actionButton()).toBeNull();
+  });
+
+  it('hands focus back to the code area after Undo', async () => {
+    const focusEditor = vi.fn();
+    createDiagramPasteHandler(store, focusEditor)(report());
+    actionButton()!.click();
+    await nextTick();
+    expect(focusEditor).toHaveBeenCalledOnce();
+  });
+});
+
 describe('createDiagramPasteHandler, example replaced', () => {
   const replaced = () =>
     report({
@@ -248,6 +279,14 @@ describe('createDiagramPasteHandler, example replaced', () => {
     expect(actionButton()).not.toBeNull();
     store.dispatch('updateMermaidCode', `${FLOW}\n    D --> E`);
     expect(actionButton()).toBeNull();
+  });
+
+  it('hands focus back to the code area after Undo', async () => {
+    const focusEditor = vi.fn();
+    createDiagramPasteHandler(store, focusEditor)(replaced());
+    actionButton()!.click();
+    await nextTick();
+    expect(focusEditor).toHaveBeenCalledOnce();
   });
 
   it('announces the replacement, so the example title can go too', () => {

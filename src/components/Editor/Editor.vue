@@ -78,7 +78,7 @@ watch([code, diagramType], ([newCode]) => {
   debouncedValidate(newCode, validationRevision);
 }, { immediate: true });
 
-const existingPasteHandler = createDiagramPasteHandler(store);
+const existingPasteHandler = createDiagramPasteHandler(store, focusEditor);
 const repairSession = getRepairSession(store);
 const handleDiagramPaste = (report) => {
   existingPasteHandler(report);
@@ -131,7 +131,12 @@ function focusIfIdle() {
   if (!view || !isNewDiagram() || (active && active !== document.body)) return;
   const untouched = !code.value?.trim() || (diagramType.value === DiagramType.Mermaid &&
     classifyContentState(store.state.diagram, DiagramType.Mermaid) === 'default');
-  if (!untouched) return;
+  if (untouched) focusEditor();
+}
+
+function focusEditor() {
+  const view = cmView.value;
+  if (!view) return;
   // Focus we moved must not trap Tab: it keeps moving through the page until
   // the first other key or a click (CodeMirror would indent with it).
   view.setTabFocusMode(Number.MAX_SAFE_INTEGER);

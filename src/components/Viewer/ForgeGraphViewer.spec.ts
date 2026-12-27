@@ -6,6 +6,18 @@ import { DiagramType, NULL_DIAGRAM } from '@/model/Diagram/Diagram';
 import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
 import { callRemote } from '@/utils/requestUtil';
 import { awaitExternalIcons } from '@/utils/graph/externalIcons';
+import { useExportEngine } from '@/components/ExportModal/useExportEngine';
+import { captureBlob } from '@/model/captureBlob';
+
+vi.mock('@/model/captureBlob', () => ({ captureBlob: vi.fn(), keepsDarkSurface: vi.fn(() => false) }));
+
+/** Run a real export and read the view as it is when the DOM is photographed. */
+async function viewDuringExport<T>(node: Element, read: () => T): Promise<T | undefined> {
+  let seen: T | undefined;
+  vi.mocked(captureBlob).mockImplementationOnce(async () => { seen = read(); return null; });
+  await useExportEngine().exportDiagramToClipboard({ background: 'white' } as never, node as HTMLElement);
+  return seen;
+}
 
 // These specs check rendering, not volume: keep every macro_viewed regardless
 // of the December 2026 per-user cohort (tested in trackRenderTime.spec.ts).
@@ -344,6 +356,18 @@ describe('ForgeGraphViewer render-failure telemetry', () => {
         viewport_action: 'zoom_in',
         viewport_input: 'toolbar',
       });
+    });
+
+    it('is exported in its opening view after a zoom, and stays zoomed', async () => {
+      const graph = graphStub();
+      const { wrapper } = await mountGraph(graph);
+      const view = () => ({ scale: graph.view.scale, ...graph.view.translate });
+      const opening = view();
+      await wrapper.get('[aria-label="Zoom in"]').trigger('click');
+      const zoomed = view();
+
+      expect(await viewDuringExport(wrapper.element, view)).toEqual(opening);
+      expect(view()).toEqual(zoomed);
     });
 
     it('turns on drag-to-pan once the graph is rendered', async () => {

@@ -1,6 +1,18 @@
 import { mount, enableAutoUnmount } from '@vue/test-utils';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import DiagramTransformViewport from '@/components/Viewer/DiagramTransformViewport.vue';
+import { useExportEngine } from '@/components/ExportModal/useExportEngine';
+import { captureBlob } from '@/model/captureBlob';
+
+vi.mock('@/model/captureBlob', () => ({ captureBlob: vi.fn(), keepsDarkSurface: vi.fn(() => false) }));
+
+/** Run a real export and read the view as it is when the DOM is photographed. */
+async function viewDuringExport<T>(node: Element, read: () => T): Promise<T | undefined> {
+  let seen: T | undefined;
+  vi.mocked(captureBlob).mockImplementationOnce(async () => { seen = read(); return null; });
+  await useExportEngine().exportDiagramToClipboard({ background: 'white' } as never, node as HTMLElement);
+  return seen;
+}
 
 vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({
   trackAnalyticsEvent: vi.fn(),
@@ -63,6 +75,19 @@ describe('DiagramTransformViewport', () => {
       delete (HTMLElement.prototype as unknown as Record<string, unknown>)[prop];
     }
     delete (window as { forgeGlobal?: unknown }).forgeGlobal;
+  });
+
+  it('is exported in its opening view after a zoom, and stays zoomed', async () => {
+    const wrapper = mountViewport(false);
+    await wrapper.vm.layout();
+    const rendered = () => (wrapper.get('.rendered').element as HTMLElement).style.transform;
+    const opening = rendered();
+    wrapper.vm.zoomIn();
+    const zoomed = rendered();
+    expect(zoomed).not.toBe(opening);
+
+    expect(await viewDuringExport(wrapper.element, rendered)).toBe(opening);
+    expect(rendered()).toBe(zoomed);
   });
 
   it('scales a diagram down to the box width', async () => {

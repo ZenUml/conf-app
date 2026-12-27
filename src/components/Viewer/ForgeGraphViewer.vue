@@ -59,6 +59,7 @@ import {
 import { trackViewportControl } from "@/utils/viewport/trackViewportControl";
 import { endFullscreenZoomSession, startFullscreenZoomSession } from "@/utils/viewport/fullscreenZoomSummary";
 import { wheelFallsThroughToPage } from "@/utils/viewport/surface";
+import { provideRestView } from "@/utils/viewport/captureRestView";
 
 /** The step DrawIO's own toolbar zoom uses (mxGraph zoomFactor). */
 const GRAPH_ZOOM_STEP = 1.2;
@@ -91,6 +92,7 @@ export default {
       // auto-fit last produced (it refits on resize), so it is re-read each time.
       userMoved: false,
       openScale: 1,
+      openTranslate: null,
       // view.scale is not reactive; mirrored here for the toolbar's limits.
       currentScale: 1,
       alignX: 0.5,
@@ -242,6 +244,7 @@ export default {
         this.enablePanning();
         this.enableWheelZoom();
         this.graphRendered = true;
+        provideRestView(container, () => this.showRestView());
         // No-op outside Fullscreen and in the Export PNG host; see fullscreenZoomSummary.ts.
         if (this.showZoomControls) {
           startFullscreenZoomSession({
@@ -331,7 +334,21 @@ export default {
       const view = this.graphViewer?.graph?.view;
       if (this.userMoved || !(view?.scale > 0)) return;
       this.openScale = view.scale;
+      this.openTranslate = { x: view.translate.x, y: view.translate.y };
       this.captureAlign();
+    },
+    /** The opening view, for a capture; returns the way back (see captureRestView). */
+    showRestView() {
+      const view = this.graphViewer?.graph?.view;
+      if (!this.userMoved || !this.openTranslate || !(view?.scale > 0)) return () => {};
+      const scale = view.scale;
+      const { x, y } = view.translate;
+      view.scaleAndTranslate(this.openScale, this.openTranslate.x, this.openTranslate.y);
+      this.updateCaptureBox();
+      return () => {
+        view.scaleAndTranslate(scale, x, y);
+        this.updateCaptureBox();
+      };
     },
     captureAlign() {
       const graph = this.graphViewer?.graph;

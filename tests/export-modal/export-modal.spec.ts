@@ -1199,3 +1199,42 @@ test.describe('Export PNG from a zoomed viewport', () => {
     expect(await diagram.evaluate((el: HTMLElement) => el.style.transform), 'the view on screen is unchanged').toBe(zoomedTransform);
   });
 });
+
+// ─── Graph drag-to-pan, then export ───
+
+test.describe('Graph export after a drag', () => {
+  /** The preview's data URL: two equal captures of the same view are identical. */
+  async function exportPreview(page: Page): Promise<string> {
+    await page.getByRole('button', { name: 'Export PNG' }).click();
+    await previewImageSize(page);
+    const src = await page.locator('img[alt="Diagram preview"]').getAttribute('src');
+    await page.getByRole('button', { name: 'Close export' }).click();
+    await expect(page.locator('img[alt="Diagram preview"]')).toHaveCount(0);
+    return src!;
+  }
+
+  // A graph smaller than its box cannot move, so every one of these drags has to
+  // leave the diagram where it was, on screen and in the PNG.
+  for (const [release, dx, dy] of [['on the graph', -40, -10], ['off the graph', -220, -200]] as const) {
+    test(`is the whole diagram after a drag released ${release}`, async ({ page }) => {
+      await page.goto(`${TEST_URL}?outputType=display&sandbox=graph-small-fullscreen`, { waitUntil: 'networkidle' });
+      const graph = page.locator('.graph-viewer-canvas');
+      await expect(graph.locator('svg')).toBeVisible({ timeout: 15000 });
+      await page.waitForTimeout(1000);
+      const box = (await graph.boundingBox())!;
+      const view = () => graph.locator('svg > g').first().getAttribute('transform');
+      const openingView = await view();
+      const opening = await exportPreview(page);
+
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + dx, y + dy, { steps: 6 });
+      await page.mouse.up();
+
+      expect(await view()).toBe(openingView);
+      expect(await exportPreview(page)).toBe(opening);
+    });
+  }
+});

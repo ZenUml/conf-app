@@ -29,6 +29,9 @@ SKILL_DIR = Path(__file__).resolve().parent.parent
 SKILLS_DIR = SKILL_DIR.parent
 MP_QUERY = SKILLS_DIR / "mixpanel" / "scripts" / "mp_query.py"
 SNAPSHOT_REL = Path(".claude/skills/marketplace/scripts/marketplace.db")
+sys.path.insert(0, str(SKILL_DIR.parents[2] / "scripts" / "site-proof"))
+import site_proof  # noqa: E402
+
 SAMPLING_REL = Path("src/utils/analytics/eventSampling.ts")
 BUDGET_REL = Path("src/lib/octoberBudgetWindow.js")
 CATALOG_REL = Path("src/utils/analytics/catalog.ts")
@@ -191,7 +194,7 @@ def load_extra(path):
 # Coverage
 # ---------------------------------------------------------------------------
 
-STATUSES = ("found", "empty", "not_queried", "unavailable", "missing")
+STATUSES = ("found", "empty", "withheld", "not_queried", "unavailable", "missing")
 
 
 def coverage(source, status, n=0, detail=""):
@@ -200,10 +203,11 @@ def coverage(source, status, n=0, detail=""):
     return {"source": source, "status": status, "n": n, "detail": detail}
 
 
-def classify_result(source, n=None, error=None, skipped=None, missing=None, note=""):
+def classify_result(source, n=None, error=None, skipped=None, missing=None, note="", withheld=0):
     """One result -> one coverage row. Precedence: skipped, missing, error, rows.
 
     An error is never reported as empty, and a table that is gone is `missing`, not empty.
+    `withheld` rows exist but their site is not proven: with no other row the table is `withheld`, not empty.
     """
     if skipped:
         return coverage(source, "not_queried", 0, skipped)
@@ -213,7 +217,7 @@ def classify_result(source, n=None, error=None, skipped=None, missing=None, note
         return coverage(source, "unavailable", 0, error)
     if n:
         return coverage(source, "found", n, note)
-    return coverage(source, "empty", 0, note)
+    return coverage(source, "withheld" if withheld else "empty", 0, note)
 
 
 def coverage_label(c):
@@ -221,6 +225,7 @@ def coverage_label(c):
     return {
         "found": f"rows found ({c['n']})" + detail,
         "empty": "queried, empty" + detail,
+        "withheld": "queried, no row proven to be of this site" + detail,
         "not_queried": f"not queried ({c['detail']})",
         "unavailable": f"unavailable ({c['detail']})",
         "missing": f"missing ({c['detail']})",
@@ -228,9 +233,9 @@ def coverage_label(c):
 
 
 def queried_ok(cov_list, source_prefix):
-    """True when every coverage row for the source ran (found or empty)."""
+    """True when every coverage row for the source ran (found, empty or withheld)."""
     rel = [c for c in cov_list if c["source"] == source_prefix or c["source"].startswith(source_prefix + ":")]
-    return bool(rel) and all(c["status"] in ("found", "empty") for c in rel)
+    return bool(rel) and all(c["status"] in ("found", "empty", "withheld") for c in rel)
 
 
 # ---------------------------------------------------------------------------
@@ -537,6 +542,7 @@ def _blocked(col):
 # times: (column, event name); event_col + prefix builds the event from a column instead.
 # bound: column used to bound the SQL window (default: first time column); epoch columns
 # are INTEGER ms/s. small: table is small enough that an unindexed scan is allowed.
+# unproven: SQL for the reason why the site of a row `c` is not proven; rows with a reason are counted, not returned.
 TABLE_SPECS = [
     {"table": "AnalyticsEventFact", "keys": [("clientDomain", "domain"), ("cloudId", "cloud")], "times": [("eventTime", None)],
      "event_col": "event", "bound": "eventDate", "props": {"action": "action", "category": "eventCategory", "diagram_type": "diagramType",
@@ -549,7 +555,9 @@ TABLE_SPECS = [
      "event_col": "eventType", "prefix": "connect_installation_", "small": True,
      "props": {"addon_key": "key", "product_type": "productType"}},
     {"table": "CustomContent", "keys": [("cloudId", "cloud")], "times": [("createdAt", "custom_content_created")], "windowed": False,
-     "props": {"content_id": "contentId", "title": "title", "diagram_type": "diagramType", "latest_version": "latestVersionNumber",
+     "unproven": site_proof.UNPROVEN,
+     # no diagramType: a save without it keeps the old value, which can be of another site
+     "props": {"content_id": "contentId", "title": "title", "latest_version": "latestVersionNumber",
                "page_id": "pageId", "space_id": "spaceId", "status": "status", "type": "type"}},
     {"table": "FeedbackReport", "keys": [("cloudId", "cloud"), ("clientDomain", "domain")], "times": [("createdAt", "feedback_report")],
      "props": {"surface": "surface", "host_module": "hostModule", "diagram_type": "diagramType", "content_id": "contentId",
@@ -570,6 +578,7 @@ TABLE_SPECS = [
     {"table": "MagicWriteback", "keys": [("cloudId", "cloud")], "times": [("createdAt", "magic_writeback_stored")],
      "props": {"content_id": "contentId", "expires_at": "expiresAt"}},
     {"table": "ArchitectureTokenOccurrence", "keys": [("cloudId", "cloud")], "times": [("indexedAt", "architecture_token_indexed")],
+     "unproven": site_proof.TOKEN_UNPROVEN,
      "props": {"content_id": "contentId", "decl_kind": "declKind", "run_id": "runId", "version": "contentVersion"}},
     {"table": "title_draft", "keys": [("cloud_id", "cloud")], "times": [("requested_at", "title_draft_requested"), ("generated_at", "title_draft_generated")],
      "props": {"status": "status", "kind": "kind", "confidence": "confidence", "page_id": "page_id"}},
@@ -667,7 +676,8 @@ def _time_predicate(col, declared, window):
     return " AND ".join(parts)
 
 
-def build_query(spec, schema_entry, strategy, key_col, kind, ids, window, cap=D1_ROW_CAP):
+def build_query(spec, schema_entry, strategy, key_col, kind, ids, window, cap=D1_ROW_CAP, withheld=False):
+    """The rows of one table, or with `withheld` the number of rows left out, by reason."""
     cols = schema_entry["cols"]
     wanted = {c for c, _ in spec["times"]}
     wanted |= {c for c in spec["props"].values()}
@@ -691,8 +701,15 @@ def build_query(spec, schema_entry, strategy, key_col, kind, ids, window, cap=D1
             pred = _time_predicate(bound, cols[bound], window)
             if pred:
                 where.append(pred)
+    table = spec["table"]
+    if spec.get("unproven"):
+        table += " c"
+        if withheld:
+            return (f"SELECT reason, count(*) AS n FROM (SELECT {spec['unproven']} AS reason FROM {table} WHERE {' AND '.join(where)}) "
+                    "WHERE reason IS NOT NULL GROUP BY reason ORDER BY reason")
+        where.append(f"{spec['unproven']} IS NULL")
     order = spec.get("bound") or time_cols[0]
-    return (f"SELECT {', '.join(select)} FROM {spec['table']} WHERE {' AND '.join(where)} "
+    return (f"SELECT {', '.join(select)} FROM {table} WHERE {' AND '.join(where)} "
             f"ORDER BY {order if order in cols else time_cols[0]} DESC LIMIT {int(cap)}")
 
 
@@ -760,8 +777,9 @@ def collect_d1(client, ids, window, specs=None, allow_scan=False, workers=4, cap
         if strategy == "via" and not ids.get(spec["via"][3]):
             return [], classify_result(src, skipped="no cloudId resolved for the linking table"), None
         try:
-            sql = build_query(spec, entry, strategy, key_col, kind, ids, window, cap)
-            records = client.query(sql)
+            withheld = {r["reason"]: r["n"] for r in client.query(
+                build_query(spec, entry, strategy, key_col, kind, ids, window, withheld=True))} if spec.get("unproven") else {}
+            records = client.query(build_query(spec, entry, strategy, key_col, kind, ids, window, cap))
         except (D1Error, ValueError) as exc:
             return [], classify_result(src, error=str(exc)), None
         rows = rows_from_d1(spec, entry, records)
@@ -769,8 +787,11 @@ def collect_d1(client, ids, window, specs=None, allow_scan=False, workers=4, cap
                 "scan": f"unindexed scan on {key_col}", "via": "via linked table"}[strategy]
         if len(records) >= cap:
             note += f"; TRUNCATED at {cap} newest rows"
+        if withheld:
+            note += (f"; WITHHELD {sum(withheld.values())} row(s) whose site is not proven ("
+                     + ", ".join(f"{code} {n}" for code, n in withheld.items()) + ")")
         content = [str(r["contentId"]) for r in records if r.get("contentId") is not None] if spec["table"] == "CustomContent" else None
-        return rows, classify_result(src, n=len(rows), note=note), content
+        return rows, classify_result(src, n=len(rows), note=note, withheld=bool(withheld)), content
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
         results = list(pool.map(run, specs))
@@ -1204,11 +1225,11 @@ def flag_unplaced_writes(rows):
             "note": "matched on custom_content_id, else same user; 'not placed' may also mean the placement event was filtered or the user left"}
 
 
-def flag_d1_vs_mixpanel(rows, d1_content_ids, window, d1_truncated=False):
+def flag_d1_vs_mixpanel(rows, d1_content_ids, window, d1_truncated=False, d1_withheld=False):
     """Content created in D1 with no Mixpanel create event in the window, and the reverse.
 
-    When the D1 read hit the row cap, only the newest rows are known: the reverse direction
-    (Mixpanel create with no D1 row) cannot be judged and is reported as null.
+    When the D1 read hit the row cap or rows were withheld, not all rows are known: the reverse
+    direction (Mixpanel create with no D1 row) cannot be judged and is reported as null.
     """
     mp_create = [r for r in mixpanel_rows(rows) if CREATE_EVENT_RE.search(r["event"]) and r["props"].get("custom_content_id")]
     mp_ids = {str(r["props"]["custom_content_id"]) for r in mp_create}
@@ -1216,9 +1237,9 @@ def flag_d1_vs_mixpanel(rows, d1_content_ids, window, d1_truncated=False):
     in_window = [r for r in d1_rows if (window[0] is None or r["ts"] >= window[0]) and (window[1] is None or r["ts"] <= window[1])]
     d1_only = sorted({str(r["props"].get("content_id")) for r in in_window} - mp_ids - {"None"})
     d1_all = {str(c) for c in (d1_content_ids or [])}
-    mp_only = None if d1_truncated else sorted(mp_ids - d1_all)
+    mp_only = None if d1_truncated or d1_withheld else sorted(mp_ids - d1_all)
     return {"flag": "d1_vs_mixpanel_content", "certainty": "derived", "d1_content_without_mixpanel_create": d1_only,
-            "mixpanel_create_without_d1_content": mp_only, "d1_truncated": d1_truncated,
+            "mixpanel_create_without_d1_content": mp_only, "d1_truncated": d1_truncated, "d1_withheld": d1_withheld,
             "d1_rows_in_window": len(in_window), "mixpanel_create_events": len(mp_create),
             "note": "D1 is a mirror and Mixpanel loses events (ad blockers, closed tabs): each side is a lower bound, so a difference is a lead, not a verdict"}
 
@@ -1251,8 +1272,8 @@ def compute_gaps(rows, cov, model, d1_content_ids, window, catalog_src=None, now
         pairs = pair_authoring(rows)
         gaps += [flag_unterminated(pairs, now), flag_silent_stretch(rows, pairs), flag_replay_missing(rows), flag_unplaced_writes(rows)]
     if mp_ok and d1_content_ids is not None and queried_ok(cov, "d1:CustomContent"):
-        truncated = any(c["source"] == "d1:CustomContent" and "TRUNCATED" in c["detail"] for c in cov)
-        gaps.append(flag_d1_vs_mixpanel(rows, d1_content_ids, window, truncated))
+        detail = " ".join(c["detail"] for c in cov if c["source"] == "d1:CustomContent")
+        gaps.append(flag_d1_vs_mixpanel(rows, d1_content_ids, window, "TRUNCATED" in detail, "WITHHELD" in detail))
     else:
         gaps.append({"flag": "d1_vs_mixpanel_content", "not_computed": "needs both Mixpanel and D1 CustomContent to have been queried"})
     return gaps
@@ -1293,7 +1314,7 @@ def render_markdown(meta, rows, covs, gaps, tzs):
         if g["flag"] == "d1_vs_mixpanel_content":
             rev = g["mixpanel_create_without_d1_content"]
             lines.append(f"  - D1 without Mixpanel create: {len(g['d1_content_without_mixpanel_create'])}; "
-                         f"Mixpanel create without D1: {'not judged (D1 read truncated)' if rev is None else len(rev)}")
+                         f"Mixpanel create without D1: {'not judged (D1 rows truncated or withheld)' if rev is None else len(rev)}")
             for key in ("d1_content_without_mixpanel_create", "mixpanel_create_without_d1_content"):
                 if g[key]:
                     lines.append(f"  - {key}: {', '.join(g[key][:20])}")

@@ -262,7 +262,7 @@
           class="btn-secondary"
           :disabled="creating"
           data-testid="byline-start-blank"
-          @click="onAddDiagram(selected.macroType, selected.diagramType)"
+          @click="onAddDiagram(selected.macroType, selected.diagramType, 'blank')"
         >Start from scratch</button>
         <button
           type="button"
@@ -445,8 +445,9 @@ const createUnresolved = ref(false)
 /** The arguments of the create that `createUnresolved` refers to, so its retry
  *  can re-run the same diff instead of starting over. */
 let pendingCreate: { before: string[]; macroType: MacroTypeValue; source: CreateSource } | null = null
-/** Whether the editor was asked to start from the panel's example. */
-type CreateSource = 'example' | 'blank'
+/** What the editor opens on: the panel's example, nothing, or (list chips and
+ *  the failed-listing picker) its usual starter template. */
+type CreateSource = 'example' | 'blank' | 'starter'
 /** customContentId -> data: URL. Fills in after the rows paint. */
 const thumbs = ref<Record<string, string>>({})
 
@@ -1137,7 +1138,7 @@ async function onCopyUrl(d: PageDiagram) {
  * picker choice now, and the untyped variant that used to exist reported no
  * macro_type and silently opened the sequence editor whatever the user wanted.
  */
-async function onAddDiagram(macroType: MacroTypeValue, diagramType: string, source: CreateSource = 'blank') {
+async function onAddDiagram(macroType: MacroTypeValue, diagramType: string, source: CreateSource = 'starter') {
   acted = true
   trackAnalyticsEvent('byline_create_clicked', { ...baseProps(), macro_type: macroType, create_source: source })
 
@@ -1158,6 +1159,7 @@ async function onAddDiagram(macroType: MacroTypeValue, diagramType: string, sour
         // is countable against byline_create_clicked.
         origin: BYLINE_MODAL_ORIGIN,
         ...(source === 'example' ? { useExample: true } : {}),
+        ...(source === 'blank' ? { startBlank: true } : {}),
         // The editor runs in the modal's own iframe, so the host page mode
         // (view or edit) has to ride along for macro_create_started /
         // _succeeded / _cancelled to say which byline they came from (#614).

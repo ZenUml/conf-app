@@ -2,11 +2,12 @@ import { describe, expect, it } from 'vitest'
 import yaml from 'js-yaml'
 import { DiagramType } from '@/model/Diagram/Diagram'
 import { classifyContentState } from '@/utils/analytics/contentState'
-import { applyBylineExample, BYLINE_EXAMPLE_SOURCES } from './exampleSources'
+import { applyBylineStart, BYLINE_EXAMPLE_SOURCES } from './exampleSources'
 
 const asked = { extension: { modal: { origin: 'byline', useExample: true } } }
+const blank = { extension: { modal: { origin: 'byline', startBlank: true } } }
 
-describe('applyBylineExample', () => {
+describe('applyBylineStart', () => {
   it.each([
     [DiagramType.Mermaid, 'mermaidCode'],
     [DiagramType.Sequence, 'code'],
@@ -14,7 +15,7 @@ describe('applyBylineExample', () => {
     [DiagramType.OpenApi, 'code'],
     [DiagramType.AsyncApi, 'code'],
   ] as const)('fills a new %s diagram', (type, field) => {
-    const doc = applyBylineExample({ diagramType: type } as any, type, asked, false)
+    const doc = applyBylineStart({ diagramType: type } as any, type, asked, false)
     expect(doc[field]).toBe(BYLINE_EXAMPLE_SOURCES[type])
   })
 
@@ -25,7 +26,7 @@ describe('applyBylineExample', () => {
     ['a surface other than the byline', { extension: { modal: { useExample: true } } }, false, {}],
   ])('leaves %s alone', (_name, context, stored, extra) => {
     const doc = { code: 'mine', ...extra }
-    expect(applyBylineExample(doc as any, DiagramType.Sequence, context, stored as boolean)).toBe(doc)
+    expect(applyBylineStart(doc as any, DiagramType.Sequence, context, stored as boolean)).toBe(doc)
   })
 
   it('parses the two API examples', () => {
@@ -36,5 +37,26 @@ describe('applyBylineExample', () => {
   it('counts a saved, unchanged example as starter content, not as authored', () => {
     expect(classifyContentState({ mermaidCode: BYLINE_EXAMPLE_SOURCES[DiagramType.Mermaid] }, DiagramType.Mermaid)).toBe('default')
     expect(classifyContentState({ code: BYLINE_EXAMPLE_SOURCES[DiagramType.Sequence] }, DiagramType.Sequence)).toBe('default')
+  })
+})
+
+describe('a start from scratch', () => {
+  // A newline, not '': the editors and AsyncAPI Studio read '' as "no document"
+  // and put their own sample back.
+  it.each([DiagramType.Mermaid, DiagramType.Sequence])('empties every text tab of a new %s diagram', (type) => {
+    const doc = applyBylineStart(
+      { diagramType: type, code: 'seed', mermaidCode: 'seed', plantUmlCode: 'seed' } as any, type, blank, false)
+    expect([doc.code, doc.mermaidCode, doc.plantUmlCode]).toEqual(['\n', '\n', '\n'])
+    expect(classifyContentState(doc, type)).toBe('empty')
+  })
+
+  it.each([DiagramType.OpenApi, DiagramType.AsyncApi])('empties a new %s spec', (type) => {
+    expect(applyBylineStart({ diagramType: type } as any, type, blank, false).code).toBe('\n')
+  })
+
+  it('leaves the empty graph canvas and stored content alone', () => {
+    const doc = { graphXml: '<mxfile/>', code: 'mine' }
+    expect(applyBylineStart(doc as any, DiagramType.Graph, blank, false)).toBe(doc)
+    expect(applyBylineStart(doc as any, DiagramType.Sequence, blank, true)).toBe(doc)
   })
 })

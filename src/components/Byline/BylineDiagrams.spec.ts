@@ -1376,6 +1376,7 @@ describe('empty panel: preview first, then draw', () => {
     await flushPromises();
 
     expect(context().useExample).toBeUndefined();
+    expect(context().startBlank).toBe(true);
     expect(events('byline_create_clicked')[0][1]).toMatchObject({ macro_type: 'mermaid', create_source: 'blank' });
   });
 });

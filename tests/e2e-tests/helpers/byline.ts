@@ -195,12 +195,13 @@ async function appFrameWithSelector(
 /**
  * Choose a type in the byline and open its blank editor. A page with diagrams
  * opens the editor from the type chip itself; the empty panel only previews the
- * type, so there a second click on "Start from scratch" opens it.
+ * type, so there a second click on "Draw one like this" opens it, with content
+ * that renders once published.
  */
 export async function openEditorForType(bylineFrame: Frame, typeSelector: string): Promise<void> {
   const empty = await bylineFrame.locator('[data-testid="byline-empty"]').count();
   await bylineFrame.locator(typeSelector).first().click();
-  if (empty) await bylineFrame.locator('[data-testid="byline-start-blank"]').click();
+  if (empty) await bylineFrame.locator('[data-testid="byline-draw-example"]').click();
 }
 
 /**

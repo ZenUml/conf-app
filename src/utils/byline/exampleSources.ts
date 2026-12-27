@@ -131,10 +131,19 @@ operations:
 `,
 } as const
 
-/** Did the byline ask the editor it opened to start from the shown example? */
-export function wantsBylineExample(context: unknown): boolean {
+/** A blank body is one newline: the editors and AsyncAPI Studio read '' as "no
+ *  document" and put their own sample back. */
+export const BLANK_BODY = '\n'
+
+type BylineStart = 'example' | 'blank'
+
+/** What the byline asked the editor it opened to start from, if it asked. */
+export function bylineStart(context: unknown): BylineStart | undefined {
   const modal = (context as any)?.extension?.modal
-  return modal?.origin === 'byline' && modal?.useExample === true
+  if (modal?.origin !== 'byline') return undefined
+  if (modal.useExample === true) return 'example'
+  if (modal.startBlank === true) return 'blank'
+  return undefined
 }
 
 const BODY_FIELD: Partial<Record<DiagramType, 'code' | 'mermaidCode' | 'graphXml'>> = {
@@ -145,17 +154,31 @@ const BODY_FIELD: Partial<Record<DiagramType, 'code' | 'mermaidCode' | 'graphXml
   [DiagramType.AsyncApi]: 'code',
 }
 
+/** The bodies to empty for a start from scratch. The DSL editor has one tab per
+ *  language, so all of them; a new graph canvas is already empty. */
+const BLANK_FIELDS: Partial<Record<DiagramType, readonly string[]>> = {
+  [DiagramType.Mermaid]: ['code', 'mermaidCode', 'plantUmlCode'],
+  [DiagramType.Sequence]: ['code', 'mermaidCode', 'plantUmlCode'],
+  [DiagramType.OpenApi]: ['code'],
+  [DiagramType.AsyncApi]: ['code'],
+}
+
 /**
- * Put the example into a new diagram's body when the byline asked for it. Stored
- * content and a diagram that failed to load are left as they are.
+ * Put the example, or nothing, into a new diagram's body as the byline asked.
+ * Stored content and a diagram that failed to load are left as they are.
  */
-export function applyBylineExample<T extends { diagramType?: string; loadError?: unknown; legacyLoadBlocked?: boolean }>(
+export function applyBylineStart<T extends { diagramType?: string; loadError?: unknown; legacyLoadBlocked?: boolean }>(
   doc: T,
   diagramType: DiagramType,
   context: unknown,
   hasStoredContent: boolean,
 ): T {
-  if (hasStoredContent || doc.loadError || doc.legacyLoadBlocked || !wantsBylineExample(context)) return doc
+  const start = bylineStart(context)
+  if (!start || hasStoredContent || doc.loadError || doc.legacyLoadBlocked) return doc
+  if (start === 'blank') {
+    const fields = BLANK_FIELDS[diagramType]
+    return fields ? { ...doc, ...Object.fromEntries(fields.map((f) => [f, BLANK_BODY])) } : doc
+  }
   const field = BODY_FIELD[diagramType]
   const source = BYLINE_EXAMPLE_SOURCES[diagramType as keyof typeof BYLINE_EXAMPLE_SOURCES]
   return field && source ? { ...doc, [field]: source } : doc

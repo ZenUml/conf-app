@@ -15,9 +15,14 @@ The Mac code is unchanged. This file only redirects it:
 - CJK text uses Noto Sans CJK from ~/.local/share/ink-board-cloud/fonts.
 A section that cannot be read is drawn empty. No value is filled in for it.
 
+Missing and outdated data (health.py) is written to .cloud-out/health.json. To be told of findings that last, set
+health_notify_command in the board home's config.json (DESIGN.md "Notification"); state is in
+.cloud-out/health-notify.json.
+
 Made for a scheduler that starts it every 5 minutes. One run at a time (file lock). Each section keeps the board's own
 interval (store.INTERVALS); a failed section waits 15 minutes, doubling up to an hour, kept on disk. Every run appends
-one line to .cloud-out/runs.jsonl: section results and external call counts, no error text. Read it with cloud_summary.py.
+one line to .cloud-out/runs.jsonl: health findings, section results (a Mixpanel
+refusal with its HTTP status or "budget") and external call counts, no error text. Read it with cloud_summary.py.
 """
 from __future__ import annotations
 
@@ -33,9 +38,13 @@ from pathlib import Path
 
 from PIL import ImageFont
 
-from section_runner import CALLS, OUT, count, fetchers, refresh, run_lock, this_minute, write_atomic  # sets TZ first
+from section_runner import (BOARD_HOME, CALLS, OUT, REFUSALS, count, fetchers, refresh, run_lock,  # sets TZ first
+                            this_minute, write_atomic)
+import health
 import layout
-from store import INTERVALS
+import notify
+from sources import tokens_cloud
+from store import INTERVALS, Store
 
 FONTS = Path.home() / ".local/share/ink-board-cloud/fonts"
 _cjk: dict = {}
@@ -67,13 +76,48 @@ def count_external_calls() -> None:
 
 
 def log_run(record: dict) -> None:
+    if REFUSALS:
+        record = {**record, "mixpanel_refusal": REFUSALS}
     with (OUT / "runs.jsonl").open("a") as log:
         log.write(json.dumps(record) + "\n")
 
 
-def render(cost_explorer: bool, started: datetime, results: dict) -> None:
+def notify_command():
+    """health_notify_command of the board's config.json, the key the Mac server reads. Absent: nothing is run."""
+    try:
+        command = json.loads((BOARD_HOME / "config.json").read_text()).get("health_notify_command")
+    except (OSError, ValueError, AttributeError):
+        return None
+    if command is not None and not notify.valid_command(command):
+        print("health_notify_command ignored: it must be a non-empty list of strings")
+        return None
+    return command
+
+
+def check_health(store: Store, names) -> list[str]:
+    """Write .cloud-out/health.json and run the notify command when due. A failure here never fails the run."""
+    try:
+        now = datetime.now()
+        # Claude and Codex, and Cursor only where its CLI is logged in (tokens_cloud gives no cell without).
+        findings = health.evaluate(store, names, now, providers=2 + tokens_cloud.CURSOR_AUTH.exists())
+        for change in health.update(OUT / "health.json", findings, now):
+            print(f"board health {change}")
+        command = notify_command()
+        if command:
+            notifier = notify.Notifier(OUT / "health-notify.json", command)
+            notifier.observe(findings, now)
+            notifier.join()  # the command runs in a daemon thread, which would die with this process
+    except Exception as error:
+        print(f"board health check failed: {type(error).__name__}: {error}")
+        return [f"check:failed:{type(error).__name__}"]
+    return [f"{f['section']}.{f['field']}:{f['kind']}" for f in findings]
+
+
+def render(cost_explorer: bool, started: datetime, results: dict) -> list[str]:
+    """Fetch, draw and check; return the health findings as section.field:kind."""
     layout.font_for = font_for
-    store = refresh(fetchers(cost_explorer), OUT, started, results)
+    known = fetchers(cost_explorer, OUT)
+    store = refresh(known, OUT, started, results)
     sections = {name: store.load(name) for name in INTERVALS}
     sections = {name: data for name, data in sections.items() if data is not None}
     stale = {name for name in sections if store.stale(name, datetime.now())}
@@ -86,6 +130,7 @@ def render(cost_explorer: bool, started: datetime, results: dict) -> None:
             note += f" ({store.errors[name].split(chr(10))[0][:110]})"
         print(f"{name:10} {result}{note}")
     print(png)
+    return check_health(store, known)
 
 
 def stop(signum, frame):
@@ -108,15 +153,17 @@ def main() -> None:
         count_external_calls()
         results: dict = {}
         outcome = "ok"
+        findings = None
         try:
-            render(args.cost_explorer, started, results)
+            findings = render(args.cost_explorer, started, results)
         except BaseException as error:
             where = traceback.extract_tb(error.__traceback__)[-1]
             outcome = f"error: {type(error).__name__} at {Path(where.filename).name}:{where.lineno}"
             raise
         finally:
             log_run({**record, "outcome": outcome, "seconds": round(time.time() - clock, 1),
-                     "sections": results, "calls": dict(CALLS)})
+                     "sections": results, "calls": dict(CALLS),
+                     **({"health": findings} if findings else {})})
 
 
 if __name__ == "__main__":

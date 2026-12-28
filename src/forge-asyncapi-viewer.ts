@@ -75,7 +75,7 @@ async function initializeMacro() {
       // instead of the generic "no saved spec" empty state.
       const msg = err instanceof Error ? err.message : String(err)
       console.error(`Failed to load AsyncAPI spec for viewer (customContentId=${customContentId}):`, err)
-      loadError = `Could not load this AsyncAPI document (id ${customContentId}). It may have been deleted, or stored under a custom-content type the current app doesn't claim.`
+      loadError = `Could not load this AsyncAPI document (id ${customContentId}). It may be stored on another page or site, have been deleted, or be stored under a custom-content type the current app doesn't claim.`
     }
   }
 

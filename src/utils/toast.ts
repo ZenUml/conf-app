@@ -59,4 +59,5 @@ export const toast = (options: {
     toast.style.opacity = '0';
     setTimeout(remove, 300);
   }, duration);
+  return remove;
 }

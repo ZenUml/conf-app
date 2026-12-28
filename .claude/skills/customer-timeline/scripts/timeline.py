@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Chronological timeline of every recorded fact for ONE Confluence tenant.
 
-Sources the script reaches itself: Marketplace snapshot, Mixpanel (JQL), prod D1 (wrangler).
+Sources the script reaches itself: Marketplace snapshot, Mixpanel (Raw Export), prod D1 (wrangler).
 Anything else (support tickets, mailbox, tracker, session replay) comes in through --extra.
 Every source ends up in a coverage table; a failed or skipped source is named, never empty.
 
@@ -27,14 +27,17 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 UTC = timezone.utc
 SKILL_DIR = Path(__file__).resolve().parent.parent
 SKILLS_DIR = SKILL_DIR.parent
-MP_QUERY = SKILLS_DIR / "mixpanel" / "scripts" / "mp_query.py"
 SNAPSHOT_REL = Path(".claude/skills/marketplace/scripts/marketplace.db")
+sys.path.insert(0, str(SKILL_DIR.parents[2] / "scripts" / "site-proof"))
+import site_proof  # noqa: E402
+sys.path.insert(0, str(SKILLS_DIR / "mixpanel" / "scripts"))
+import mp_export  # noqa: E402
+
 SAMPLING_REL = Path("src/utils/analytics/eventSampling.ts")
 BUDGET_REL = Path("src/lib/octoberBudgetWindow.js")
 CATALOG_REL = Path("src/utils/analytics/catalog.ts")
 
 MIXPANEL_TRACKING_START = date(2026, 4, 18)  # nothing earlier exists (mixpanel skill)
-MP_CHUNK_DAYS = 14
 D1_NAME = "conf-zenuml-prod"
 D1_ROW_CAP = 2000
 SILENT_MINUTES = 15
@@ -191,7 +194,7 @@ def load_extra(path):
 # Coverage
 # ---------------------------------------------------------------------------
 
-STATUSES = ("found", "empty", "not_queried", "unavailable", "missing")
+STATUSES = ("found", "empty", "withheld", "not_queried", "unavailable", "missing")
 
 
 def coverage(source, status, n=0, detail=""):
@@ -200,10 +203,11 @@ def coverage(source, status, n=0, detail=""):
     return {"source": source, "status": status, "n": n, "detail": detail}
 
 
-def classify_result(source, n=None, error=None, skipped=None, missing=None, note=""):
+def classify_result(source, n=None, error=None, skipped=None, missing=None, note="", withheld=0):
     """One result -> one coverage row. Precedence: skipped, missing, error, rows.
 
     An error is never reported as empty, and a table that is gone is `missing`, not empty.
+    `withheld` rows exist but their site is not proven: with no other row the table is `withheld`, not empty.
     """
     if skipped:
         return coverage(source, "not_queried", 0, skipped)
@@ -213,7 +217,7 @@ def classify_result(source, n=None, error=None, skipped=None, missing=None, note
         return coverage(source, "unavailable", 0, error)
     if n:
         return coverage(source, "found", n, note)
-    return coverage(source, "empty", 0, note)
+    return coverage(source, "withheld" if withheld else "empty", 0, note)
 
 
 def coverage_label(c):
@@ -221,6 +225,7 @@ def coverage_label(c):
     return {
         "found": f"rows found ({c['n']})" + detail,
         "empty": "queried, empty" + detail,
+        "withheld": "queried, no row proven to be of this site" + detail,
         "not_queried": f"not queried ({c['detail']})",
         "unavailable": f"unavailable ({c['detail']})",
         "missing": f"missing ({c['detail']})",
@@ -228,9 +233,9 @@ def coverage_label(c):
 
 
 def queried_ok(cov_list, source_prefix):
-    """True when every coverage row for the source ran (found or empty)."""
+    """True when every coverage row for the source ran (found, empty or withheld)."""
     rel = [c for c in cov_list if c["source"] == source_prefix or c["source"].startswith(source_prefix + ":")]
-    return bool(rel) and all(c["status"] in ("found", "empty") for c in rel)
+    return bool(rel) and all(c["status"] in ("found", "empty", "withheld") for c in rel)
 
 
 # ---------------------------------------------------------------------------
@@ -246,7 +251,7 @@ SAFE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 def parse_identifier(text):
     """-> (kind, value). kind: entitlement | cloud_id | subdomain. Strict: nothing else is accepted.
 
-    Everything that reaches SQL or a JQL script passes through here, because wrangler's
+    Everything that reaches SQL or a Mixpanel filter expression passes through here, because wrangler's
     --command takes no bound parameters.
     """
     raw = (text or "").strip()
@@ -537,6 +542,7 @@ def _blocked(col):
 # times: (column, event name); event_col + prefix builds the event from a column instead.
 # bound: column used to bound the SQL window (default: first time column); epoch columns
 # are INTEGER ms/s. small: table is small enough that an unindexed scan is allowed.
+# unproven: SQL for the reason why the site of a row `c` is not proven; rows with a reason are counted, not returned.
 TABLE_SPECS = [
     {"table": "AnalyticsEventFact", "keys": [("clientDomain", "domain"), ("cloudId", "cloud")], "times": [("eventTime", None)],
      "event_col": "event", "bound": "eventDate", "props": {"action": "action", "category": "eventCategory", "diagram_type": "diagramType",
@@ -549,7 +555,9 @@ TABLE_SPECS = [
      "event_col": "eventType", "prefix": "connect_installation_", "small": True,
      "props": {"addon_key": "key", "product_type": "productType"}},
     {"table": "CustomContent", "keys": [("cloudId", "cloud")], "times": [("createdAt", "custom_content_created")], "windowed": False,
-     "props": {"content_id": "contentId", "title": "title", "diagram_type": "diagramType", "latest_version": "latestVersionNumber",
+     "unproven": site_proof.UNPROVEN,
+     # no diagramType: a save without it keeps the old value, which can be of another site
+     "props": {"content_id": "contentId", "title": "title", "latest_version": "latestVersionNumber",
                "page_id": "pageId", "space_id": "spaceId", "status": "status", "type": "type"}},
     {"table": "FeedbackReport", "keys": [("cloudId", "cloud"), ("clientDomain", "domain")], "times": [("createdAt", "feedback_report")],
      "props": {"surface": "surface", "host_module": "hostModule", "diagram_type": "diagramType", "content_id": "contentId",
@@ -570,6 +578,7 @@ TABLE_SPECS = [
     {"table": "MagicWriteback", "keys": [("cloudId", "cloud")], "times": [("createdAt", "magic_writeback_stored")],
      "props": {"content_id": "contentId", "expires_at": "expiresAt"}},
     {"table": "ArchitectureTokenOccurrence", "keys": [("cloudId", "cloud")], "times": [("indexedAt", "architecture_token_indexed")],
+     "unproven": site_proof.TOKEN_UNPROVEN,
      "props": {"content_id": "contentId", "decl_kind": "declKind", "run_id": "runId", "version": "contentVersion"}},
     {"table": "title_draft", "keys": [("cloud_id", "cloud")], "times": [("requested_at", "title_draft_requested"), ("generated_at", "title_draft_generated")],
      "props": {"status": "status", "kind": "kind", "confidence": "confidence", "page_id": "page_id"}},
@@ -667,7 +676,8 @@ def _time_predicate(col, declared, window):
     return " AND ".join(parts)
 
 
-def build_query(spec, schema_entry, strategy, key_col, kind, ids, window, cap=D1_ROW_CAP):
+def build_query(spec, schema_entry, strategy, key_col, kind, ids, window, cap=D1_ROW_CAP, withheld=False):
+    """The rows of one table, or with `withheld` the number of rows left out, by reason."""
     cols = schema_entry["cols"]
     wanted = {c for c, _ in spec["times"]}
     wanted |= {c for c in spec["props"].values()}
@@ -691,8 +701,15 @@ def build_query(spec, schema_entry, strategy, key_col, kind, ids, window, cap=D1
             pred = _time_predicate(bound, cols[bound], window)
             if pred:
                 where.append(pred)
+    table = spec["table"]
+    if spec.get("unproven"):
+        table += " c"
+        if withheld:
+            return (f"SELECT reason, count(*) AS n FROM (SELECT {spec['unproven']} AS reason FROM {table} WHERE {' AND '.join(where)}) "
+                    "WHERE reason IS NOT NULL GROUP BY reason ORDER BY reason")
+        where.append(f"{spec['unproven']} IS NULL")
     order = spec.get("bound") or time_cols[0]
-    return (f"SELECT {', '.join(select)} FROM {spec['table']} WHERE {' AND '.join(where)} "
+    return (f"SELECT {', '.join(select)} FROM {table} WHERE {' AND '.join(where)} "
             f"ORDER BY {order if order in cols else time_cols[0]} DESC LIMIT {int(cap)}")
 
 
@@ -760,8 +777,9 @@ def collect_d1(client, ids, window, specs=None, allow_scan=False, workers=4, cap
         if strategy == "via" and not ids.get(spec["via"][3]):
             return [], classify_result(src, skipped="no cloudId resolved for the linking table"), None
         try:
-            sql = build_query(spec, entry, strategy, key_col, kind, ids, window, cap)
-            records = client.query(sql)
+            withheld = {r["reason"]: r["n"] for r in client.query(
+                build_query(spec, entry, strategy, key_col, kind, ids, window, withheld=True))} if spec.get("unproven") else {}
+            records = client.query(build_query(spec, entry, strategy, key_col, kind, ids, window, cap))
         except (D1Error, ValueError) as exc:
             return [], classify_result(src, error=str(exc)), None
         rows = rows_from_d1(spec, entry, records)
@@ -769,8 +787,11 @@ def collect_d1(client, ids, window, specs=None, allow_scan=False, workers=4, cap
                 "scan": f"unindexed scan on {key_col}", "via": "via linked table"}[strategy]
         if len(records) >= cap:
             note += f"; TRUNCATED at {cap} newest rows"
+        if withheld:
+            note += (f"; WITHHELD {sum(withheld.values())} row(s) whose site is not proven ("
+                     + ", ".join(f"{code} {n}" for code, n in withheld.items()) + ")")
         content = [str(r["contentId"]) for r in records if r.get("contentId") is not None] if spec["table"] == "CustomContent" else None
-        return rows, classify_result(src, n=len(rows), note=note), content
+        return rows, classify_result(src, n=len(rows), note=note, withheld=bool(withheld)), content
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
         results = list(pool.map(run, specs))
@@ -793,31 +814,13 @@ MP_PROPS = ["macro_type", "event_category", "product_type", "surface", "confluen
             "failure_reason", "result", "source", "template_id", "operation_mode", "unplaced_count"]
 
 
-def jql_script(subdomains, start, end):
-    """JQL for every event of the tenant in [start, end] (UTC dates). Property subset only."""
-    subs = check_safe(subdomains)
-    props = json.dumps(MP_PROPS)
-    wanted = json.dumps(subs)
-    return (
-        "var DOMAINS = " + wanted + ";\nvar KEEP = " + props + ";\n"
-        "function main() {\n"
-        f"  return Events({{from_date: '{start:%Y-%m-%d}', to_date: '{end:%Y-%m-%d}'}})\n"
-        "    .filter(function (e) { return DOMAINS.indexOf(e.properties.client_domain) >= 0; })\n"
-        "    .map(function (e) { var p = e.properties, o = {};\n"
-        "      for (var i = 0; i < KEEP.length; i++) { if (p[KEEP[i]] !== undefined && p[KEEP[i]] !== null) o[KEEP[i]] = p[KEEP[i]]; }\n"
-        "      for (var k in p) { if (/(_ms|_duration)$/.test(k) && p[k] !== undefined) o[k] = p[k]; }\n"
-        "      return {n: e.name, t: e.time, d: e.distinct_id, u: p.user_account_id || null, p: o}; });\n"
-        "}\n")
-
-
-def split_range(start, end, days=MP_CHUNK_DAYS):
-    """Inclusive date chunks of at most `days` days."""
-    out, cur = [], start
-    while cur <= end:
-        stop = min(cur + timedelta(days=days - 1), end)
-        out.append((cur, stop))
-        cur = stop + timedelta(days=1)
-    return out
+def _record(row):
+    """One export row as a record, with a property subset only."""
+    p = row["properties"]
+    keep = {k: p[k] for k in MP_PROPS if p.get(k) is not None}
+    # *_ms / *_duration timings; "$..." and "mp_..." are the export's own ingestion fields.
+    keep.update({k: v for k, v in p.items() if re.search(r"(_ms|_duration)$", k) and not k.startswith(("$", "mp_"))})
+    return {"n": row["event"], "t": p["time"], "d": p.get("distinct_id"), "u": p.get("user_account_id"), "p": keep}
 
 
 def real_account(value):
@@ -855,45 +858,47 @@ def known_accounts(rows):
     return sorted({r["_account"] for r in rows if r.get("_account")})
 
 
-def jql_account_script(accounts, start, end):
-    """JQL for events with an empty or unknown client_domain sent by one of the given accounts."""
-    for a in accounts:
-        if not ACCOUNT_RE.match(str(a)):
-            raise ValueError(f"refusing unsafe account id {a!r}")
-    body = jql_script(["placeholder"], start, end)
-    return body.replace(
-        'return DOMAINS.indexOf(e.properties.client_domain) >= 0;',
-        'var d = e.properties.client_domain; return (!d || d === "unknown_atlassian_domain") '
-        '&& (ACCOUNTS.indexOf(e.distinct_id) >= 0 || ACCOUNTS.indexOf(e.properties.user_account_id) >= 0);',
-    ).replace("var DOMAINS = " + json.dumps(["placeholder"]) + ";", "var ACCOUNTS = " + json.dumps(list(accounts)) + ";")
-
-
-def run_mp_chunk(script, roots, pace=3):
-    """Run one JQL script through mp_query.py --file. Returns parsed JSON or raises MPError."""
-    if not MP_QUERY.exists():
-        raise MPError("mp_query.py not found")
-    with tempfile.TemporaryDirectory() as tmp:
-        js, outp = Path(tmp, "q.js"), Path(tmp, "out.json")
-        js.write_text(script)
-        cwd = next((r for r in roots if (r / ".env.mixpanel").exists()), roots[0] if roots else None)
-        out = subprocess.run([sys.executable, str(MP_QUERY), "--file", str(js), "--output", str(outp), "--pace", str(pace)],
-                             cwd=cwd, capture_output=True, text=True, timeout=600)
-        if out.returncode != 0:
-            tail = (out.stderr or out.stdout).strip().splitlines()
-            msg = tail[-1] if tail else "mp_query failed"
-            raise MPError(msg[:200])
-        try:
-            return json.loads(outp.read_text())
-        except (OSError, ValueError):
-            raise MPError("mp_query wrote no JSON")
+NO_DOMAIN = (None, "", "unknown_atlassian_domain")
 
 
 class MPError(Exception):
     pass
 
 
+def run_mp_chunk(domains, accounts, start, end):
+    """Records of one Raw Export request over the project days start..end, or MPError.
+
+    With `domains`: every event of those client_domain values. With `accounts`: the events
+    with an empty or unknown client_domain sent by one of those accounts.
+    """
+    domains = check_safe(domains)
+    for a in accounts:
+        if not ACCOUNT_RE.match(str(a)):
+            raise ValueError(f"refusing unsafe account id {a!r}")
+    if domains:
+        where = " or ".join(f'properties["client_domain"] == {json.dumps(d)}' for d in domains)
+
+        def wanted(p):
+            return p.get("client_domain") in domains
+    else:
+        sent_by = " or ".join(f'properties["{key}"] == {json.dumps(a)}' for a in accounts
+                              for key in ("$distinct_id", "distinct_id", "user_account_id"))
+        where = ('(not defined(properties["client_domain"]) or properties["client_domain"] == "" or '
+                 f'properties["client_domain"] == "unknown_atlassian_domain") and ({sent_by})')
+
+        def wanted(p):
+            return p.get("client_domain") in NO_DOMAIN and (
+                p.get("distinct_id") in accounts or p.get("user_account_id") in accounts)
+
+    try:
+        return mp_export.fetch_days(start, end, lambda rows: [_record(r) for r in rows if wanted(r["properties"])],
+                                    where=where)
+    except mp_export.ToolError as exc:
+        raise MPError(str(exc)[:200]) from None
+
+
 def collect_mixpanel(subdomains, window, runner, today=None):
-    """-> (rows, coverage). `runner(script)` returns a list of records or raises MPError.
+    """-> (rows, coverage). `runner(domains, accounts, first, last)` returns records or raises MPError.
 
     Clamps to the tracking start. Chunk failures are counted: all failed -> unavailable;
     some failed -> found with an INCOMPLETE note. A clamped or empty window is `not queried`.
@@ -906,10 +911,10 @@ def collect_mixpanel(subdomains, window, runner, today=None):
     if start > end:
         return [], classify_result("mixpanel", skipped=f"window ends before Mixpanel tracking began ({MIXPANEL_TRACKING_START})")
     rows, failures, errors = [], 0, []
-    chunks = split_range(start, end)
+    chunks = mp_export.split_days(start, end)
     for lo, hi in chunks:
         try:
-            rows += rows_from_mixpanel(runner(jql_script(subdomains, lo, hi)))
+            rows += rows_from_mixpanel(runner(subdomains, (), lo, hi))
         except MPError as exc:
             failures += 1
             errors.append(str(exc))
@@ -940,10 +945,10 @@ def collect_mixpanel_by_account(pass_one_rows, window, runner, today=None, max_a
     if start > end:
         return [], classify_result(src, skipped="window ends before Mixpanel tracking began")
     rows, failures, errors = [], 0, []
-    chunks = split_range(start, end)
+    chunks = mp_export.split_days(start, end)
     for lo, hi in chunks:
         try:
-            rows += rows_from_mixpanel(runner(jql_account_script(accounts, lo, hi)), NO_DOMAIN_NOTE)
+            rows += rows_from_mixpanel(runner((), accounts, lo, hi), NO_DOMAIN_NOTE)
         except MPError as exc:
             failures += 1
             errors.append(str(exc))
@@ -1204,11 +1209,11 @@ def flag_unplaced_writes(rows):
             "note": "matched on custom_content_id, else same user; 'not placed' may also mean the placement event was filtered or the user left"}
 
 
-def flag_d1_vs_mixpanel(rows, d1_content_ids, window, d1_truncated=False):
+def flag_d1_vs_mixpanel(rows, d1_content_ids, window, d1_truncated=False, d1_withheld=False):
     """Content created in D1 with no Mixpanel create event in the window, and the reverse.
 
-    When the D1 read hit the row cap, only the newest rows are known: the reverse direction
-    (Mixpanel create with no D1 row) cannot be judged and is reported as null.
+    When the D1 read hit the row cap or rows were withheld, not all rows are known: the reverse
+    direction (Mixpanel create with no D1 row) cannot be judged and is reported as null.
     """
     mp_create = [r for r in mixpanel_rows(rows) if CREATE_EVENT_RE.search(r["event"]) and r["props"].get("custom_content_id")]
     mp_ids = {str(r["props"]["custom_content_id"]) for r in mp_create}
@@ -1216,9 +1221,9 @@ def flag_d1_vs_mixpanel(rows, d1_content_ids, window, d1_truncated=False):
     in_window = [r for r in d1_rows if (window[0] is None or r["ts"] >= window[0]) and (window[1] is None or r["ts"] <= window[1])]
     d1_only = sorted({str(r["props"].get("content_id")) for r in in_window} - mp_ids - {"None"})
     d1_all = {str(c) for c in (d1_content_ids or [])}
-    mp_only = None if d1_truncated else sorted(mp_ids - d1_all)
+    mp_only = None if d1_truncated or d1_withheld else sorted(mp_ids - d1_all)
     return {"flag": "d1_vs_mixpanel_content", "certainty": "derived", "d1_content_without_mixpanel_create": d1_only,
-            "mixpanel_create_without_d1_content": mp_only, "d1_truncated": d1_truncated,
+            "mixpanel_create_without_d1_content": mp_only, "d1_truncated": d1_truncated, "d1_withheld": d1_withheld,
             "d1_rows_in_window": len(in_window), "mixpanel_create_events": len(mp_create),
             "note": "D1 is a mirror and Mixpanel loses events (ad blockers, closed tabs): each side is a lower bound, so a difference is a lead, not a verdict"}
 
@@ -1251,8 +1256,8 @@ def compute_gaps(rows, cov, model, d1_content_ids, window, catalog_src=None, now
         pairs = pair_authoring(rows)
         gaps += [flag_unterminated(pairs, now), flag_silent_stretch(rows, pairs), flag_replay_missing(rows), flag_unplaced_writes(rows)]
     if mp_ok and d1_content_ids is not None and queried_ok(cov, "d1:CustomContent"):
-        truncated = any(c["source"] == "d1:CustomContent" and "TRUNCATED" in c["detail"] for c in cov)
-        gaps.append(flag_d1_vs_mixpanel(rows, d1_content_ids, window, truncated))
+        detail = " ".join(c["detail"] for c in cov if c["source"] == "d1:CustomContent")
+        gaps.append(flag_d1_vs_mixpanel(rows, d1_content_ids, window, "TRUNCATED" in detail, "WITHHELD" in detail))
     else:
         gaps.append({"flag": "d1_vs_mixpanel_content", "not_computed": "needs both Mixpanel and D1 CustomContent to have been queried"})
     return gaps
@@ -1293,7 +1298,7 @@ def render_markdown(meta, rows, covs, gaps, tzs):
         if g["flag"] == "d1_vs_mixpanel_content":
             rev = g["mixpanel_create_without_d1_content"]
             lines.append(f"  - D1 without Mixpanel create: {len(g['d1_content_without_mixpanel_create'])}; "
-                         f"Mixpanel create without D1: {'not judged (D1 read truncated)' if rev is None else len(rev)}")
+                         f"Mixpanel create without D1: {'not judged (D1 rows truncated or withheld)' if rev is None else len(rev)}")
             for key in ("d1_content_without_mixpanel_create", "mixpanel_create_without_d1_content"):
                 if g[key]:
                     lines.append(f"  - {key}: {', '.join(g[key][:20])}")
@@ -1451,12 +1456,11 @@ def main(argv=None):
     if "mixpanel" in skip:
         covs.append(classify_result("mixpanel", skipped="skipped by --skip"))
     else:
-        runner = lambda script: run_mp_chunk(script, roots)  # noqa: E731
-        rows, c = collect_mixpanel(sorted(ident["subdomains"]), window, runner)
+        rows, c = collect_mixpanel(sorted(ident["subdomains"]), window, run_mp_chunk)
         lists.append(rows)
         covs.append(c)
         if c["status"] in ("found", "empty"):
-            rows2, c2 = collect_mixpanel_by_account(rows, window, runner)
+            rows2, c2 = collect_mixpanel_by_account(rows, window, run_mp_chunk)
             lists.append(rows2)
             covs.append(c2)
 

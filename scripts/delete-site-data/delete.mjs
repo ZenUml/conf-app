@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { checkSite } from './refusals.mjs';
-import { BY_DOMAIN, EXCLUDED, TARGETS } from './targets.mjs';
+import { BY_DOMAIN, EXCLUDED, TARGETS, WITHOUT_SITE } from './targets.mjs';
 
 const CLOUD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -40,6 +40,19 @@ async function countExcluded(db, cloudId) {
   const reasons = JSON.parse(excluded);
   const kept = Object.values(reasons);
   return { diagrams: sum(kept.map(({ diagrams }) => diagrams)), versions: sum(kept.map(({ versions }) => versions)), reasons };
+}
+
+/**
+ * `{ diagrams }`: how many diagrams, of all sites together, no run can find because they have no cloudId; or `{ error }`.
+ * It is information only, so a failure does not stop a run. Call it once per run, not once per site.
+ */
+export async function countWithoutSite(db) {
+  try {
+    const { results: [{ diagrams }] } = await db.prepare(WITHOUT_SITE).bind().all();
+    return { diagrams };
+  } catch (error) {
+    return { error: error.message };
+  }
 }
 
 /** Deletes one target in small batches; yields the size of each. A batch is one statement, so it happens or it does not. */

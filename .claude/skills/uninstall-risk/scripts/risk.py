@@ -9,7 +9,7 @@ Atlassian uninstalls such a site about 60 days after the licence end date
 Sources, all read-only:
   Forge     - a fresh `forge-installs/scripts/check.py lite` run (or --snapshot FILE)
   licences  - the marketplace skill's SQLite snapshot (run `mp_report.py sync` first)
-  usage     - Mixpanel Raw Export, macro_viewed + view_macro per site (skip with --no-usage)
+  usage     - one Mixpanel Raw Export of macro_viewed + view_macro for all listed sites (skip with --no-usage)
   state     - private/operations/uninstall-risk/state.json in this checkout (names tenants;
               never in the public repo). UNINSTALL_RISK_STATE or --state overrides.
 
@@ -17,6 +17,7 @@ Exit codes: 0 ok, 2 a required source failed (nothing written).
 """
 import argparse
 import datetime as dt
+import http.client
 import json
 import os
 import sqlite3
@@ -122,17 +123,20 @@ def load_licences(db_path):
 
 # ---------------------------------------------------------------- Mixpanel
 
-def fetch_export(host, since, until, auth, opener=urllib.request.urlopen, sleep=time.sleep,
+def fetch_export(hosts, since, until, auth, opener=urllib.request.urlopen, sleep=time.sleep,
                  retries=4, backoff=60):
-    """Raw Export body for one site. Retries 429 with linear back-off; anything else raises."""
+    """One Raw Export body for all the sites. Retries 429 with linear back-off; anything else
+    raises, as does a response that cannot show where it ends (a cut one would look complete)."""
     header, extra = auth
-    params = {"from_date": since, "to_date": until, "where": core.export_where(host),
+    params = {"from_date": since, "to_date": until, "where": core.export_where(hosts),
               "event": json.dumps(list(core.USAGE_EVENTS)), **extra}
     req = urllib.request.Request(EXPORT_URL + "?" + urllib.parse.urlencode(params),
                                  headers={"Authorization": header, "Accept": "text/plain"})
     for attempt in range(retries):
         try:
             with opener(req, timeout=600) as resp:
+                if not resp.chunked and resp.length is None:
+                    raise ValueError("response has no Content-Length and is not chunked")
                 return resp.read().decode()
         except urllib.error.HTTPError as exc:
             if exc.code == 429 and attempt < retries - 1:
@@ -142,17 +146,31 @@ def fetch_export(host, since, until, auth, opener=urllib.request.urlopen, sleep=
     raise RuntimeError("unreachable")
 
 
-def site_usage(host, since, today, auth, fetch=fetch_export):
-    """Usage counts for one site, or an 'unknown' record. Never a zero for a failed read."""
+def fetch_usage(hosts, since, today, auth, opener=urllib.request.urlopen, sleep=time.sleep):
+    """{host: usage counts} from one export, or an 'unknown' record for every host.
+    Never a zero for a failed read."""
+    if not hosts:
+        return {}
     if auth is None:
-        return core.unknown_usage("no Mixpanel credentials")
+        return {h: core.unknown_usage("no Mixpanel credentials") for h in hosts}
+    sent = 0
+
+    def counted(req, timeout):
+        nonlocal sent
+        sent += 1
+        return opener(req, timeout=timeout)
+
     try:
-        body = fetch(host, since, today.isoformat(), auth)
-        return core.summarize_usage(core.parse_export(body), today)
-    except urllib.error.HTTPError as exc:
-        return core.unknown_usage(f"HTTP {exc.code}")
-    except (urllib.error.URLError, OSError, ValueError, KeyError, TypeError) as exc:
-        return core.unknown_usage(f"{type(exc).__name__}: {exc}"[:200])
+        body = fetch_export(hosts, since, today.isoformat(), auth, opener=counted, sleep=sleep)
+        usage, outcome = core.usage_by_site(core.parse_export(body), hosts, today), "ok"
+    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError, KeyError, TypeError,
+            OverflowError) as exc:
+        outcome = f"HTTP {exc.code}" if isinstance(exc, urllib.error.HTTPError) \
+            else f"{type(exc).__name__}: {exc}"[:200]
+        usage = {h: core.unknown_usage(outcome) for h in hosts}
+    print(f"uninstall-risk: Mixpanel usage: {sent} export request{'' if sent == 1 else 's'}, {outcome}",
+          file=sys.stderr, flush=True)
+    return usage
 
 
 def mixpanel_auth():
@@ -190,8 +208,9 @@ def build_report(snapshot, licences, synced_at, today, prev_state, usage_for=Non
     installed = core.installed_production_sites(snapshot["rows"])
     at_risk, unknown, active = core.classify(installed, licences, today)
     if usage_for:
+        usage = usage_for([s["site"] for s in at_risk + unknown])
         for s in at_risk + unknown:
-            s["usage"] = usage_for(s["site"])
+            s["usage"] = usage[s["site"]]
     for s in at_risk:
         s["follow_up"] = core.follow_up(s)
     at_risk.sort(key=core.sort_key)
@@ -282,7 +301,6 @@ def main(argv=None):
     ap.add_argument("--db", type=Path, default=None, help="marketplace SQLite (default: marketplace skill)")
     ap.add_argument("--today", type=dt.date.fromisoformat, default=None, help="YYYY-MM-DD (default: UTC today)")
     ap.add_argument("--usage-since", default=USAGE_SINCE)
-    ap.add_argument("--pace", type=float, default=5.0, help="seconds between Mixpanel exports")
     args = ap.parse_args(argv)
     today = args.today or dt.datetime.now(dt.timezone.utc).date()
     state_path = args.state or default_state_path()
@@ -308,15 +326,9 @@ def main(argv=None):
         auth, why = mixpanel_auth()
         if auth is None:
             print(f"uninstall-risk: Mixpanel usage unknown: {why}", file=sys.stderr)
-        calls = {"n": 0}
 
-        def usage_for(host):
-            if calls["n"] and auth is not None:
-                time.sleep(args.pace)
-            calls["n"] += 1
-            u = site_usage(host, args.usage_since, today, auth)
-            print(f"  usage {core.subdomain(host)}: {u.get('status')}", file=sys.stderr, flush=True)
-            return u
+        def usage_for(hosts):
+            return fetch_usage(hosts, args.usage_since, today, auth)
 
     report, state = build_report(snapshot, licences, synced_at, today, prev, usage_for)
     report["sources"]["state"] = str(state_path)

@@ -54,7 +54,7 @@ Use exactly this one global filter in every customer-wide MCP report; do **not**
 {"type":"string", "propertyName":"is_internal_client_domain", "propertyType":"string", "resource":"event", "operator":"equals", "value":"false"}
 ```
 
-The string encoding is deliberate: it matches the native boolean result while keeping a shared or saved report's filter stable. Raw JQL is the only exception because it cannot access computed properties; follow the JQL guidance in the **mixpanel** skill for that path.
+The string encoding is deliberate: it matches the native boolean result while keeping a shared or saved report's filter stable. Exported rows are the only exception because they lack computed properties; follow the JQL guidance in the **mixpanel** skill for that path.
 
 ### Query 1: Today hourly — activity events
 

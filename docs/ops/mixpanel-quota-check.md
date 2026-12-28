@@ -137,9 +137,9 @@ summing exactly to 17,743.
 Sum every non-`$` event over the period. The MCP connector cannot break "All
 Events" down by name — that query returns empty. Two ways round it:
 
-- JQL, which can: `.claude/skills/mixpanel/scripts/mp_query.py`, grouping
-  `Events(...)` by `name`. Needs `.env.mixpanel`, so it works locally but not
-  in a cloud session.
+- `.claude/skills/mixpanel/scripts/mp_quota.py`, which reads the event names and
+  their daily totals from the Query API (last 31 days only). It needs a Mixpanel
+  service account: see the `mixpanel` skill's `references/read-only-cli.md`.
 - Otherwise query the top events individually and treat the total as a floor.
   The top 10 were ~70% of billable volume on 2026-09-07.
 

@@ -1,7 +1,7 @@
 """Read one board section under the shared limits. Used by cloud_render.py and by any other reader of the sources.
 
 Everything that bounds the external sources lives here: one reader at a time (file lock), each section's own interval,
-the backoff after a failure, the Mixpanel call budget and the Cost Explorer ledger, all kept on disk under `out`.
+the backoff after a failure, the Mixpanel call budget, pause and turn order, and the Cost Explorer ledger, all kept on disk under `out`.
 """
 from __future__ import annotations
 
@@ -118,22 +118,30 @@ def load_mixpanel_state(out: Path) -> dict:
     return state
 
 
-def save_mixpanel_state(out: Path, blocked_until: float) -> None:
+def save_mixpanel_state(out: Path, store: Store, blocked_until: float) -> None:
     write_atomic(out / "mixpanel-state.json", json.dumps({"calls": mpapi._calls, "names": mpapi._names_cache.get("general"),
-                                             "blocked_until": blocked_until}))
+                                             "blocked_until": blocked_until, **store.turns()}))
 
 
-def keep_mixpanel_budget(out: Path, blocked_until: float) -> None:
+def keep_mixpanel_budget(out: Path, store: Store, blocked_until: float) -> None:
     """Write each call to disk before it leaves, so a killed run still counts it."""
     def spend_and_save():
         _SPEND()
         count("mixpanel (budgeted)")
-        save_mixpanel_state(out, blocked_until)
+        save_mixpanel_state(out, store, blocked_until)
 
     mpapi._spend = spend_and_save
 
 
 BACKOFF_MIN, BACKOFF_MAX = 900, 3600
+
+
+REFUSALS: dict = {}  # section -> mpapi.refusal_detail of this run, for the run log
+
+
+def mixpanel_pause() -> float:
+    """Seconds every Mixpanel section waits after a failed call: an hour, or a longer Retry-After of this run."""
+    return max([MIXPANEL_PAUSE] + [detail.get("retry_after") or 0 for detail in REFUSALS.values()])
 
 
 def guarded(name: str, fetch, out: Path, state: dict, started: float, results: dict):
@@ -146,7 +154,10 @@ def guarded(name: str, fetch, out: Path, state: dict, started: float, results: d
         try:
             data = fetch()
         except BaseException as error:
-            results[name] = f"failed:{type(error).__name__}"
+            status = getattr(error, "status", None) if isinstance(error, mpapi.MixpanelUnavailable) else None
+            results[name] = f"failed:{type(error).__name__}" + (f":{status}" if status else "")
+            if isinstance(error, mpapi.MixpanelUnavailable) and error.detail:
+                REFUSALS[name] = error.detail
             raise
         del state[name]
         write_atomic(out / "fetch-state.json", json.dumps(state))
@@ -179,15 +190,18 @@ def run_lock(out: Path = OUT):
 def refresh(wanted: dict, out: Path, started: datetime, results: dict) -> Store:
     """Read every section in `wanted` that is due and not held back. The caller holds run_lock(out).
 
-    `results` gets one status per name: ok, partial, failed:<type>, cached (not due), backoff or paused.
+    `results` gets one status per name: ok, partial, failed:<type>[:<Mixpanel status>], cached (not due),
+    backoff or paused.
     """
     atlassian_cloud.configure()
     mpapi.MP_QUERY = str(atlassian_cloud.REPO / ".claude/skills/mixpanel/scripts/mp_query.py")
     store = Store(out / "cache")
+    REFUSALS.clear()  # a long-lived caller must not carry an old Retry-After into this read
     use_mixpanel_account()
     state = load_mixpanel_state(out)
     blocked_until = state.get("blocked_until", 0)
-    keep_mixpanel_budget(out, blocked_until)
+    store.restore_turns(state)
+    keep_mixpanel_budget(out, store, blocked_until)
     try:
         backoff = json.loads((out / "fetch-state.json").read_text())
     except (OSError, ValueError):
@@ -207,8 +221,8 @@ def refresh(wanted: dict, out: Path, started: datetime, results: dict) -> Store:
     finally:
         failed = any(name in store.errors for name in MIXPANEL_SECTIONS)
         if failed and max(mpapi._calls, default=0) > last_call:  # a call went out and something failed
-            blocked_until = time.time() + MIXPANEL_PAUSE
-        save_mixpanel_state(out, blocked_until)
+            blocked_until = time.time() + mixpanel_pause()
+        save_mixpanel_state(out, store, blocked_until)
     return store
 
 

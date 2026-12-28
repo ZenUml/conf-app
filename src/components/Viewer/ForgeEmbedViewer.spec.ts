@@ -81,4 +81,16 @@ describe('ForgeEmbedViewer', () => {
     expect(wrapper.find('.error').exists()).toBe(true);
     expect(wrapper.text()).toContain('Unknown diagram type: embed');
   });
+
+  it.each([
+    ['a 404', { directFetchStatus: 'not_found', httpStatus: 404 }, 'stored on another page or site', 'just now'],
+    ['a rate limit', { directFetchStatus: 'other_error', httpStatus: 429 }, "couldn't load this embedded diagram just now. Reload the page", 'another page or site'],
+  ])('words the failure for %s', async (_name, loadError, expected, absent) => {
+    store.state.diagram = { ...NULL_DIAGRAM, loadError } as any;
+    store.state.diagramLoadComplete = true;
+    const wrapper = mountViewer();
+    await flushPromises();
+    expect(wrapper.text()).toContain(expected);
+    expect(wrapper.text()).not.toContain(absent);
+  });
 });

@@ -7,11 +7,13 @@ or:
     python3 -m unittest discover -s .claude/skills/client-health/scripts
 """
 import datetime, json, os, sys, unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import health_score  # noqa: E402
 import mp_report      # noqa: E402
-import mp_query       # noqa: E402
+import mp_export      # noqa: E402
+from export_fake import FakeExport, row  # noqa: E402
 
 
 def license_rec(host, tier_users, company=None):
@@ -89,24 +91,76 @@ class ArrMonthly(unittest.TestCase):
         self.assertAlmostEqual(health_score.arr_monthly(820), 156.2, places=2)
 
 
-class BuildAndParseVolumeQuery(unittest.TestCase):
-    def test_query_contains_the_window_dates(self):
-        today = datetime.date(2026, 9, 4)
-        script = health_score.build_volume_query(days=90, today=today)
-        self.assertIn("2026-06-06", script)   # today - 90 days
-        self.assertIn("2026-09-04", script)   # today
+def lite(event, user, stamp, domain="acme", insert_id=None, **props):
+    return row(event, user, stamp, insert_id, client_domain=domain, product_type="lite",
+               user_account_id=user, **props)
 
-    def test_query_excludes_internal_domains_and_filters_lite(self):
-        script = health_score.build_volume_query()
-        self.assertIn("product_type", script)
-        self.assertIn("zenuml", script)   # internal-domain exclude list present
-        # lite-prod is the internal Lite *production* site — the exact
-        # variant this script scores — so its absence is the most
-        # consequential gap in a stale exclude list (I3).
-        self.assertIn("lite-prod", script)
-        self.assertIn("asyncapi-stg", script)
-        self.assertIn("danshuitaihejie", script)
 
+class FetchSignals(unittest.TestCase):
+    """Window, filters, weights and buckets of the Raw Export read (they were JQL before)."""
+
+    TODAY = datetime.date(2026, 12, 4)
+
+    def fetch(self, rows, days=90):
+        self.export = FakeExport(rows)
+        with mock.patch.object(mp_export, "export_rows", self.export):
+            return health_score.fetch_mixpanel_signals(days=days, today=self.TODAY)
+
+    def test_reads_the_four_events_once_over_today_minus_days_in_project_time(self):
+        # 2026-09-05 starts at 09-04 14:00Z (AEST); 2026-12-04 ends at 12-04 13:00Z (AEDT).
+        volume, _ = self.fetch([lite("macro_viewed", "u", "2026-09-04 13:59"),
+                                lite("macro_viewed", "u", "2026-09-04 14:00"),
+                                lite("macro_viewed", "u", "2026-12-04 12:59"),
+                                lite("macro_viewed", "u", "2026-12-04 13:00")])
+        self.assertEqual(volume["acme"]["usage_volume"], 2)
+        self.assertEqual(min(c["from_date"] for c in self.export.calls), "2026-09-04")
+        self.assertEqual(max(c["to_date"] for c in self.export.calls), "2026-12-04")
+        self.assertEqual({e for c in self.export.calls for e in json.loads(c["event"])},
+                         set(health_score.VOLUME_EVENTS))
+        self.assertEqual({c["where"] for c in self.export.calls}, {'properties["product_type"] == "lite"'})
+
+    def test_day_bucket_is_the_utc_date(self):
+        volume, _ = self.fetch([lite("macro_viewed", "u", "2026-12-01 23:30")])
+        self.assertEqual(volume["acme"]["last_event_date"], datetime.date(2026, 12, 1))
+
+    def test_keeps_lite_tenants_only(self):
+        rows = [lite("macro_viewed", "u", "2026-12-01", domain="acme"),
+                row("macro_viewed", "u", "2026-12-01", client_domain="fullco", product_type="full"),
+                lite("macro_viewed", "u", "2026-12-01", domain="")]
+        rows += [lite("macro_viewed", "u", "2026-12-01", domain=d + "-x") for d in health_score.INTERNAL_DOMAINS]
+        volume, _ = self.fetch(rows)
+        self.assertEqual(list(volume), ["acme"])
+        for internal in ("zenuml", "lite-prod", "asyncapi-stg", "danshuitaihejie"):
+            self.assertIn(internal, health_score.INTERNAL_DOMAINS)
+
+    def test_volume_is_weighted_by_sample_rate_and_repeats_count_once(self):
+        sampled = lite("macro_viewed", "u", "2026-12-01", insert_id="a", sample_rate=0.1)
+        volume, _ = self.fetch([sampled, sampled, lite("macro_viewed", "u", "2026-12-01 01:00")])
+        self.assertEqual(volume["acme"]["usage_volume"], 11)
+
+    def test_gate_evaluations_count_only_when_they_are_friction(self):
+        over = {"macro_count": 100, "macro_limit": 100, "css_enabled": True, "space_paid": False}
+        cases = [({"gate_fired": True}, 1), (over, 1), ({**over, "macro_count": 99}, 0),
+                 ({**over, "space_paid": True}, 0), ({**over, "css_enabled": False}, 0),
+                 ({"macro_limit": 100, "css_enabled": True, "space_paid": False}, 0)]
+        for props, want in cases:
+            volume, _ = self.fetch([lite("paywall_gate_evaluated", "u", "2026-12-01", **props)])
+            self.assertEqual(volume.get("acme", {}).get("paywall_friction", 0), want, props)
+
+    def test_retired_block_events_are_not_read(self):
+        for retired in ("paywall_triggered", "paywall_blocked_create", "paywall_blocked_edit"):
+            self.assertNotIn(retired, health_score.VOLUME_EVENTS)
+
+    def test_creators_are_distinct_accounts_of_create_events(self):
+        _, creators = self.fetch([lite("macro_create_succeeded", "u1", "2026-09-10"),
+                                  lite("macro_create_succeeded", "u1", "2026-12-01"),
+                                  lite("macro_create_succeeded", "u2", "2026-12-01"),
+                                  lite("macro_create_succeeded", "unknown", "2026-12-01"),
+                                  lite("macro_save_succeeded", "u3", "2026-12-01")])
+        self.assertEqual(creators, {"acme": 2})
+
+
+class ParseRows(unittest.TestCase):
     def test_parse_sums_usage_volume_and_paywall_friction(self):
         today = datetime.date(2026, 9, 4)
         rows = [
@@ -130,27 +184,6 @@ class BuildAndParseVolumeQuery(unittest.TestCase):
         ]
         parsed = health_score.parse_volume_rows(rows, today=datetime.date(2026, 9, 4))
         self.assertEqual(parsed["acme"]["paywall_friction"], 0)
-
-    def test_volume_query_counts_gate_evaluations_on_over_limit_unpaid_spaces(self):
-        script = health_score.build_volume_query()
-        self.assertIn("paywall_gate_evaluated", health_score.VOLUME_EVENTS)
-        for retired in ("paywall_triggered", "paywall_blocked_create", "paywall_blocked_edit"):
-            self.assertNotIn(retired, script)
-        # A gate evaluation is friction when the gate fired, or when the space
-        # is over its limit, enforced and unpaid. Others are dropped.
-        self.assertEqual(health_score.is_paywall_friction(
-            {"gate_fired": True}), True)
-        cases = [
-            ({"macro_count": 120, "macro_limit": 100, "css_enabled": True, "space_paid": False}, True),
-            ({"macro_count": 100, "macro_limit": 100, "css_enabled": True, "space_paid": False}, True),   # at the limit
-            ({"macro_count": 99, "macro_limit": 100, "css_enabled": True, "space_paid": False}, False),
-            ({"macro_count": 120, "macro_limit": 100, "css_enabled": True, "space_paid": True}, False),   # space licence
-            ({"macro_count": 120, "macro_limit": 100, "css_enabled": False, "space_paid": False}, False), # exempt site
-            ({"macro_limit": 100, "css_enabled": True, "space_paid": False}, False),                      # count unknown
-        ]
-        for props, want in cases:
-            self.assertEqual(health_score.is_paywall_friction({"gate_fired": False, **props}), want, props)
-        self.assertIn(health_score.PAYWALL_FRICTION_JS.strip(), script)
 
     def test_parse_splits_recent_vs_prior_30_day_windows(self):
         today = datetime.date(2026, 9, 4)
@@ -177,13 +210,6 @@ class BuildAndParseVolumeQuery(unittest.TestCase):
         rows = [{"key": ["acme", "2026-09-02", "macro_viewed"], "value": 0}]
         parsed = health_score.parse_volume_rows(rows, today=today)
         self.assertIsNone(parsed["acme"]["last_event_date"])
-
-
-class BuildAndParseCreatorsQuery(unittest.TestCase):
-    def test_query_filters_to_create_events_only(self):
-        script = health_score.build_creators_query()
-        self.assertIn("macro_create_succeeded", script)
-        self.assertNotIn("macro_save_succeeded", script)
 
     def test_parse_counts_distinct_users_per_domain(self):
         rows = [
@@ -343,9 +369,8 @@ class MainCli(unittest.TestCase):
         sys.argv = ["health_score.py"] + argv
         health_score.fetch_lite_licenses = lambda auth: []
         health_score.build_fleet_from_licenses = lambda lic: self.fleet
-        health_score.fetch_mixpanel_signals = lambda api_secret, days=90: (self.volume, self.creators)
+        health_score.fetch_mixpanel_signals = lambda days=90: (self.volume, self.creators)
         mp_report.load_creds = lambda env_path: ("fake@example.com", "fake-token")
-        mp_query.load_api_secret = lambda: "fake-secret"
         try:
             with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(err):
                 health_score.main()
@@ -412,9 +437,8 @@ class MainCliDomainMismatchWarning(unittest.TestCase):
         sys.argv = ["health_score.py"] + argv
         health_score.fetch_lite_licenses = lambda auth: []
         health_score.build_fleet_from_licenses = lambda lic: self.fleet
-        health_score.fetch_mixpanel_signals = lambda api_secret, days=90: (self.volume, self.creators)
+        health_score.fetch_mixpanel_signals = lambda days=90: (self.volume, self.creators)
         mp_report.load_creds = lambda env_path: ("fake@example.com", "fake-token")
-        mp_query.load_api_secret = lambda: "fake-secret"
         try:
             with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(err):
                 health_score.main()

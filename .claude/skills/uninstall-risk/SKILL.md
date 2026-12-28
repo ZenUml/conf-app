@@ -47,6 +47,8 @@ A Forge snapshot older than the one the state was built from is refused.
   `$insert_id`, events tagged with another `product_type` dropped): `viewers 30d`, `viewers all`,
   `diagrams` (distinct diagrams viewed; not the stored count), `spaces`, `last view`.
   `unknown` = the read failed; it is never shown as 0. A 0 is a successful read with no views.
+  One export request reads all listed sites, so a failed or incomplete read makes every one `unknown`.
+  stderr gives the number of requests sent (429 is retried) and the outcome.
 - **follow-up** `yes` when seats > 100 or 30-day viewers >= 10; `unknown` when usage is unknown and
   seats do not decide it.
 - **Changes**: newly at risk; first time within 21 / 14 / 7 days (only the tightest tier if several are

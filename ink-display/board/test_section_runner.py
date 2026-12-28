@@ -46,6 +46,20 @@ print(len(sent))
 """
 
 
+# A read that Mixpanel refuses; the message carries text that must not reach the run log.
+REFUSED_CHILD = """
+import sys
+from pathlib import Path
+import section_runner
+from sources import mpapi
+
+def fetch():
+    raise mpapi.MixpanelUnavailable("Mixpanel HTTP 429: response text", status=429)
+
+print(section_runner.run_section("diagramly", out=Path(sys.argv[1]), fetch=fetch))
+"""
+
+
 class RunSectionTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -92,6 +106,12 @@ class RunSectionTest(unittest.TestCase):
     def test_a_failed_section_waits(self):
         self.assertTrue(self.finish(self.child(30)).startswith("failed:"))
         self.assertEqual(self.finish(self.child(1)), "paused")  # a failed Mixpanel call pauses the group
+
+    def test_a_mixpanel_refusal_records_its_status_and_no_error_text(self):
+        done = subprocess.run([sys.executable, "-c", REFUSED_CHILD, str(self.out)], cwd=BOARD, capture_output=True,
+                              text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(done.stdout.split(), ["failed:MixpanelUnavailable:429"])
 
     def test_cost_explorer_is_asked_once_in_six_hours(self):
         done = subprocess.run([sys.executable, "-c", COST_CHILD, str(self.out)], cwd=BOARD, capture_output=True,

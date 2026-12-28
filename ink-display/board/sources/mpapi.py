@@ -12,9 +12,11 @@ sections read raw events (Export API) or hourly event counts (Query API /events)
 from __future__ import annotations
 
 import datetime as dt
+import email.utils
 import importlib.util
 import json
 import os
+import re
 import socket
 import time
 import urllib.error
@@ -46,6 +48,11 @@ class MixpanelUnavailable(RuntimeError):
     """
     cooldown_group = "mixpanel"
 
+    def __init__(self, message: str, status: int | str | None = None, detail: dict | None = None):
+        super().__init__(message)
+        self.detail = detail  # for an HTTP refusal: what refusal_detail kept, safe to log
+        self.status = status  # the HTTP code, or "budget"; the run log keeps it, never the message
+
 
 def _now() -> float:
     return time.time()
@@ -62,8 +69,30 @@ def _spend() -> None:
     now = _now()
     _calls[:] = [t for t in _calls if now - t < 3600]
     if len(_calls) >= BUDGET_PER_HOUR:
-        raise MixpanelUnavailable(f"board Mixpanel budget spent ({BUDGET_PER_HOUR} queries in the last hour)")
+        raise MixpanelUnavailable(f"board Mixpanel budget spent ({BUDGET_PER_HOUR} queries in the last hour)",
+                                  status="budget")
     _calls.append(now)
+
+
+LIMIT_WORDS = (("second", r"per[ -]second|\bqps\b"), ("minute", r"per[ -]minute"), ("hour", r"per[ -]hour|hourly"),
+               ("concurrent", r"concurren"))
+
+
+def refusal_detail(url: str, status: int, headers, body: str) -> dict:
+    """What a refusal says about the limit, safe to log: numbers, header names and one word, never its text."""
+    headers = {str(key).lower(): str(value).strip() for key, value in (headers or {}).items()}
+    wait = headers.get("retry-after", "")
+    try:
+        retry_after = int(wait) if wait.isdigit() else max(0, int(email.utils.parsedate_to_datetime(wait).timestamp()
+                                                                  - _now()))
+    except (TypeError, ValueError):
+        retry_after = None
+    return {"status": status, "api": "export" if url.startswith(EXPORT_URL) else "query",
+            "retry_after": retry_after,
+            "limit": next((word for word, pattern in LIMIT_WORDS if re.search(pattern, body, re.I)), None),
+            "rate_headers": {key: int(value) for key, value in headers.items()
+                             if "ratelimit" in key.replace("-", "") and value.isdigit()},
+            "header_names": sorted(headers)}
 
 
 def request(url: str, params: dict, post: bool = False) -> bytes:
@@ -80,11 +109,17 @@ def request(url: str, params: dict, post: bool = False) -> bytes:
         if error.code not in (403, 429):
             raise
         try:
-            body = json.loads(error.read().decode(errors="replace"))
+            text = error.read().decode(errors="replace")
+        except OSError:
+            text = ""
+        try:
+            body = json.loads(text)
             reason = body.get("error_code") or body.get("error") or ""
-        except (OSError, ValueError, AttributeError):
+        except (ValueError, AttributeError):
             reason = ""
-        raise MixpanelUnavailable(f"Mixpanel HTTP {error.code}: {reason}".rstrip(": ")) from None
+        raise MixpanelUnavailable(f"Mixpanel HTTP {error.code}: {reason}".rstrip(": "),
+                                  status=error.code,
+                                  detail=refusal_detail(url, error.code, error.headers, text)) from None
     except urllib.error.URLError as error:
         if isinstance(error.reason, socket.gaierror):
             # DNS failed before a request could reach Mixpanel. The refresh loop is serial.

@@ -77,36 +77,5 @@ class SnapshotHealth(unittest.TestCase):
             run([], [], snapshot())
 
 
-class ReportOnce(unittest.TestCase):
-    def test_a_site_is_reported_once_a_week(self):
-        r = run([licence(1, "paid-co")], [shown("paid-co", "2027-01-19T01:00:00")], snapshot(1))
-        new, reported = p.new_findings(r, {}, NOW)
-        self.assertEqual(new, ["site:paid-co"])
-        again, reported = p.new_findings(r, reported, NOW + dt.timedelta(hours=8))
-        self.assertEqual(again, [])
-        later, _ = p.new_findings(r, reported, NOW + dt.timedelta(days=8))
-        self.assertEqual(later, ["site:paid-co"])
-
-
-class ScheduledStep(unittest.TestCase):
-    def test_one_failed_run_is_quiet_and_a_second_is_a_finding_once(self):
-        def broken(*_):
-            raise p.PaidCheckError("export down")
-        state, seen = {}, []
-        for hours in (0, 8, 16):
-            _, new = p.scheduled_step(state, 8, NOW + dt.timedelta(hours=hours), collect=broken)
-            seen.append(new)
-        self.assertEqual(seen, [[], ["paid_check_failed"], []])
-
-    def test_looks_back_at_least_two_days_and_records_what_it_reported(self):
-        asked = []
-        def ok(since_ms, until_ms, now):
-            asked.append((until_ms - since_ms) / p.HOUR_MS)
-            return run([licence(1, "paid-co")], [shown("paid-co", "2027-01-19T01:00:00")], snapshot(1))
-        state = {"paid_failures": 1}
-        _, new = p.scheduled_step(state, 8, NOW, collect=ok)
-        self.assertEqual((asked, new, state["paid_failures"]), ([48], ["site:paid-co"], 0))
-
-
 if __name__ == "__main__":
     unittest.main()

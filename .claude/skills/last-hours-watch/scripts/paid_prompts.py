@@ -11,7 +11,8 @@ Usage:
     paid_prompts.py --from 2026-12-01 --to 2026-12-22   # history (UTC dates, inclusive)
 
 Output (JSON) names real sites: keep it private. Read-only.
-watch.py runs this on every scheduled error check.
+Scheduled on its own (see SKILL.md "Paid sites"); watch.py does not call it, so one finding
+is never reported by two jobs.
 """
 import argparse
 import datetime as dt
@@ -39,7 +40,6 @@ SNAPSHOT_MAX_AGE_H = 30  # written daily; older means a run was missed
 FIX_LIVE = dt.datetime(2026, 12, 23, 0, 32, tzinfo=dt.timezone.utc)
 FIX_VERSION = (2026, 12, 230936)
 STALE_PAGE_DAYS = 7     # open tabs keep running the previous version for a while
-REPEAT_DAYS = 7
 
 
 class PaidCheckError(Exception):
@@ -108,18 +108,6 @@ def evaluate(licences, rows, snapshot, now):
     }
 
 
-def new_findings(result, reported, now):
-    """Keys not reported in the last REPEAT_DAYS, and the updated {key: ISO time} record."""
-    cutoff = (now - dt.timedelta(days=REPEAT_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    kept = {k: v for k, v in reported.items() if v > cutoff}
-    keys = ([f"site:{s['site']}" for s in result["sites"]]
-            + [f"missing:{m['site']}" for m in result["missing_from_snapshot"]]
-            + result["problems"])
-    new = [k for k in keys if k not in kept]
-    kept.update({k: now.strftime("%Y-%m-%dT%H:%M:%SZ") for k in new})
-    return new, kept
-
-
 # ---------------------------------------------------------------- sources
 
 def fetch_licences():
@@ -149,25 +137,6 @@ def collect(since_ms, until_ms, now):
         raise PaidCheckError(str(e)[:300])
     rows = [r for r in rows if since_ms <= r["t"] < until_ms]
     return evaluate(fetch_licences(), rows, fetch_snapshot(), now)
-
-
-def scheduled_step(state, window_h, now, collect=None):
-    """One watch.py run: returns (result or error, newly reportable keys) and updates state.
-    Never raises, so it cannot hide the error check; a second failure in a row is itself a finding."""
-    collect = collect or globals()["collect"]
-    until_ms = int(now.timestamp() * 1000)
-    try:
-        result = collect(until_ms - int(max(window_h, 48) * HOUR_MS), until_ms, now)
-        new, state["paid_reported"] = new_findings(result, state.get("paid_reported", {}), now)
-        state["paid_failures"] = 0
-        return result, new
-    except Exception as e:  # noqa: BLE001
-        state["paid_failures"] = state.get("paid_failures", 0) + 1
-        new = []
-        if state["paid_failures"] >= 2:
-            only_failure = {"sites": [], "missing_from_snapshot": [], "problems": ["paid_check_failed"]}
-            new, state["paid_reported"] = new_findings(only_failure, state.get("paid_reported", {}), now)
-        return {"error": f"{type(e).__name__}: {e}"[:300]}, new
 
 
 def main():

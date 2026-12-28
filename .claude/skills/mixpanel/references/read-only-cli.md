@@ -21,7 +21,8 @@ connector:
 - **macOS:** `SA_Local_Query` from the Keychain. Environment variables and `.env.mixpanel`
   are not read, and a failed Keychain read is an error, not a reason to try another identity.
 - **Other hosts:** `MIXPANEL_SA_USER` and `MIXPANEL_SA_SECRET` from the environment, else from
-  `.env.mixpanel`. One without the other is an error.
+  `.env.mixpanel`. Both halves come from one source: a source that sets only one is an error,
+  even when another source is complete.
 
 `auth-status` prints which of these sources it read, never a value. `mp_quota.py` and the
 Raw Export report scripts use the same rule. The CLI sends Basic auth in memory to the selected

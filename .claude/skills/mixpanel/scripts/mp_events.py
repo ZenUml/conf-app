@@ -6,7 +6,6 @@ from collections import Counter, defaultdict
 from datetime import date, datetime, time, timedelta, timezone
 from http.client import HTTPException
 import json
-import os
 import re
 import sys
 from urllib.error import HTTPError, URLError
@@ -121,9 +120,7 @@ def required_credentials():
         account = mp_query.service_account()
         if not account:
             raise RuntimeError(mp_query.SA_HINT)
-        sources = {"environment" if os.environ.get(key) else ".env.mixpanel"
-                   for key in ("MIXPANEL_SA_USER", "MIXPANEL_SA_SECRET")}
-        return (*account, "service account from " + " and ".join(sorted(sources)))
+        return (*account[:2], "service account from " + account[2])
     except (RuntimeError, OSError) as exc:
         raise RuntimeError(f"DATA_MISSING [credentials] {exc}") from None
 

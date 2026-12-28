@@ -51,6 +51,20 @@ class ProjectTest(unittest.TestCase):
             project({d(1): 5}, d(30))
 
 
+class FinishedMonth(unittest.TestCase):
+    DAILY = {d(n): 10 for n in range(1, 30)} | {d(30): 1000}
+
+    def test_the_last_day_of_a_past_month_is_complete(self):
+        est = project(self.DAILY, d(30), today=dt.date(2026, 12, 1))
+        self.assertEqual((est["used_complete_days"], est["projected_total"], est["last_complete_day"]),
+                         (1290, 1290, "2026-11-30"))
+        self.assertEqual((est["remaining_weekdays"], est["remaining_weekend_days"]), (0, 0))
+
+    def test_today_is_still_partial(self):
+        est = project(self.DAILY, d(30), today=d(30))
+        self.assertEqual((est["used_complete_days"], est["last_complete_day"]), (290, "2026-11-29"))
+
+
 class FakeQueryApi:
     """events/names and events with synthetic counts: {name: {day: count}}."""
 
@@ -148,6 +162,19 @@ class Fetch(unittest.TestCase):
                 patch.object(sys, "argv", ["mp_quota.py"]):
             mp_quota.main()
         self.assertIn("Australia/Sydney", out.getvalue())
+        self.assertIn("estimate", out.getvalue())
+        self.assertIn("Data Usage", out.getvalue())
+
+    def test_a_past_month_report_has_no_partial_day(self):
+        api = FakeQueryApi({"a": {f"2026-11-{n:02}": 10 for n in range(1, 30)} | {"2026-11-30": 1000}})
+        out = StringIO()
+        with patch.object(mp_quota, "build_opener", lambda *h: api), redirect_stdout(out), \
+                patch.object(mp_quota, "project_today", lambda: dt.date(2026, 12, 1)), \
+                patch.object(sys, "argv", ["mp_quota.py", "--month", "2026-11", "--json"]):
+            mp_quota.main()
+        report = json.loads(out.getvalue())
+        self.assertEqual(report["estimate"]["projected_total"], 1290)
+        self.assertIn("Data Usage", report["note"])
 
 
 if __name__ == "__main__":

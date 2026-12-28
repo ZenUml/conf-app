@@ -111,7 +111,9 @@ projection against the 1,000,000 allowance, the overage cost, and the top events
 complete days. The run rate is split by weekday and weekend and comes from the last `--window`
 complete days, so **a projection made right after a volume change still reflects the old rate**:
 re-run it one full weekday later. It is an estimate; the exact counter is Settings > Org > Plan
-Details & Billing > Data Usage. Policy and the replay cap: `docs/ops/mixpanel-quota-check.md`.
+Details & Billing > Data Usage. It buckets by Australia/Sydney day and counts through the Query
+API; whether the billing period boundary and deduplication match is not verified, so only Data
+Usage decides whether the allowance is exceeded. Policy and the replay cap: `docs/ops/mixpanel-quota-check.md`.
 
 Limits: event names cover only the last 31 days, so `--month` for an older month is refused. A
 names list that reaches 10,000, or any failed or incomplete batch, fails the whole run; no total

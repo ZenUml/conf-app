@@ -17,8 +17,9 @@ older month is refused. Credentials are those of mp_events.auth_header().
 
 The projection uses the mean of the last `--window` complete days, split by
 weekday and weekend, because weekend volume is about a fifth of a weekday's.
-The newest day in the data is treated as partial and replaced by a full day of
-its type.
+Today is partial and replaced by a full day of its type; every day of a past
+month counts as received. Whether the billing period boundary and deduplication
+match these counts is not verified, so Data Usage decides an overage.
 """
 
 import argparse
@@ -44,22 +45,27 @@ NAMES_DAYS = 31          # events/names covers only the last 31 days
 BATCH = 100              # events accepts at most 100 names (HTTP 400 above it)
 HOURLY_REQUESTS = 200    # Query API: 60 a minute, 200 an hour
 PACE_S = 1.0
+CAVEAT = (f"Days are {mp_export.PROJECT_TZ} calendar days, counted through the Query API. Whether the "
+          "billing period boundary and deduplication match is not verified: this is an estimate, "
+          "and Data Usage decides whether the allowance is exceeded.")
 
 
 def is_weekend(day):
     return day.weekday() >= 5
 
 
-def project(daily, month_end, window=7):
+def project(daily, month_end, window=7, today=None):
     """Project the month total from complete daily counts.
 
-    daily: {date: billable count}, including the newest (partial) day.
+    daily: {date: billable count}. The newest day is partial when it is `today` or
+    later (or when `today` is not given); every day of a past month is complete.
     Returns a dict with the pieces of the estimate.
     """
     days = sorted(daily)
-    if len(days) < 2:
-        raise ValueError("need at least one complete day and one partial day")
-    partial, complete = days[-1], days[:-1]
+    partial = days[-1] if days and (today is None or days[-1] >= today) else None
+    complete = days[:-1] if partial else days
+    if not complete:
+        raise ValueError("need at least one complete day")
     recent = complete[-window:]
 
     def mean(want_weekend):
@@ -76,7 +82,8 @@ def project(daily, month_end, window=7):
         weekend_mean = weekday_mean
 
     used = sum(daily[d] for d in complete)
-    remaining = [partial + dt.timedelta(days=i) for i in range((month_end - partial).days + 1)]
+    first_open = partial or complete[-1] + dt.timedelta(days=1)
+    remaining = [first_open + dt.timedelta(days=i) for i in range((month_end - first_open).days + 1)]
     rest = sum(weekend_mean if is_weekend(d) else weekday_mean for d in remaining)
     return {
         "used_complete_days": used,
@@ -182,19 +189,21 @@ def main():
         daily[day] = daily.get(day, 0) + count
     focus = focus_counts(a.event, *month_range(month, today)) if a.event else {}
     days = sorted(daily)
-    recent = set(days[:-1][-a.window:])
+    complete = [day for day in days if day < today]
+    recent = set(complete[-a.window:])
     for day, name, count in rows:
         if day in recent and count:
             by_event[name] = by_event.get(name, 0) + count
     recent_total = sum(by_event.values()) or 1
     top = sorted(by_event.items(), key=lambda kv: -kv[1])[: a.top]
 
-    est = project(daily, month_end, a.window)
+    est = project(daily, month_end, a.window, today)
     over = est["projected_total"] - a.cap
     est.update(cap=a.cap, over_by=over, overage_usd=round(max(over, 0) / 1000 * OVERAGE_USD_PER_1000, 2))
 
     if a.json:
         print(json.dumps({
+            "note": CAVEAT,
             "estimate": est,
             "daily": {d.isoformat(): daily[d] for d in days},
             "top_events_recent_window": top,
@@ -202,8 +211,9 @@ def main():
         }, indent=2))
         return
 
-    print(f"Billable events, {month:%Y-%m} (names not starting with $). Days are {mp_export.PROJECT_TZ} "
-          "calendar days. Newest day is partial.")
+    partial_note = " Newest day is partial." if days[-1] >= today else ""
+    print(f"Billable events, {month:%Y-%m} (names not starting with $).{partial_note}")
+    print(CAVEAT)
     for d in days:
         extra = ""
         if a.event:
@@ -213,7 +223,7 @@ def main():
     print()
     print(f"Used to {est['last_complete_day']}: {est['used_complete_days']:,} ({est['used_complete_days'] / a.cap:.0%} of {a.cap:,})")
     print(f"Run rate (last {a.window} complete days): weekday {est['weekday_mean']:,}, weekend {est['weekend_mean']:,}")
-    print(f"Remaining: {est['remaining_weekdays']} weekdays, {est['remaining_weekend_days']} weekend days (newest day counted in full)")
+    print(f"Remaining: {est['remaining_weekdays']} weekdays, {est['remaining_weekend_days']} weekend days (a partial day counts in full)")
     verdict = f"OVER by {over:,} (about ${est['overage_usd']})" if over > 0 else f"under by {-over:,}"
     print(f"Projected month total: {est['projected_total']:,} -> {verdict}")
     print()

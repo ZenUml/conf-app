@@ -217,6 +217,32 @@ class CredentialSources(unittest.TestCase):
         self.assertTrue(err.startswith("DATA_MISSING [credentials]"), err)
         self.assertIn("MIXPANEL_SA_SECRET is not set", err)
 
+    def test_the_pair_comes_from_one_source(self):
+        half_file = "MIXPANEL_SA_SECRET=synthetic-file-secret\n"
+        full_file = "MIXPANEL_SA_USER=synthetic-user\nMIXPANEL_SA_SECRET=synthetic-secret\n"
+        for environ, text in (({"MIXPANEL_SA_USER": "synthetic-user"}, half_file),   # two halves
+                              ({"MIXPANEL_SA_USER": "synthetic-user"}, full_file),   # half beside a pair
+                              (FAKE_SA, half_file),                                  # pair beside a half
+                              ({}, half_file)):
+            with self.subTest(environ=sorted(environ), file=text.count("=")):
+                with open(self.env_file, "w") as f:
+                    f.write(text)
+                status, out, err = self.run_cli(["auth-status"], "linux", environ)
+                self.assertEqual((status, out), (1, ""))
+                self.assertIn("is not set", err)
+                self.assertNotIn("synthetic", err)
+
+    def test_two_env_files_do_not_make_one_pair(self):
+        other = self.env_file + ".other"
+        for path, line in ((self.env_file, "MIXPANEL_SA_USER=synthetic-user"),
+                           (other, "MIXPANEL_SA_SECRET=synthetic-secret")):
+            with open(path, "w") as f:
+                f.write(line + "\n")
+        with patch.object(mp_query, "env_file_paths", lambda: [self.env_file, other]):
+            status, _, err = self.run_cli(["auth-status"], "linux", {})
+        self.assertEqual(status, 1)
+        self.assertIn("is not set", err)
+
     def test_no_account_is_data_missing_for_count_and_raw(self):
         for command in ("count", "raw"):
             status, out, err = self.run_cli([command, "--event", "e", "--start", "2026-12-08",

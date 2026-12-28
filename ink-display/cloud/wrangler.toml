@@ -1,0 +1,17 @@
+# Deploy from this directory: see README.md. No account id, token or secret belongs here: the repository is public.
+name = "ink-board"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+preview_urls = false
+
+[[durable_objects.bindings]]
+name = "BOARD"
+class_name = "BoardStore"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["BoardStore"] # the only Durable Object backend on the Workers Free plan
+
+[observability]
+enabled = false # request logs would hold the read token (it is in the URL path)

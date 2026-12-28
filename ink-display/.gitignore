@@ -5,6 +5,13 @@
 !/requirements.txt
 !/board/
 !/kindle/
+!/cloud/
+/cloud/*
+!/cloud/README.md
+!/cloud/package.json
+!/cloud/worker.js
+!/cloud/worker.test.mjs
+!/cloud/wrangler.toml
 /board/*
 !/board/*.py
 !/board/DESIGN.md

@@ -1,0 +1,81 @@
+/**
+ * Which site owns the diagrams of each Connect installation (a numeric appId). All diagrams of one appId were saved with
+ * one clientKey, and Atlassian never changes the clientKey of a site, so the site is decided once per installation.
+ *
+ * A domain does not identify a site: it can change hands. The domain must therefore name one single site and one single
+ * clientKey in every record we have, and a second, independent record must name the same site:
+ *   license: Marketplace has a licence of that site for the same app that started before the first save of the installation;
+ *   views:   at least three diagrams of the installation were viewed at that site after the change to Forge.
+ * Everything else is held back. A wrong site is worse than none, because a later uninstall of it would delete the diagrams.
+ */
+import { normalizeDomain } from '../find-diagram-owners/plan.mjs';
+
+export const CLOUD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const MIN_VIEWED = 3;
+const DATE = /^\d{4}-\d{2}-\d{2}/;
+
+export function requireConnectApp(appId) {
+  if (!Number.isInteger(appId) || appId <= 0) throw new Error('The appId of a Connect installation is a positive number.');
+}
+
+const hostOf = (url) => { try { return normalizeDomain(new URL(url).hostname); } catch { return null; } };
+
+/** `get(key)` returns the Set of values. */
+function index(pairs) {
+  const sets = new Map();
+  for (const [key, value] of pairs) sets.set(key, (sets.get(key) ?? new Set()).add(value));
+  return (key) => sets.get(key) ?? new Set();
+}
+
+const isBefore = (start, created) => DATE.test(start ?? '') && DATE.test(created ?? '') && start.slice(0, 10) < created.slice(0, 10);
+
+/** `licences` are rows of the Marketplace licence export, of any app: each also says which site has a domain. */
+export function makePlan({ collectedAt, installs, tenants, sites, diagrams, views }, licences) {
+  for (const { appId } of installs) requireConnectApp(appId);
+  const hosts = [
+    ...installs.map(({ clientKey, clientDomain }) => [clientKey, normalizeDomain(clientDomain)]),
+    ...tenants.map(({ clientKey, baseUrl }) => [clientKey, hostOf(baseUrl)]),
+  ];
+  const names = [...sites, ...licences.filter(({ cloudId }) => cloudId).map(({ cloudId, cloudSiteHostname }) => ({ cloudId, clientDomain: cloudSiteHostname }))]
+    .map(({ cloudId, clientDomain }) => [String(cloudId), normalizeDomain(clientDomain)]);
+  const hostsOfTenant = index(hosts);
+  const tenantsOfHost = index(hosts.map(([key, host]) => [host, key]));
+  const sitesOfHost = index(names.map(([cloudId, host]) => [host, cloudId]));
+  const hostsOfSite = index(names);
+
+  function decide({ appId, clientKey, clientDomain, addonKey, createdAt }) {
+    const host = normalizeDomain(clientDomain);
+    if (!host || !clientKey) return { reason: 'damaged' };
+    if (hostsOfTenant(clientKey).size > 1) return { reason: 'tenant-had-other-domain' };
+    if (tenantsOfHost(host).size > 1) return { reason: 'domain-shared' };
+    const found = [...sitesOfHost(host)];
+    if (found.length === 0) return { reason: 'no-site' };
+    if (!found.every((id) => CLOUD_ID.test(id))) return { reason: 'damaged' };
+    if (found.length > 1) return { reason: 'two-sites' };
+    const [cloudId] = found;
+    if (hostsOfSite(cloudId).size > 1) return { reason: 'site-had-other-domain' };
+    const seen = views.filter((row) => row.appId === appId);
+    if (seen.some((row) => row.cloudId !== cloudId)) return { reason: 'viewed-at-other-site' };
+    const proof = [];
+    if (licences.some((row) => row.cloudId === cloudId && row.addonKey === addonKey && isBefore(row.maintenanceStartDate, createdAt))) proof.push('license');
+    if (seen.some((row) => row.diagrams >= MIN_VIEWED)) proof.push('views');
+    return proof.length > 0 ? { cloudId, proof } : { reason: 'only-domain' };
+  }
+
+  const count = new Map(diagrams.map((row) => [row.appId, row.diagrams]));
+  const fills = [];
+  const held = [];
+  for (const install of installs.toSorted((a, b) => a.appId - b.appId)) {
+    const n = count.get(install.appId) ?? 0;
+    if (n === 0) continue;
+    const { reason, ...fill } = decide(install);
+    if (reason) held.push({ appId: install.appId, reason, diagrams: n });
+    else fills.push({ appId: install.appId, diagrams: n, ...fill });
+  }
+  const total = (rows) => ({ installs: rows.length, diagrams: rows.reduce((sum, row) => sum + row.diagrams, 0) });
+  const reasons = [...new Set(held.map(({ reason }) => reason))].toSorted();
+  return {
+    collectedAt, fills, held,
+    totals: { ...total([...fills, ...held]), fill: total(fills), held: Object.fromEntries(reasons.map((reason) => [reason, total(held.filter((row) => row.reason === reason))])) },
+  };
+}

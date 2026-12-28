@@ -102,7 +102,7 @@ The count does not read the table or any diagram content. It reads one index ent
 | 16,311 from the Connect era (`appId` is a number) | Often. `AppInstance` gives the domain of each `appId`; 430 of its 487 domains match exactly one cloudId in `AtlassianInstance` |
 | 44,150 from Forge | Sometimes. `DiagramAudience` has the cloudId of diagrams that someone viewed: 129 of 1,000 sampled Lite rows and 112 of 1,000 Full rows match exactly one. The others have only content, page and space IDs, which do not name a site |
 
-A later change can fill in `cloudId` from both sources. It must leave `savedCloudId` empty: this tool then excludes the rows it filled in (`cloudid-not-saved`). A diagram gets its cloudId when it is saved again.
+[`scripts/connect-diagram-sites`](connect-diagram-sites.md) can plan and fill in the `cloudId` of the Connect rows; it has not been run on production. A later change can do the same for Forge. It must leave `savedCloudId` empty: this tool then excludes the rows it filled in (`cloudid-not-saved`). A diagram gets its cloudId when it is saved again.
 
 ### AI repair inputs in Diagramly.ai
 

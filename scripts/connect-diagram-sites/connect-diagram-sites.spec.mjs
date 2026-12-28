@@ -1,0 +1,291 @@
+// @vitest-environment node
+import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { insert, migratedSchema, openLocal, openMemory } from '../delete-site-data/fixture.mjs';
+import { deleteSiteData } from '../delete-site-data/delete.mjs';
+import { collect, QUERIES } from './evidence.mjs';
+import { inReleaseWindow } from './careful.mjs';
+import { check, fill, undo } from './fill.mjs';
+import { makePlan } from './plan.mjs';
+
+const LITE = 'com.zenuml.confluence-addon-lite';
+const FULL = 'com.zenuml.confluence-addon';
+const FORGE = '8ad26115-211f-4216-971b-0540f606303d';
+const A = '00000000-0000-4000-8000-00000000000a';
+const B = '00000000-0000-4000-8000-00000000000b';
+const NOW = Date.parse('2026-12-28T03:00:00Z'); // 14:00 in Melbourne
+
+/** One old installation on example-a, site A on record for it, and a licence of A that is older than the installation. */
+const evidence = (change = {}) => ({
+  collectedAt: new Date(NOW).toISOString(),
+  installs: [{ appId: 7, clientKey: 'tenant-1', clientDomain: 'example-a', addonKey: FULL, createdAt: '2025-06-10 08:00:00' }],
+  tenants: [{ clientKey: 'tenant-1', baseUrl: 'https://example-a.atlassian.net/wiki' }],
+  sites: [{ cloudId: A, clientDomain: 'example-a.atlassian.net' }],
+  diagrams: [{ appId: 7, diagrams: 12 }],
+  views: [],
+  ...change,
+});
+const licence = (cloudId = A, more = {}) => ({ cloudId, cloudSiteHostname: 'example-a.atlassian.net', addonKey: FULL, maintenanceStartDate: '2024-01-01', ...more });
+const plan = (change, licences = [licence()]) => makePlan(evidence(change), licences);
+const viewed = (cloudId, diagrams) => ({ appId: 7, cloudId, diagrams });
+
+describe('an old installation gets a site', () => {
+  it('when the domain names one site and a licence of that site for the same app is older than the installation', () => {
+    expect(plan()).toMatchObject({ fills: [{ appId: 7, cloudId: A, diagrams: 12, proof: ['license'] }], held: [] });
+  });
+  it('when the domain names one site and three of its diagrams were viewed there', () => {
+    expect(plan({ views: [viewed(A, 3)] }, [])).toMatchObject({ fills: [{ cloudId: A, proof: ['views'] }] });
+  });
+  it('the same for any order of the evidence', () => {
+    const sites = [{ cloudId: A, clientDomain: 'example-a' }, { cloudId: A, clientDomain: 'EXAMPLE-A.atlassian.net.' }, { cloudId: B, clientDomain: 'example-b' }];
+    expect(plan({ sites })).toEqual(plan({ sites: sites.toReversed() }));
+    expect(plan({ sites }).fills).toHaveLength(1);
+  });
+});
+
+describe('an old installation is held back', () => {
+  const site = (cloudId, clientDomain) => ({ cloudId, clientDomain });
+  const other = { appId: 8, clientKey: 'tenant-2', clientDomain: 'example-a', addonKey: LITE, createdAt: '2025-07-01 00:00:00' };
+  it.each([
+    ['only the domain matches', 'only-domain', {}, []],
+    ['two diagrams were viewed there', 'only-domain', { views: [viewed(A, 2)] }, []],
+    ['the licence started on the day of the installation', 'only-domain', {}, [licence(A, { maintenanceStartDate: '2025-06-10' })]],
+    ['the licence has no date', 'only-domain', {}, [licence(A, { maintenanceStartDate: undefined })]],
+    ['the licence is for another app', 'only-domain', {}, [licence(A, { addonKey: LITE })]],
+    ['the installation has no date', 'only-domain', { installs: [{ ...evidence().installs[0], createdAt: '' }] }, [licence()]],
+    ['no site has the domain', 'no-site', { sites: [] }, []],
+    ['two sites had the domain', 'two-sites', { sites: [site(A, 'example-a'), site(B, 'example-a')] }, [licence()]],
+    ['a licence names a second site for the domain', 'two-sites', {}, [licence(), licence(B)]],
+    ['the site also had another domain', 'site-had-other-domain', { sites: [site(A, 'example-a'), site(A, 'example-new')] }, [licence()]],
+    ['two tenants had the domain', 'domain-shared', { tenants: [...evidence().tenants, { clientKey: 'tenant-2', baseUrl: 'https://example-a.atlassian.net/wiki' }] }, [licence()]],
+    ['a second installation of another tenant has the domain', 'domain-shared', { installs: [...evidence().installs, other] }, [licence()]],
+    ['the tenant was renamed', 'tenant-had-other-domain', { tenants: [{ clientKey: 'tenant-1', baseUrl: 'https://example-new.atlassian.net/wiki' }] }, [licence()]],
+    ['one of its diagrams was viewed at another site', 'viewed-at-other-site', { views: [viewed(A, 9), viewed(B, 1)] }, [licence()]],
+    ['the domain is damaged', 'damaged', { installs: [{ ...evidence().installs[0], clientDomain: 'https://' }] }, [licence()]],
+    ['a cloudId on record is damaged', 'damaged', { sites: [site('undefined', 'example-a')] }, []],
+  ])('when %s', (_name, reason, change, licences) => {
+    const { fills, held } = plan(change, licences);
+    expect(fills).toEqual([]);
+    expect(held[0]).toEqual({ appId: 7, reason, diagrams: 12 });
+  });
+
+  it('and the totals add up; an installation without diagrams is left out', () => {
+    const installs = [...evidence().installs, { ...other, clientDomain: 'example-c' }, { ...other, appId: 9 , clientKey: 'tenant-3', clientDomain: 'example-d' }];
+    const { totals, held } = plan({ installs, diagrams: [{ appId: 7, diagrams: 12 }, { appId: 8, diagrams: 5 }, { appId: 9, diagrams: 0 }] });
+    expect(held).toEqual([{ appId: 8, reason: 'no-site', diagrams: 5 }]);
+    expect(totals).toEqual({ installs: 2, diagrams: 17, fill: { installs: 1, diagrams: 12 }, held: { 'no-site': { installs: 1, diagrams: 5 } } });
+  });
+
+  it('refuses the app ID of a Forge app', () => {
+    expect(() => plan({ installs: [{ ...evidence().installs[0], appId: FORGE }] })).toThrow('appId');
+  });
+});
+
+const diagram = (contentId, appId, more = {}) => ['CustomContent', { contentId, appId, cloudId: null, savedCloudId: null, createdAt: '2025-08-01T00:00:00.000Z', seed: `${contentId}-${appId}`, ...more }];
+const view = (cloudId, customContentId) => ['DiagramAudience', { cloudId, forgeAppId: FORGE, customContentId, seed: customContentId }];
+/** 12 diagrams of installation 7 (four viewed at A), and rows that must stay as they are. */
+const ROWS = [
+  ['ForgeApp', { appId: FORGE, seed: 1 }],
+  ['AppInstance', { appId: 7, clientKey: 'tenant-1', clientDomain: 'example-a', addonKey: LITE, createdAt: '2025-06-10 08:00:00', seed: 7 }],
+  ['AppInstance', { appId: 8, clientKey: 'tenant-2', clientDomain: 'example-b', addonKey: LITE, createdAt: '2025-06-10 08:00:00', seed: 8 }],
+  ['ClientInstallation', { key: LITE, clientKey: 'tenant-1', baseUrl: 'https://example-a.atlassian.net/wiki', sharedSecret: 'top-secret', seed: 1 }],
+  ['AtlassianInstance', { cloudId: A, clientDomain: 'example-a.atlassian.net', seed: 1 }],
+  ['ForgeInstallation', { installationId: 'i1', cloudId: A, clientDomain: 'example-a', appId: FORGE, seed: 1 }],
+  ...Array.from({ length: 12 }, (_, i) => diagram(`${100 + i}`, 7)),
+  ...[100, 101, 102, 103].map((id) => view(A, `${id}`)),
+  diagram('100', FORGE), diagram('100', 8), diagram('300', FORGE, { cloudId: A, savedCloudId: A }), diagram('301', FORGE, { cloudId: A }),
+];
+const seed = (db) => db.batch(ROWS.map(([table, values]) => insert(db, table, values)));
+const allRows = async (db) => Object.fromEntries(await Promise.all(migratedSchema().filter(({ type }) => type === 'table')
+  .map(async ({ name }) => [name, (await db.prepare(`SELECT * FROM ${name}`).all()).results])));
+
+/** The database with the read and time figures that D1 returns, and a list of the statements. */
+function measured(db, figures = {}) {
+  const calls = [];
+  const wrap = (sql, given = []) => ({
+    bind: (...values) => wrap(sql, values),
+    all: async () => {
+      calls.push(sql);
+      const { results } = await db.prepare(sql).bind(...given).all();
+      return { results, meta: { rows_read: 10, duration: 1, ...(typeof figures === 'function' ? figures(calls.length) : figures) } };
+    },
+  });
+  return { prepare: wrap, calls };
+}
+
+let db;
+beforeEach(async () => { db = openMemory().DB; await seed(db); });
+const quick = { sleep: async () => {}, clock: () => NOW };
+const planned = async () => makePlan(await collect(measured(db), quick), []);
+
+describe('collecting the evidence', () => {
+  it('reads what the plan needs, and no secret, title or body', async () => {
+    const found = await collect(measured(db), quick);
+    expect(found).toMatchObject({ collectedAt: new Date(NOW).toISOString(), diagrams: [{ appId: 7, diagrams: 12 }, { appId: 8, diagrams: 1 }], views: [{ appId: 7, cloudId: A, diagrams: 4 }, { appId: 8, cloudId: A, diagrams: 1 }] });
+    expect(JSON.stringify(found)).not.toMatch(/top-secret|title|body/);
+    expect((await planned()).fills).toEqual([{ appId: 7, cloudId: A, diagrams: 12, proof: ['views'] }]);
+  });
+
+  it('uses only SELECT, by key or index: no scan of a table', async () => {
+    for (const [name, { sql, first }] of Object.entries(QUERIES)) {
+      expect(sql, name).toMatch(/^SELECT /);
+      expect(sql, name).not.toMatch(/sharedSecret|publicKey|\bbody\b|title|spaceId|\*(?!\))/);
+      const { results } = await db.prepare(`EXPLAIN QUERY PLAN ${sql}`).bind(...first).all();
+      expect(results.map(({ detail }) => detail).filter((detail) => /\bSCAN (?!i VIRTUAL TABLE)/.test(detail)), name).toEqual([]);
+    }
+  });
+
+  it('reads every page', async () => {
+    const more = Array.from({ length: 450 }, (_, i) => insert(db, 'AppInstance', { appId: 1000 + i, clientKey: `t${i}`, clientDomain: `example-${i}`, seed: i }));
+    await db.batch(more);
+    expect((await collect(measured(db), quick)).installs).toHaveLength(452);
+  });
+
+  it.each([
+    ['reads too many rows', { rows_read: 1_000_000 }, 'rows'], ['takes too long', { duration: 60_000 }, 'ms'], ['reports no figures', { rows_read: undefined }, 'figures'],
+  ])('stops at the first statement that %s', async (_name, figures, message) => {
+    const watched = measured(db, figures);
+    await expect(collect(watched, quick)).rejects.toThrow(message);
+    expect(watched.calls).toHaveLength(1);
+  });
+
+  it('stops in a release window', async () => {
+    const watched = measured(db);
+    await expect(collect(watched, { ...quick, clock: () => Date.parse('2026-12-28T12:10:00Z') })).rejects.toThrow('release window');
+    expect(watched.calls).toEqual([]);
+  });
+});
+
+it.each([
+  ['2026-12-28T11:59:00Z', false], ['2026-12-28T12:00:00Z', true], ['2026-12-28T12:45:00Z', true], ['2026-12-28T12:46:00Z', false],
+  ['2026-12-28T13:19:00Z', false], ['2026-12-28T13:20:00Z', true], ['2026-12-28T14:00:00Z', true], ['2026-12-28T14:01:00Z', false], ['2026-07-01T13:10:00Z', true],
+])('%s is in a release window: %s', (at, expected) => expect(inReleaseWindow(Date.parse(at))).toBe(expected));
+
+describe('filling', () => {
+  const run = async (action, options = {}, watched = measured(db)) => {
+    const records = options.records ?? [];
+    const result = await action({ db: watched, record: (line) => records.push(line), maxRows: 1000, batchSize: 5, ...quick, ...options });
+    return { result, records, calls: watched.calls };
+  };
+
+  it('is a dry run by default: no statement and no record', async () => {
+    const before = await allRows(db);
+    const { result, records, calls } = await run(fill, { plan: await planned() });
+    expect(result).toEqual({ executed: false, installs: 1, rows: 12 });
+    expect([records, calls]).toEqual([[], []]);
+    expect(await allRows(db)).toEqual(before);
+  });
+
+  it('writes only cloudId of the planned installation; savedCloudId stays empty; undo gives back every row', async () => {
+    const before = await allRows(db);
+    const plan = await planned();
+    const { result, records } = await run(fill, { plan, execute: true });
+    expect(result).toEqual({ executed: true, installs: 1, rows: 12 });
+    const after = await allRows(db);
+    expect(after).toEqual({ ...before, CustomContent: before.CustomContent.map((row) => (row.appId === 7 ? { ...row, cloudId: A } : row)) });
+    expect(records.filter(({ event }) => event === 'filled').map(({ rows }) => rows)).toEqual([5, 5, 2]);
+    expect((await run(check, { records })).result).toEqual({ ok: true, installs: [{ appId: 7, expected: 12, filled: 12, empty: 0 }] });
+
+    expect((await run(undo, { records: [...records], lines: records })).result).toEqual({ executed: false, installs: 1, rows: 12 });
+    expect(await allRows(db)).toEqual(after);
+    expect((await run(undo, { lines: records, execute: true })).result).toEqual({ executed: true, installs: 1, rows: 12 });
+    expect(await allRows(db)).toEqual(before);
+  });
+
+  it('continues after a stop and does not count rows twice', async () => {
+    const plan = await planned();
+    const records = [];
+    expect((await run(fill, { plan, execute: true, maxRows: 5, records })).result).toEqual({ executed: true, installs: 1, rows: 5, stopped: 'The limit of 5 rows is reached.' });
+    expect((await run(check, { records })).result.ok).toBe(false);
+    expect((await run(fill, { plan, execute: true, records })).result).toEqual({ executed: true, installs: 1, rows: 7 });
+    expect((await run(check, { records })).result.ok).toBe(true);
+    await run(undo, { lines: records, execute: true });
+    expect((await db.prepare('SELECT count(*) AS n FROM CustomContent WHERE appId = 7 AND cloudId IS NOT NULL').all()).results).toEqual([{ n: 0 }]);
+  });
+
+  it('records the site before the first write, so an interrupted run can be undone', async () => {
+    const before = await allRows(db);
+    const records = [];
+    const watched = measured(db);
+    const failing = { calls: watched.calls, prepare: (sql) => { if (watched.calls.filter((call) => call.startsWith('UPDATE')).length === 1 && sql.startsWith('UPDATE')) throw new Error('connection lost'); return watched.prepare(sql); } };
+    await expect(run(fill, { plan: await planned(), execute: true, records }, failing)).rejects.toThrow('connection lost');
+    expect((await run(undo, { lines: records, execute: true })).result.rows).toBe(5);
+    expect(await allRows(db)).toEqual(before);
+  });
+
+  it.each([
+    ['the plan is older than a day', async (plan) => { plan.collectedAt = '2026-12-26T00:00:00.000Z'; }, 'older than'],
+    ['the installation has another number of diagrams', async () => { await insert(db, 'CustomContent', diagram('900', 7)[1]).run(); }, 'has 13 diagrams, the plan 12'],
+    ['a row of the installation has another site', async () => { await db.prepare("UPDATE CustomContent SET cloudId = ? WHERE contentId = '105'").bind(B).run(); }, 'has 11 diagrams, the plan 12'],
+    ['the plan names a Forge app', async (plan) => { plan.fills[0].appId = FORGE; }, 'appId'],
+    ['the plan has a damaged cloudId', async (plan) => { plan.fills[0].cloudId = 'x'; }, 'cloudId'],
+  ])('writes nothing when %s', async (_name, change, message) => {
+    const plan = await planned();
+    await change(plan);
+    const before = await allRows(db);
+    const watched = measured(db);
+    await expect(run(fill, { plan, execute: true }, watched)).rejects.toThrow(message);
+    expect(watched.calls.filter((sql) => sql.startsWith('UPDATE'))).toEqual([]);
+    expect(await allRows(db)).toEqual(before);
+  });
+
+  it('stops after the first batch that is too heavy, and that batch is in the record', async () => {
+    const watched = measured(db, (n) => (n === 2 ? { duration: 60_000 } : {}));
+    const records = [];
+    await expect(run(fill, { plan: await planned(), execute: true, records }, watched)).rejects.toThrow('ms');
+    expect(watched.calls.filter((sql) => sql.startsWith('UPDATE'))).toHaveLength(1);
+    expect(records.at(-1)).toMatchObject({ event: 'filled', appId: 7, rows: 5 });
+  });
+
+  it('waits between batches', async () => {
+    const waits = [];
+    await run(fill, { plan: await planned(), execute: true, sleep: async (ms) => { waits.push(ms); } });
+    expect(waits.length).toBeGreaterThanOrEqual(3);
+    expect(Math.min(...waits)).toBeGreaterThanOrEqual(2000);
+  });
+
+  it('finds the rows through the index', async () => {
+    const watched = measured(db);
+    const records = [];
+    await run(fill, { plan: await planned(), execute: true, records }, watched);
+    await run(undo, { lines: records, execute: true }, watched);
+    for (const sql of new Set(watched.calls)) {
+      const { results } = await db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all();
+      expect(results.map(({ detail }) => detail).filter((detail) => /\bSCAN (?!CONSTANT ROW)/.test(detail)), sql).toEqual([]);
+    }
+  });
+
+  it('leaves the rows out of a deletion: the deletion tool excludes a filled row', async () => {
+    await run(fill, { plan: await planned(), execute: true });
+    const empty = { lite: new Set(), full: new Set(), diagramly: new Set(), asyncapi: new Set() };
+    const { counts, excluded } = await deleteSiteData({ cloudId: A, env: { DB: db }, readInstalls: async () => empty, history: { lite: [], full: [], diagramly: [], asyncapi: [] }, now: NOW, record: () => {} });
+    expect(counts.CustomContent).toBe(0);
+    expect(excluded.reasons['no-version-dates'].diagrams).toBeGreaterThanOrEqual(12);
+  });
+});
+
+it('works on a local D1, with the figures that D1 itself returns', async () => {
+  const { env, dispose } = await openLocal();
+  try {
+    await seed(env.DB);
+    const plan = makePlan(await collect(env.DB, quick), []);
+    const records = [];
+    const before = await allRows(env.DB);
+    const options = { db: env.DB, record: (line) => records.push(line), maxRows: 1000, batchSize: 5, execute: true, ...quick };
+    expect(await fill({ ...options, plan })).toEqual({ executed: true, installs: 1, rows: 12 });
+    expect((await check({ ...options, records })).ok).toBe(true);
+    expect((await undo({ ...options, lines: [...records] })).rows).toBe(12);
+    expect(await allRows(env.DB)).toEqual(before);
+  } finally {
+    await dispose();
+  }
+}, 60_000);
+
+it('the command line reads and writes nothing without its flags', () => {
+  const cli = (...args) => execFileSync(process.execPath, [join(import.meta.dirname, 'cli.mjs'), ...args], { encoding: 'utf8', stdio: 'pipe', env: { PATH: process.env.PATH, HOME: '/nonexistent' } });
+  expect(cli('collect')).toContain('Nothing was read');
+  expect(cli('collect')).toContain('INDEXED BY idx_custom_content_cloud_id');
+  expect(() => cli('fill', '--execute')).toThrow('--max-rows');
+  expect(() => cli('nonsense')).toThrow('Usage');
+});

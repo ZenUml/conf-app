@@ -8,7 +8,8 @@ The Mac code is unchanged. This file only redirects it:
 - every write goes to ink-display/.cloud-out/ (owner-only, ignored by Git); the board home is read only;
 - tokens come from sources/tokens_cloud.py, revenue and sites from sources/atlassian_cloud.py;
 - Mixpanel sections use this checkout's mp_query.py with the service account in MIXPANEL_ENV_FILE. Each run is a new
-  process, so the hourly call budget, the event name list and a pause after a failed call (one hour, or a longer
+  process, so the hourly call budget, the event name list, whose turn it is (last try of each section, who still hits
+  the quota) and a pause after a failed call (one hour, or a longer
   Retry-After) are kept on disk;
 - AWS needs the `amp-runner` profile. Cost Explorer is billed per request and is read only with --cost-explorer, at most
   once per 6 h (kept on disk);
@@ -171,19 +172,19 @@ def load_mixpanel_state() -> dict:
     return state
 
 
-def save_mixpanel_state(blocked_until: float) -> None:
+def save_mixpanel_state(store: Store, blocked_until: float) -> None:
     write_atomic(MIXPANEL_STATE, json.dumps({"calls": mpapi._calls, "names": mpapi._names_cache.get("general"),
-                                             "blocked_until": blocked_until}))
+                                             "blocked_until": blocked_until, **store.turns()}))
 
 
-def keep_mixpanel_budget(blocked_until: float) -> None:
+def keep_mixpanel_budget(store: Store, blocked_until: float) -> None:
     """Write each call to disk before it leaves, so a killed run still counts it."""
     spend = mpapi._spend
 
     def spend_and_save():
         spend()
         count("mixpanel (budgeted)")
-        save_mixpanel_state(blocked_until)
+        save_mixpanel_state(store, blocked_until)
 
     mpapi._spend = spend_and_save
 
@@ -245,7 +246,8 @@ def render(cost_explorer: bool, started: datetime, results: dict) -> None:
     use_mixpanel_account()
     state = load_mixpanel_state()
     blocked_until = state.get("blocked_until", 0)
-    keep_mixpanel_budget(blocked_until)
+    store.restore_turns(state)
+    keep_mixpanel_budget(store, blocked_until)
     try:
         backoff = json.loads(FETCH_STATE.read_text())
     except (OSError, ValueError):
@@ -266,7 +268,7 @@ def render(cost_explorer: bool, started: datetime, results: dict) -> None:
         failed = any(name in store.errors for name in MIXPANEL_SECTIONS)
         if failed and max(mpapi._calls, default=0) > last_call:  # a call went out and something failed
             blocked_until = time.time() + mixpanel_pause()
-        save_mixpanel_state(blocked_until)
+        save_mixpanel_state(store, blocked_until)
     sections = {name: store.load(name) for name in INTERVALS}
     sections = {name: data for name, data in sections.items() if data is not None}
     stale = {name for name in sections if store.stale(name, datetime.now())}

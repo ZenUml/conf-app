@@ -68,7 +68,7 @@ async function view(
     }
     return answer(200, '{}');
   });
-  await maybeBackfillSnapshot({ hostPageId: '1001', ccId: '12345', diagram, ccVersion: CURRENT_VERSION, isDisplayMode: true });
+  await maybeBackfillSnapshot({ hostPageId: '1001', ccId: '12345', home: { id: '1001', kind: 'page' }, diagram, ccVersion: CURRENT_VERSION, isDisplayMode: true });
   return { ...page, events: mockTrack.mock.calls.map(([name]) => name) };
 }
 

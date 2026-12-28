@@ -8,16 +8,23 @@ The Mac code is unchanged. This file only redirects it:
 - every write goes to ink-display/.cloud-out/ (owner-only, ignored by Git); the board home is read only;
 - tokens come from sources/tokens_cloud.py, revenue and sites from sources/atlassian_cloud.py;
 - Mixpanel sections use this checkout's mp_query.py with the service account in MIXPANEL_ENV_FILE. Each run is a new
-  process, so the hourly call budget, the event name list and a one-hour pause after a failed call are kept on disk;
+  process, so the hourly call budget, the event name list, whose turn it is (last try of each section, who still hits
+  the quota) and a pause after a failed call (one hour, or a longer
+  Retry-After) are kept on disk;
 - AWS needs the `amp-runner` profile. Cost Explorer is billed per request and is read only with --cost-explorer, at most
   once per 6 h (kept on disk);
 - GCP reads only the BigQuery billing export;
 - CJK text uses Noto Sans CJK from ~/.local/share/ink-board-cloud/fonts.
 A section that cannot be read is drawn empty. No value is filled in for it.
 
+Missing and outdated data (health.py) is written to .cloud-out/health.json. To be told of findings that last, set
+health_notify_command in the board home's config.json (DESIGN.md "Notification"); state is in
+.cloud-out/health-notify.json.
+
 Made for a scheduler that starts it every 5 minutes. One run at a time (file lock). Each section keeps the board's own
 interval (store.INTERVALS); a failed section waits 15 minutes, doubling up to an hour, kept on disk. Every run appends
-one line to .cloud-out/runs.jsonl: section results and external call counts, no error text. Read it with cloud_summary.py.
+one line to .cloud-out/runs.jsonl: health findings, section results (a Mixpanel refusal
+with its HTTP status or "budget") and external call counts, no error text. Read it with cloud_summary.py.
 """
 from __future__ import annotations
 
@@ -42,7 +49,9 @@ os.umask(0o077)
 
 from PIL import ImageFont  # noqa: E402
 
+import health  # noqa: E402
 import layout  # noqa: E402
+import notify  # noqa: E402
 from sources import atlassian_cloud, aws, diagramly, figmamcp, gcp, mixpanel, mpapi, tokens_cloud, waiting  # noqa: E402
 from store import INTERVALS, Store  # noqa: E402
 
@@ -169,25 +178,33 @@ def load_mixpanel_state() -> dict:
     return state
 
 
-def save_mixpanel_state(blocked_until: float) -> None:
+def save_mixpanel_state(store: Store, blocked_until: float) -> None:
     write_atomic(MIXPANEL_STATE, json.dumps({"calls": mpapi._calls, "names": mpapi._names_cache.get("general"),
-                                             "blocked_until": blocked_until}))
+                                             "blocked_until": blocked_until, **store.turns()}))
 
 
-def keep_mixpanel_budget(blocked_until: float) -> None:
+def keep_mixpanel_budget(store: Store, blocked_until: float) -> None:
     """Write each call to disk before it leaves, so a killed run still counts it."""
     spend = mpapi._spend
 
     def spend_and_save():
         spend()
         count("mixpanel (budgeted)")
-        save_mixpanel_state(blocked_until)
+        save_mixpanel_state(store, blocked_until)
 
     mpapi._spend = spend_and_save
 
 
 FETCH_STATE = OUT / "fetch-state.json"
 BACKOFF_MIN, BACKOFF_MAX = 900, 3600
+
+
+REFUSALS: dict = {}  # section -> mpapi.refusal_detail of this run, for the run log
+
+
+def mixpanel_pause() -> float:
+    """Seconds every Mixpanel section waits after a failed call: an hour, or a longer Retry-After of this run."""
+    return max([MIXPANEL_PAUSE] + [detail.get("retry_after") or 0 for detail in REFUSALS.values()])
 
 
 def guarded(name: str, fetch, state: dict, started: float, results: dict):
@@ -200,7 +217,10 @@ def guarded(name: str, fetch, state: dict, started: float, results: dict):
         try:
             data = fetch()
         except BaseException as error:
-            results[name] = f"failed:{type(error).__name__}"
+            status = getattr(error, "status", None) if isinstance(error, mpapi.MixpanelUnavailable) else None
+            results[name] = f"failed:{type(error).__name__}" + (f":{status}" if status else "")
+            if isinstance(error, mpapi.MixpanelUnavailable) and error.detail:
+                REFUSALS[name] = error.detail
             raise
         del state[name]
         write_atomic(FETCH_STATE, json.dumps(state))
@@ -218,11 +238,45 @@ def fetchers(cost_explorer: bool) -> dict:
 
 
 def log_run(record: dict) -> None:
+    if REFUSALS:
+        record = {**record, "mixpanel_refusal": REFUSALS}
     with (OUT / "runs.jsonl").open("a") as log:
         log.write(json.dumps(record) + "\n")
 
 
-def render(cost_explorer: bool, started: datetime, results: dict) -> None:
+def notify_command():
+    """health_notify_command of the board's config.json, the key the Mac server reads. Absent: nothing is run."""
+    try:
+        command = json.loads((BOARD_HOME / "config.json").read_text()).get("health_notify_command")
+    except (OSError, ValueError, AttributeError):
+        return None
+    if command is not None and not notify.valid_command(command):
+        print("health_notify_command ignored: it must be a non-empty list of strings")
+        return None
+    return command
+
+
+def check_health(store: Store, names) -> list[str]:
+    """Write .cloud-out/health.json and run the notify command when due. A failure here never fails the run."""
+    try:
+        now = datetime.now()
+        # Claude and Codex, and Cursor only where its CLI is logged in (tokens_cloud gives no cell without).
+        findings = health.evaluate(store, names, now, providers=2 + tokens_cloud.CURSOR_AUTH.exists())
+        for change in health.update(OUT / "health.json", findings, now):
+            print(f"board health {change}")
+        command = notify_command()
+        if command:
+            notifier = notify.Notifier(OUT / "health-notify.json", command)
+            notifier.observe(findings, now)
+            notifier.join()  # the command runs in a daemon thread, which would die with this process
+    except Exception as error:
+        print(f"board health check failed: {type(error).__name__}: {error}")
+        return [f"check:failed:{type(error).__name__}"]
+    return [f"{f['section']}.{f['field']}:{f['kind']}" for f in findings]
+
+
+def render(cost_explorer: bool, started: datetime, results: dict) -> list[str]:
+    """Fetch, draw and check; return the health findings as section.field:kind."""
     atlassian_cloud.configure()
     mpapi.MP_QUERY = str(atlassian_cloud.REPO / ".claude/skills/mixpanel/scripts/mp_query.py")
     layout.font_for = font_for
@@ -230,13 +284,14 @@ def render(cost_explorer: bool, started: datetime, results: dict) -> None:
     use_mixpanel_account()
     state = load_mixpanel_state()
     blocked_until = state.get("blocked_until", 0)
-    keep_mixpanel_budget(blocked_until)
+    store.restore_turns(state)
+    keep_mixpanel_budget(store, blocked_until)
     try:
         backoff = json.loads(FETCH_STATE.read_text())
     except (OSError, ValueError):
         backoff = {}
-    wanted = {}
-    for name, fetch in fetchers(cost_explorer).items():
+    wanted, known = {}, fetchers(cost_explorer)
+    for name, fetch in known.items():
         results[name] = "cached"  # not due: the guard below overwrites this when the source is read
         if name in MIXPANEL_SECTIONS and time.time() < blocked_until:
             results[name] = "paused"
@@ -250,8 +305,8 @@ def render(cost_explorer: bool, started: datetime, results: dict) -> None:
     finally:
         failed = any(name in store.errors for name in MIXPANEL_SECTIONS)
         if failed and max(mpapi._calls, default=0) > last_call:  # a call went out and something failed
-            blocked_until = time.time() + MIXPANEL_PAUSE
-        save_mixpanel_state(blocked_until)
+            blocked_until = time.time() + mixpanel_pause()
+        save_mixpanel_state(store, blocked_until)
     sections = {name: store.load(name) for name in INTERVALS}
     sections = {name: data for name, data in sections.items() if data is not None}
     stale = {name for name in sections if store.stale(name, datetime.now())}
@@ -264,6 +319,7 @@ def render(cost_explorer: bool, started: datetime, results: dict) -> None:
             note += f" ({store.errors[name].split(chr(10))[0][:110]})"
         print(f"{name:10} {result}{note}")
     print(png)
+    return check_health(store, known)
 
 
 def stop(signum, frame):
@@ -290,15 +346,17 @@ def main() -> None:
     count_external_calls()
     results: dict = {}
     outcome = "ok"
+    findings = None
     try:
-        render(args.cost_explorer, started, results)
+        findings = render(args.cost_explorer, started, results)
     except BaseException as error:
         where = traceback.extract_tb(error.__traceback__)[-1]
         outcome = f"error: {type(error).__name__} at {Path(where.filename).name}:{where.lineno}"
         raise
     finally:
         log_run({**record, "outcome": outcome, "seconds": round(time.time() - clock, 1),
-                 "sections": results, "calls": dict(CALLS)})
+                 "sections": results, "calls": dict(CALLS),
+                 **({"health": findings} if findings else {})})
 
 
 if __name__ == "__main__":

@@ -90,8 +90,8 @@ def subdomain(host):
     return host.split(".")[0]
 
 
-def export_where(host):
-    return f'properties["client_domain"] == "{subdomain(host)}"'
+def export_where(hosts):
+    return " or ".join(f'properties["client_domain"] == {json.dumps(subdomain(h), ensure_ascii=False)}' for h in hosts)
 
 
 def dedupe(events):
@@ -154,6 +154,18 @@ def summarize_usage(events, today):
         "events_raw": raw,
         "events_unique": len(events),
     }
+
+
+def usage_by_site(events, hosts, today):
+    """Split one export of many sites, then summarize each as its own export. A row of no
+    requested site raises ValueError: the response is not the one asked for."""
+    rows = {subdomain(h): [] for h in hosts}
+    for e in events:
+        sub = e["properties"].get("client_domain")
+        if sub not in rows:
+            raise ValueError("export has a row for a site that was not requested")
+        rows[sub].append(e)
+    return {h: summarize_usage(rows[subdomain(h)], today) for h in hosts}
 
 
 def unknown_usage(reason):

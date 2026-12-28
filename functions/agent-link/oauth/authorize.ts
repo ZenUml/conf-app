@@ -159,6 +159,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
           reason: routed.route === 'atlassian' ? routed.reason : undefined,
         },
         env.MIXPANEL_TOKEN,
+        env,
       );
     } catch {
       // analytics must never fail the authorization

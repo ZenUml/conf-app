@@ -116,9 +116,10 @@ demand signal. Graph DrawIO preview attachments are page-scoped and survive the 
 - Idempotence: a page whose ZenUML extension nodes are already Full-keyed contributes zero
   rewrites. Each copy stores `liteSource: { contentId, version }` in its body, and a retry reuses a
   copy on the page whose body is identical, so a failed attempt is not duplicated.
-- Unpublished edits: a page whose draft differs from the published page in title or body is skipped
-  and counted, checked before the first write and again just before publishing. The gap between that
-  last check and the publish cannot be closed; agree a no-edit window with the customer.
+- Unpublished edits: a page whose draft differs from the published page in title or parsed body (JSON
+  key order is ignored) is skipped and counted, checked before the first write and again just before
+  publishing. The gap between that last check and the publish cannot be closed; agree a no-edit window
+  with the customer.
 - Archived or deleted pages: a page that is not `current` is skipped and counted, checked when its
   turn comes and again just before publishing. Measured 2026-12-23 as a signed-in user: an archived
   page reads as 200 `archived` and refuses the update with 404; a deleted page answers 404 to both.

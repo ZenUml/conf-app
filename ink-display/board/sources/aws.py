@@ -314,4 +314,4 @@ def fetch(runner=run, home=HOME, now=None, get=get_json):
             "month_label": now.strftime("%b").upper(),
             "credit": money(remaining), "credit_total": money_total(total) if total is not None else "—",
             "credit_label": credit_label, "daily": daily, "billing_status": "COST DATA UNAVAILABLE",
-            "billing_detail": "Awaiting billing report / access", "servers": rows[:MAX_SERVERS], "footer": footer}
+            "billing_detail": "Awaiting billing report / access", "cost_stale": cost_stale, "servers": rows[:MAX_SERVERS], "footer": footer}

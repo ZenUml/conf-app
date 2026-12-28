@@ -2411,3 +2411,44 @@ describe("trackAnalyticsEvent — Clarity replay super-properties", () => {
     expect(startClarityReplay).toHaveBeenCalledWith({ surface: "insert_hint" });
   });
 });
+
+// Test builds ship the production Mixpanel token, so outside production the
+// browser stays silent unless a test run opts in (browserAnalyticsGate.ts).
+describe("trackAnalyticsEvent — non-production Forge environments", () => {
+  const original = forgeGlobal.forgeContext;
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    _resetForTesting();
+    // @ts-ignore
+    window.globals = mockGlobals;
+    vi.mocked(getSessionReplayConfig).mockResolvedValue({ percent: 0, source: "off" } as never);
+    vi.mocked(getCurrentPageMarkers).mockResolvedValue({ demo: false, sample: false } as never);
+  });
+  afterEach(() => { (forgeGlobal as any).forgeContext = original; localStorage.clear(); });
+
+  const inEnvironment = (environmentType: string | undefined) => {
+    (forgeGlobal as any).forgeContext = { localId: "macro-abc", environmentType };
+  };
+
+  it.each(["STAGING", "DEVELOPMENT"])("neither initializes nor sends in %s", async (environmentType) => {
+    inEnvironment(environmentType);
+    await _awaitableTrackAnalyticsEvent("macro_viewed", viewerEventProperties);
+    await registerAnalyticsSuperProperties({ feedback_token: "t" });
+    expect(mixpanel.init).not.toHaveBeenCalled();
+    expect(mixpanel.track).not.toHaveBeenCalled();
+  });
+
+  it.each(["PRODUCTION", undefined])("sends when the environment is %s", async (environmentType) => {
+    inEnvironment(environmentType);
+    await _awaitableTrackAnalyticsEvent("macro_viewed", viewerEventProperties);
+    expect(mixpanel.track).toHaveBeenCalledWith("macro_viewed", expect.any(Object));
+  });
+
+  it("sends in staging when a test run opted in", async () => {
+    inEnvironment("STAGING");
+    localStorage.setItem("zenuml.analyticsInNonProduction", "on");
+    await _awaitableTrackAnalyticsEvent("macro_viewed", viewerEventProperties);
+    expect(mixpanel.track).toHaveBeenCalledWith("macro_viewed", expect.any(Object));
+  });
+});

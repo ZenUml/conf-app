@@ -1,4 +1,5 @@
 import api, { invokeRemote, route } from '@forge/api';
+import { isEqual } from 'lodash';
 
 /**
  * Lite -> Full macro conversion executor (phase 1, vendor-operated queue).
@@ -364,14 +365,16 @@ async function readPage(pageId: string, spaceId: string | null): Promise<PageDoc
 
 /**
  * Confluence keeps a draft beside every page opened in the editor; after a
- * publish it equals the published page. Any difference is treated as somebody's
- * unpublished edit. An unreadable draft throws, which fails the page unchanged.
+ * publish it equals the published page. Any difference in title or parsed body is
+ * treated as somebody's unpublished edit; key order alone is not a difference.
+ * An unreadable draft throws, which fails the page unchanged.
  */
 async function hasUnpublishedEdits(page: PageDoc): Promise<boolean> {
   const draft = await confluenceJson(
     route`/wiki/api/v2/pages/${page.id}?body-format=atlas_doc_format&get-draft=true`,
   );
-  return draft.title !== page.title || draft.body.atlas_doc_format.value !== page.adfValue;
+  return draft.title !== page.title
+    || !isEqual(JSON.parse(draft.body.atlas_doc_format.value), JSON.parse(page.adfValue));
 }
 
 interface LiteSource {

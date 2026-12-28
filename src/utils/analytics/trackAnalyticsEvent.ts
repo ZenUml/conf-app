@@ -1,6 +1,7 @@
 // src/utils/analytics/trackAnalyticsEvent.ts
 
 import mixpanel, { MIXPANEL_RECORDER_SRC } from "./mixpanelClient";
+import { isBrowserAnalyticsMuted } from "./browserAnalyticsGate";
 import {
   getClientDomain,
   getSpaceKey,
@@ -339,7 +340,12 @@ function _flushQueueOnPageHide(): void {
   });
 }
 
+const _isMuted = () => isBrowserAnalyticsMuted(forgeGlobal.forgeContext?.environmentType);
+
 function _initMixpanel(): Promise<void> {
+  // No init, so no session recording either. Not memoized: the Forge context
+  // may still be resolving.
+  if (_isMuted()) return Promise.resolve();
   if (!_initPromise) {
     const startedAt = performance.now();
     _initPromise = (async () => {
@@ -686,7 +692,7 @@ export async function _awaitableTrackAnalyticsEvent(
     // Volume sampling first: a dropped event must not pay the init cost — the
     // first tracked event per iframe otherwise triggers a Forge-bridge round
     // trip (session-replay flag) inside _initMixpanel.
-    if (isStoppedInPreviewBuild(eventName)) return;
+    if (isStoppedInPreviewBuild(eventName) || _isMuted()) return;
     const sample = decideSample(eventName);
     if (!sample.keep) return;
 
@@ -763,6 +769,7 @@ function _registerClarityOutcome({ outcome, sessionId, replayUrl }: ClarityRepla
 export function startClarityReplayFor(surface: ClarityReplaySurface, signal?: AbortSignal): void {
   void startClarityReplay({ surface, signal })
     .then(async (result) => {
+      if (_isMuted()) return;
       await _initMixpanel();
       _registerClarityOutcome(result);
     })
@@ -864,6 +871,7 @@ export async function registerAnalyticsSuperProperties(
   properties: Pick<AnalyticsProperties, "feedback_token" | "viewer_replay_id">
 ): Promise<void> {
   try {
+    if (_isMuted()) return;
     await _initMixpanel();
     mixpanel.register(properties);
   } catch (e) {

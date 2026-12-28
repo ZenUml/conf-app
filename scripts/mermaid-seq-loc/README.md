@@ -94,13 +94,19 @@ The pinned `mermaid` and the generated parsers are checked together by unit test
 | Job | Checks | Failure means |
 |---|---|---|
 | `installed` | `--check` and the tests on the pinned Mermaid, on Linux | `patch` or the build differs on Linux, or the pin is broken |
-| `latest` | Fetches the newest published grammars, applies both patches, builds, installs that Mermaid in the CI workspace only, runs the tests | The next upgrade needs work. One GitHub issue (label `mermaid-seq-loc-sync`) is opened or updated, with the failing step. |
+| `latest` | Takes the newest published Mermaid that still ships both grammars (`--sync-target`), fetches them, applies both patches, builds, installs that Mermaid in the CI workspace only, runs the tests | The next upgrade needs work. One GitHub issue (label `mermaid-seq-loc-sync`) is opened or updated, with the failing step. |
 
 Nothing is committed by the workflow. The `latest` job does not use the new corpus fixture: the tests still read the pinned one. Regenerate it as part of the upgrade.
 
+## Mermaid 13 removed both grammars
+
+`sequenceDiagram.jison` and `flow.jison` do not exist at the `mermaid@13.0.0` tag. Sequence and flowchart moved to hand-written parsers in `packages/diagram-sequence/src/parser/` and `packages/diagram-flowchart/src/parser/`; the sequence AST (`ast.ts`) records source `Range`s. So there is nothing left to patch, and moving the pin to 13 needs a new `GetSourceMap` implementation (the steps below apply; read ranges instead of Langium CST offsets). Whether those ranges are reachable through the public package API is not checked.
+
+`GRAMMARS.<name>.removedIn` in `build.mjs` records this. While the latest release is at or past it, the weekly job checks the newest earlier stable release, prints a warning, and opens one issue (label `mermaid-grammar-removed`) if none exists.
+
 ## If upstream moves sequence diagrams or flowcharts to Langium
 
-The `.jison` fetch fails with a 404 and the weekly issue says so. Then this approach is no longer needed for that grammar:
+The `.jison` fetch fails with a 404 and the weekly issue says so (until `removedIn` records the removal). Then this approach is no longer needed for that grammar:
 
 1. Replace only the implementation behind the `GetSourceMap` type in `src/features/mermaidInlineEdit/types.ts` (`sourcemap/getSourceMap.ts` for sequence, `sourcemap/getFlowchartSourceMap.ts` for flowcharts). Langium CST nodes carry offsets, so the new implementation reads them directly. Keep returning `null` whenever the result cannot be trusted.
 2. Keep the parity check against the official db and the corpus tests.

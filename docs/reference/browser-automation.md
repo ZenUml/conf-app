@@ -9,7 +9,7 @@ Forge Custom UI apps render inside **sandboxed cross-origin iframes** (OOPIFs). 
 **Default to `agent-browser`** for ad hoc Forge macro work (spot checks, PVT, UI inspection). Checked-in E2E specs stay on standalone `@playwright/test` — that is a test-runner choice, unrelated to the MCP server below.
 
 Every independent headless Playwright context must install Mixpanel interception before opening a page, including PR and staging probes.
-Import `newMixpanelIsolatedContext(browser, options)` from `tests/mixpanel-isolation.ts`; for an existing context call `installMixpanelIsolation(context)` before navigation.
+Import `newMixpanelIsolatedContext(browser, options)` from `tests/mixpanel-isolation.ts`; for an existing context call `installMixpanelIsolation(context)` before navigation. Non-production builds send browser events only in a context that installed it (it sets `zenuml.analyticsInNonProduction`).
 
 ```bash
 agent-browser --session conf-app --restore=stg <command>

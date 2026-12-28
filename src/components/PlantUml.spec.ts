@@ -1,4 +1,4 @@
-import { mount, enableAutoUnmount } from '@vue/test-utils';
+import { mount, enableAutoUnmount, flushPromises } from '@vue/test-utils';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import PlantUml from '@/components/PlantUml.vue';
 import store from '@/model/store2';
@@ -133,19 +133,21 @@ describe('PlantUml pan/zoom viewport', () => {
     expect(props).toMatchObject({ macro_type: 'plantuml', content_state: expected });
   });
 
-  it('reports a whitespace body even when validation rejects it, preserving the validation path (#113)', async () => {
+  // A start from scratch leaves one newline in every text tab.
+  it('shows the empty state for a body of blank lines, and reports it once as empty (#113)', async () => {
     window.__macroLoadStart = 0;
     store.state.diagram = withPlantUmlViewerFallback({
       ...NULL_DIAGRAM, diagramType: DiagramType.PlantUml, plantUmlCode: ' \n\t ',
     });
-    vi.mocked(validatePlantUmlSyntax).mockResolvedValueOnce({ valid: false, error: 'Missing @startuml', location: null });
     const wrapper = mount(PlantUml, { global: { plugins: [store] } });
-    await vi.waitFor(() => expect(validatePlantUmlSyntax).toHaveBeenCalledWith(' \n\t '));
+    await vi.waitFor(() => expect(vi.mocked(trackAnalyticsEvent).mock.calls.some(([name]) => name === 'macro_viewed')).toBe(true));
+    await flushPromises();
+    expect(wrapper.text()).toContain('Start with PlantUML');
+    expect(validatePlantUmlSyntax).not.toHaveBeenCalled();
+    expect(window.fetch).not.toHaveBeenCalled();
     const viewed = vi.mocked(trackAnalyticsEvent).mock.calls.filter(([name]) => name === 'macro_viewed');
     expect(viewed).toHaveLength(1);
     expect(viewed[0][1]).toMatchObject({ macro_type: 'plantuml', content_state: 'empty' });
-    expect(window.fetch).not.toHaveBeenCalled();
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Missing @startuml'));
   });
 
   it('reports the loaded empty body after the fallback example SVG finishes rendering (#113)', async () => {

@@ -62,7 +62,7 @@ describe("mixpanelImportServiceEvents", () => {
   });
 
   it("imports an installation-level event without identify or a fake user id", async () => {
-    await mixpanelImportServiceEvents([makeEvent()], "mixpanel-token");
+    await mixpanelImportServiceEvents([makeEvent()], "mixpanel-token", { runtime: {} });
 
     expect(fetchMock).toHaveBeenCalledOnce();
     const [url, init] = fetchMock.mock.calls[0];
@@ -114,7 +114,7 @@ describe("mixpanelImportServiceEvents", () => {
       }),
     ];
 
-    await mixpanelImportServiceEvents(events, "mixpanel-token", { batchSize: 2 });
+    await mixpanelImportServiceEvents(events, "mixpanel-token", { batchSize: 2, runtime: {} });
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
     const firstBatch = JSON.parse(fetchMock.mock.calls[0][1].body);
@@ -132,8 +132,8 @@ describe("mixpanelImportServiceEvents", () => {
   it("serializes identical input to an identical retry payload", async () => {
     const event = makeEvent();
 
-    await mixpanelImportServiceEvents([event], "mixpanel-token");
-    await mixpanelImportServiceEvents([event], "mixpanel-token");
+    await mixpanelImportServiceEvents([event], "mixpanel-token", { runtime: {} });
+    await mixpanelImportServiceEvents([event], "mixpanel-token", { runtime: {} });
 
     expect(fetchMock.mock.calls[0][1].body).toBe(fetchMock.mock.calls[1][1].body);
   });
@@ -141,7 +141,7 @@ describe("mixpanelImportServiceEvents", () => {
   it("preserves bounded scenario code arrays for service events", async () => {
     await mixpanelImportServiceEvents([
       makeEvent({ properties: { scenario_codes: ['inspect_details', 'present'] } }),
-    ], "mixpanel-token");
+    ], "mixpanel-token", { runtime: {} });
     const body = JSON.parse(fetchMock.mock.calls[0][1].body);
     expect(body[0].properties.scenario_codes).toEqual(['inspect_details', 'present']);
   });
@@ -156,6 +156,7 @@ describe("mixpanelImportServiceEvents", () => {
       mixpanelImportServiceEvents(
         [makeEvent({ properties: properties as unknown as Record<string, string> })],
         "mixpanel-token",
+        { runtime: {} },
       ),
     ).rejects.toThrow();
 
@@ -170,7 +171,7 @@ describe("mixpanelImportServiceEvents", () => {
           makeEvent({ properties: { contents: [] } as unknown as Record<string, string> }),
         ],
         "mixpanel-token",
-        { batchSize: 1 },
+        { batchSize: 1, runtime: {} },
       ),
     ).rejects.toThrow("property must be a bounded string array: contents");
 
@@ -178,7 +179,7 @@ describe("mixpanelImportServiceEvents", () => {
   });
 
   it("does nothing for an empty event list", async () => {
-    await mixpanelImportServiceEvents([], "");
+    await mixpanelImportServiceEvents([], "", { runtime: {} });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -190,7 +191,7 @@ describe("mixpanelImportServiceEvents", () => {
     });
 
     await expect(
-      mixpanelImportServiceEvents([makeEvent()], "mixpanel-token"),
+      mixpanelImportServiceEvents([makeEvent()], "mixpanel-token", { runtime: {} }),
     ).rejects.toThrow("Mixpanel service import failed with status: 503");
   });
 });

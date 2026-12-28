@@ -1,0 +1,34 @@
+$ curl http://127.0.0.1:8811/
+HTTP 200 19407B text/html; charset=utf-8
+<!DOCTYPE html>
+<html lang="en">
+<head>
+
+
+  <script>window.__macroLoadStart = performance.now();</script>
+  <title>ZenUML Forge Addon</title>
+
+  <meta charset="utf-8">
+
+  <!-- DrawIO viewer scripts lo
+$ curl http://127.0.0.1:8811/api/space-status
+HTTP 401 113B application/json
+{"isPaid":false,"decisionKnown":false,"error":"unauthorized","message":"Missing or invalid Authorization header"}
+$ curl -X POST http://127.0.0.1:8811/uninstalled -H content-type: application/json -d {}
+HTTP 200 4B application/json
+"OK"
+$ curl -X POST http://127.0.0.1:8811/track -H content-type: application/json -d {"event":"x"}
+HTTP 403 9B text/plain;charset=UTF-8
+Forbidden
+$ curl http://127.0.0.1:8811/api/plan-usage
+HTTP 401 65B application/json
+{"error":"Unauthorized: Missing or invalid Authorization header"}
+$ curl http://127.0.0.1:8811/d/abc
+HTTP 200 4541B text/html; charset=utf-8
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>ZenUML diagram link</t

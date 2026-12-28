@@ -1,0 +1,5 @@
+ RUN  v3.2.7 /tmp/deps-qs-undici/base
+ Test Files  1 skipped (1)
+      Tests  3 skipped (3)
+6406c4014
+4

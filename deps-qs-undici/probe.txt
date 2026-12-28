@@ -1,0 +1,7 @@
+miniflare runs on undici 7.30.5
+KV+D1 (gzip response): [{"v":"stored"}]
+outbound service: outbound ok /hello
+websocket: echo hi
+@forge/tunnel express 4.22.3 qs 6.16.3
+@forge/cli undici 7.30.5
+express round trip: 200 {"query":{"a":["1","2"],"b":{"c":"d"}},"body":{"x":{"y":"z"}}}

@@ -1,0 +1,48 @@
+before {'info': 0, 'low': 28, 'moderate': 126, 'high': 109, 'critical': 0} 184
+after  {'info': 0, 'low': 16, 'moderate': 88, 'high': 83, 'critical': 0} 142
+cleared 42
+{('undici', 'moderate'): 17, ('undici', 'high'): 13, ('body-parser', 'high'): 1, ('qs', 'moderate'): 3, ('body-parser', 'low'): 1, ('undici', 'low'): 5, ('qs', 'low'): 1, ('path-to-regexp', 'high'): 1}
+  - body-parser high GHSA-27r3-jxmh-p828
+  - body-parser low GHSA-v422-hmwv-36x6
+  - path-to-regexp high GHSA-37ch-88jc-xwx2
+  - qs low GHSA-w7fw-mjwx-w883
+  - qs moderate GHSA-4mjr-xmp4-gh2g
+  - qs moderate GHSA-6pq8-jhm2-2vcw
+  - qs moderate GHSA-q8mj-m7cp-5q26
+  - undici high GHSA-2m5v-pch6-74hx
+  - undici high GHSA-4cwx-7wf7-3272
+  - undici high GHSA-4w7w-5xrc-9h26
+  - undici high GHSA-f269-vfmq-vjvj
+  - undici high GHSA-hm92-r4w5-c3mj
+  - undici high GHSA-qrxm-fqhp-jwvm
+  - undici high GHSA-rfgv-xxqx-mfg5
+  - undici high GHSA-v9p9-hfj2-hcw8
+  - undici high GHSA-vmh5-mc38-953g
+  - undici high GHSA-vrm6-8vpv-qv8q
+  - undici high GHSA-vxpw-j846-p89q
+  - undici high GHSA-w293-vg96-wgc3
+  - undici high GHSA-xjj6-f33q-929c
+  - undici low GHSA-2gqq-gqf2-x968
+  - undici low GHSA-35p6-xmwp-9g52
+  - undici low GHSA-8436-99hf-9mmv
+  - undici low GHSA-g8m3-5g58-fq7m
+  - undici low GHSA-r53p-7pc4-xj5r
+  - undici moderate GHSA-2jfj-6hjv-fm6j
+  - undici moderate GHSA-2mjp-6q6p-2qxm
+  - undici moderate GHSA-3xpg-4rpp-hhhm
+  - undici moderate GHSA-4992-7rv2-5pvq
+  - undici moderate GHSA-4qv8-2p9j-2685
+  - undici moderate GHSA-55wc-3pg8-jfw6
+  - undici moderate GHSA-8xcm-r25x-g524
+  - undici moderate GHSA-9fm3-97px-rjf6
+  - undici moderate GHSA-f72v-6w45-q472
+  - undici moderate GHSA-jr45-8vmc-qm54
+  - undici moderate GHSA-m8rv-5g2x-5cg5
+  - undici moderate GHSA-p88m-4jfj-68fv
+  - undici moderate GHSA-phc3-fgpg-7m6h
+  - undici moderate GHSA-pmjh-fq2x-6v4x
+  - undici moderate GHSA-pr7r-676h-xcf6
+  - undici moderate GHSA-rx4f-c7p8-82vq
+  - undici moderate GHSA-v3r7-h72x-cjcm
+new 0 []
+left qs/undici []

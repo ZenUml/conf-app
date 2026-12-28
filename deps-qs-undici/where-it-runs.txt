@@ -1,0 +1,7 @@
+before-lite maps 173 sources 4026 {}
+before-full maps 164 sources 4008 {}
+before-mcp maps 100 sources 2323 {}
+before-fn maps 1 sources 1604 {}
+before-w-cron-aggregate maps 1 sources 15 {}
+before-w-agent-link maps 1 sources 20 {}
+entries 9 modules 965 {}

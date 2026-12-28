@@ -599,6 +599,8 @@
 
 **代码证据**：[src/components/DiagramPortal.vue:1](src/components/DiagramPortal.vue#L1)；[src/components/Workspace.vue:45](src/components/Workspace.vue#L45)；[src/forgeIndex.ts:1075](src/forgeIndex.ts#L1075)；[src/model/Diagram/DiagramTypeConfig.ts:121](src/model/Diagram/DiagramTypeConfig.ts#L121)；[src/utils/plantuml/renderer.ts:3](src/utils/plantuml/renderer.ts#L3)；[src/mcp-app-view.ts:252](src/mcp-app-view.ts#L252)；[src/mcp-app-view.ts:368](src/mcp-app-view.ts#L368)；[src/utils/mermaid/mermaidConfig.ts:24](src/utils/mermaid/mermaidConfig.ts#L24)；[patches/README.md:1](patches/README.md#L1)。
 
+**Mermaid 画不出时的说明**（`inline-viewer`、`embedded-viewer`、`fullscreen-viewer`）：阅读端渲染失败时不再留空框，显示 "This diagram can't be shown" 和原因：语法错误带行号（与编辑器同一解析，[renderFailure.ts](src/utils/mermaid/renderFailure.ts)），超过 500 条连线说明图过大，其他错误只说画不出；后半句指向能编辑页面的人。编辑器不显示该说明，发布不受影响。时序图和 PlantUML 不走这条路径。见 [Mermaid.vue](src/components/Mermaid.vue)、[MermaidRenderNotice.vue](src/components/Viewer/MermaidRenderNotice.vue)。**验证状态**：单元测试与 Storybook；Confluence 实页结果见本 PR 的回归矩阵。
+
 <a id="f23"></a>
 ### F23 · 缩放、适配与平移 — `viewport-controls`
 

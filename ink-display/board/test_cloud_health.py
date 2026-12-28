@@ -52,10 +52,13 @@ class CloudHealthTest(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
 
-    def run_at(self, minutes: int) -> list:
+    def set_clock(self, minutes: float) -> datetime:
         now = START + timedelta(minutes=minutes)
         self.clock = now.timestamp()
-        return cloud_render.render(False, now, {})
+        return now
+
+    def run_at(self, minutes: float) -> list:
+        return cloud_render.render(False, self.set_clock(minutes), {})
 
     def report(self) -> dict:
         return json.loads((self.out / "health.json").read_text())
@@ -69,8 +72,50 @@ class CloudHealthTest(unittest.TestCase):
         self.assertEqual(self.run_at(0), ["tokens.cells:missing"])
 
     def test_a_cursor_login_makes_cursor_expected(self):
-        (self.out / "cursor-auth.json").write_text("{}")
+        (self.out / "cursor-auth.json").write_text('{"accessToken": "test"}')
         self.assertEqual(self.run_at(0), ["tokens.cells:missing"])
+
+    def test_a_cursor_file_without_a_token_is_no_login(self):
+        for content in ("{}", '{"accessToken": ""}'):
+            (self.out / "cursor-auth.json").write_text(content)
+            self.assertEqual(self.run_at(0), [], content)
+
+    def test_an_unreadable_cursor_file_is_still_reported(self):
+        (self.out / "cursor-auth.json").write_text("not json")
+        self.assertEqual(self.run_at(0), ["tokens.cells:missing"])
+
+    def test_a_drawing_error_does_not_stop_the_health_check_or_the_notification(self):
+        sent = self.out / "sent.txt"
+        script = "import sys; open(sys.argv[1],'a').write(sys.stdin.read())"
+        (self.out / "board-home").mkdir()
+        (self.out / "board-home/config.json").write_text(json.dumps(
+            {"health_notify_command": [sys.executable, "-c", script, str(sent)]}))
+        self.providers = ("CLAUDE",)
+        cloud_render.layout.render_page.side_effect = ValueError("bad cache")
+        for minutes in range(0, 35, 5):
+            found = []
+            with self.assertRaises(ValueError):
+                cloud_render.render(False, self.set_clock(minutes), {}, found)
+            self.assertEqual(found, ["tokens.cells:missing"])
+        self.assertEqual(sent.read_text(), "ALERT tokens.cells: missing, a provider is missing or has no value\n")
+
+    def notified_after(self, runs) -> bool:
+        sent = self.out / "sent.txt"
+        script = "import sys; open(sys.argv[1],'a').write(sys.stdin.read())"
+        (self.out / "board-home").mkdir()
+        (self.out / "board-home/config.json").write_text(json.dumps(
+            {"health_notify_command": [sys.executable, "-c", script, str(sent)]}))
+        self.providers = ("CLAUDE",)
+        for minutes in runs:
+            self.run_at(minutes)
+        return sent.exists()
+
+    def test_one_missed_run_does_not_restart_the_30_minutes(self):
+        # the run of minute 15 is missed and the next one is checked 30 s late
+        self.assertTrue(self.notified_after((0, 5, 10, 20.5, 25, 30)))
+
+    def test_a_longer_gap_restarts_the_30_minutes(self):
+        self.assertFalse(self.notified_after((0, 5, 25, 30, 35, 40, 45, 50)))
 
     def test_outdated_data_is_found_and_keeps_its_start_time(self):
         self.sampled_at = START.timestamp()

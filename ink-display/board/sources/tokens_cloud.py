@@ -73,6 +73,16 @@ def codex_records(root: Path = SESSIONS) -> list[tuple[float, dt.datetime, dt.da
     return records
 
 
+def cursor_login(auth: Path = CURSOR_AUTH) -> bool:
+    """Whether a Cursor cell is expected. A login file that cannot be read counts, so that it gets reported."""
+    if not auth.exists():
+        return False
+    try:
+        return bool(json.loads(auth.read_text()).get("accessToken"))
+    except (OSError, ValueError, AttributeError):
+        return True
+
+
 def read_cursor(auth: Path = CURSOR_AUTH) -> dict | None:
     """The current period usage reply, or None when this host has no Cursor login."""
     if not auth.exists():

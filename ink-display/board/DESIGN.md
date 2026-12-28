@@ -206,7 +206,7 @@ exit 0 within 60 s. Its output is discarded. Without the key, nothing is run and
 | Rule | Value |
 |---|---|
 | Sent after the finding was observed without a break for | 30 min |
-| Break that starts the 30 min again (Mac asleep, server stopped) | over 10 min |
+| Break that starts the 30 min again (Mac asleep, server stopped) | over 10 min; cloud renderer (5-minute cron) over 16 min |
 | Same section and field sent again, also after it cleared | not within 24 h |
 | Next try after a failed or timed-out run (all findings) | 30 min |
 | `tokens.samples` stale, 22:00 to 09:00 local | not sent; the 30 min start at 09:00 |
@@ -219,7 +219,8 @@ The command is not run while the server is stopped or the Mac is asleep.
 
 On the cloud host there is no server: each `cloud_render.py` run does the same check, writes
 `ink-display/.cloud-out/health.json`, keeps `.cloud-out/health-notify.json` and waits for the command before it
-exits. It expects a token cell for Claude and Codex, and for Cursor only when the Cursor CLI is logged in.
+exits. The Mac's free disk space, sent with its sync, is drawn under the battery and watched by `mac_disk.py`
+(its own once-per-problem notifications, config.json `mac_disk_notify`). The health check expects a token cell for Claude and Codex, and for Cursor only when the Cursor CLI is logged in.
 
 ## Section data (the contract between sources and layout)
 

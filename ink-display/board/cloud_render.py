@@ -8,7 +8,8 @@ The Mac code is unchanged. This file only redirects it:
 - every write goes to ink-display/.cloud-out/ (owner-only, ignored by Git); the board home is read only;
 - tokens come from sources/tokens_cloud.py, revenue and sites from sources/atlassian_cloud.py;
 - Mixpanel sections use this checkout's mp_query.py with the service account in MIXPANEL_ENV_FILE. Each run is a new
-  process, so the hourly call budget, the event name list and a one-hour pause after a failed call are kept on disk;
+  process, so the hourly call budget, the event name list and a pause after a failed call (one hour, or a longer
+  Retry-After) are kept on disk;
 - AWS needs the `amp-runner` profile. Cost Explorer is billed per request and is read only with --cost-explorer, at most
   once per 6 h (kept on disk);
 - GCP reads only the BigQuery billing export;
@@ -17,7 +18,8 @@ A section that cannot be read is drawn empty. No value is filled in for it.
 
 Made for a scheduler that starts it every 5 minutes. One run at a time (file lock). Each section keeps the board's own
 interval (store.INTERVALS); a failed section waits 15 minutes, doubling up to an hour, kept on disk. Every run appends
-one line to .cloud-out/runs.jsonl: section results and external call counts, no error text. Read it with cloud_summary.py.
+one line to .cloud-out/runs.jsonl: section results (a Mixpanel refusal
+with its HTTP status or "budget") and external call counts, no error text. Read it with cloud_summary.py.
 """
 from __future__ import annotations
 
@@ -190,6 +192,14 @@ FETCH_STATE = OUT / "fetch-state.json"
 BACKOFF_MIN, BACKOFF_MAX = 900, 3600
 
 
+REFUSALS: dict = {}  # section -> mpapi.refusal_detail of this run, for the run log
+
+
+def mixpanel_pause() -> float:
+    """Seconds every Mixpanel section waits after a failed call: an hour, or a longer Retry-After of this run."""
+    return max([MIXPANEL_PAUSE] + [detail.get("retry_after") or 0 for detail in REFUSALS.values()])
+
+
 def guarded(name: str, fetch, state: dict, started: float, results: dict):
     """Record the attempt as failed before it starts; only a return clears it."""
     def run():
@@ -200,7 +210,10 @@ def guarded(name: str, fetch, state: dict, started: float, results: dict):
         try:
             data = fetch()
         except BaseException as error:
-            results[name] = f"failed:{type(error).__name__}"
+            status = getattr(error, "status", None) if isinstance(error, mpapi.MixpanelUnavailable) else None
+            results[name] = f"failed:{type(error).__name__}" + (f":{status}" if status else "")
+            if isinstance(error, mpapi.MixpanelUnavailable) and error.detail:
+                REFUSALS[name] = error.detail
             raise
         del state[name]
         write_atomic(FETCH_STATE, json.dumps(state))
@@ -218,6 +231,8 @@ def fetchers(cost_explorer: bool) -> dict:
 
 
 def log_run(record: dict) -> None:
+    if REFUSALS:
+        record = {**record, "mixpanel_refusal": REFUSALS}
     with (OUT / "runs.jsonl").open("a") as log:
         log.write(json.dumps(record) + "\n")
 
@@ -250,7 +265,7 @@ def render(cost_explorer: bool, started: datetime, results: dict) -> None:
     finally:
         failed = any(name in store.errors for name in MIXPANEL_SECTIONS)
         if failed and max(mpapi._calls, default=0) > last_call:  # a call went out and something failed
-            blocked_until = time.time() + MIXPANEL_PAUSE
+            blocked_until = time.time() + mixpanel_pause()
         save_mixpanel_state(blocked_until)
     sections = {name: store.load(name) for name in INTERVALS}
     sections = {name: data for name, data in sections.items() if data is not None}

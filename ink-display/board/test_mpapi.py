@@ -83,6 +83,27 @@ class RequestTest(Base):
         with self.assertRaises(mpapi.MixpanelUnavailable) as caught:
             mpapi.export("2026-12-01", "2026-12-01", ["px_usage"])
         self.assertIn("403", str(caught.exception))
+        self.assertEqual(caught.exception.status, 403)
+
+    def test_a_refusal_keeps_retry_after_and_the_named_limit_but_no_response_text(self):
+        headers = {"Retry-After": "42", "X-RateLimit-Remaining": "0", "Set-Cookie": "cookie-value"}
+        body = io.BytesIO(b'{"error": "Query rate limit: 60 queries per hour. private-text"}')
+        self.answer(urllib.error.HTTPError(mpapi.EXPORT_URL, 429, "fixture", headers, body))
+        with self.assertRaises(mpapi.MixpanelUnavailable) as caught:
+            mpapi.export("2026-12-01", "2026-12-01", ["px_usage"])
+        self.assertEqual(caught.exception.detail, {
+            "status": 429, "api": "export", "retry_after": 42, "limit": "hour",
+            "rate_headers": {"x-ratelimit-remaining": 0},
+            "header_names": ["retry-after", "set-cookie", "x-ratelimit-remaining"]})
+        for secret in ("cookie-value", "private-text"):
+            self.assertNotIn(secret, json.dumps(caught.exception.detail))
+
+    def test_a_refusal_that_says_nothing_records_unknowns(self):
+        self.answer(http_error(429, "<html>slow down</html>"))
+        with self.assertRaises(mpapi.MixpanelUnavailable) as caught:
+            mpapi.request(mpapi.QUERY_URL + "/events/names", {})
+        self.assertEqual(caught.exception.detail, {"status": 429, "api": "query", "retry_after": None, "limit": None,
+                                                   "rate_headers": {}, "header_names": []})
 
     def test_other_http_errors_keep_their_type(self):
         self.answer(api_error(500, "fixture"))
@@ -122,6 +143,7 @@ class RequestTest(Base):
             with self.assertRaises(mpapi.MixpanelUnavailable) as caught:
                 mpapi.request(mpapi.QUERY_URL + "/events/names", {})
             self.assertIn("budget", str(caught.exception))
+            self.assertEqual(caught.exception.status, "budget")
             self.assertEqual(len(self.requests), mpapi.BUDGET_PER_HOUR)
             now[0] += 3601  # the oldest calls leave the window
             self.answer("[]")

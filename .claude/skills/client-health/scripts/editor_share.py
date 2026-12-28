@@ -29,38 +29,25 @@ import argparse
 import collections
 import concurrent.futures
 import datetime as dt
-import gzip
-import http.client
 import json
 import os
 import subprocess
 import sys
-import time
-import urllib.error
-import urllib.parse
-import urllib.request
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "mixpanel", "scripts"))
-import mp_events  # noqa: E402
+import mp_export  # noqa: E402
+from mp_export import ToolError, fetch  # noqa: E402
 from sampling_boundary import boundary_note  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_REPO = os.path.abspath(os.path.join(HERE, "..", "..", "..", ".."))
-EXPORT_URL = "https://data.mixpanel.com/api/2.0/export"
-CHUNK_DAYS = 14          # one Raw Export request; the API allows 60 an hour
 WORKERS = 4
 CACHE_AFTER_DAYS = 7     # younger days may still receive late events
-RETRY_WAITS = (60, 120, 240)                        # seconds, broken stream or 5xx
-LIMIT_WAITS = (60, 120, 240, 480, 900, 900, 900)    # 429: outlast the hourly limit
 DEFAULT_CACHE = os.path.expanduser("~/.claude/cache/editor-share/mp-history")
 HAS_PRODUCT = 'defined(properties["product_type"])'
 INTERNAL = {"zenuml", "zenuml-connect", "zenuml-stg", "full-stg", "lite-stg",
             "lite-dev", "lite-prod", "dia-stg", "danshuitaihejie", "d4c-forge",
             "diagramly"}
-
-
-class ToolError(RuntimeError):
-    pass
 
 
 # ---------- pure functions ----------
@@ -328,49 +315,6 @@ def d1_editors(repo, since, until, site=None):
     return ed
 
 
-def export_rows(params):
-    """Stream one Raw Export response (gzip) as event dicts."""
-    url = EXPORT_URL + "?" + urllib.parse.urlencode(
-        {"project_id": mp_events.PROJECT, "time_in_ms": "true", **params})
-    req = urllib.request.Request(url, headers={"Authorization": mp_events.auth_header(),
-                                               "Accept-Encoding": "gzip"})
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), mp_events.NoRedirect())
-    with opener.open(req, timeout=180) as resp:
-        stream = gzip.GzipFile(fileobj=resp) if resp.headers.get("Content-Encoding") == "gzip" else resp
-        for line in stream:
-            if line.strip():
-                yield json.loads(line)
-        if getattr(resp, "length", None):
-            raise http.client.IncompleteRead(b"", resp.length)
-
-
-def fetch(params, fold):
-    """fold(rows) of one export request. A failed or truncated stream restarts the
-    whole request, so a partial result is never returned."""
-    span = f"{params['from_date']}..{params['to_date']}"
-    failures = limited = 0
-    while True:
-        try:
-            return fold(export_rows(params))
-        except urllib.error.HTTPError as e:
-            error = f"Mixpanel Raw Export HTTP {e.code} for {span}"
-            if e.code == 429 and limited < len(LIMIT_WAITS):
-                wait, limited = LIMIT_WAITS[limited], limited + 1
-            elif e.code >= 500 and failures < len(RETRY_WAITS):
-                wait, failures = RETRY_WAITS[failures], failures + 1
-            else:
-                raise ToolError(error) from None
-        except (OSError, EOFError, ValueError, http.client.HTTPException) as e:
-            error = f"Mixpanel Raw Export failed ({type(e).__name__}) for {span}"
-            if failures == len(RETRY_WAITS):
-                raise ToolError(error) from None
-            wait, failures = RETRY_WAITS[failures], failures + 1
-        except RuntimeError as e:  # Keychain
-            raise ToolError(str(e)) from None
-        print(f"{error}; retrying in {wait}s", file=sys.stderr, flush=True)
-        time.sleep(wait)
-
-
 def _day_tags(first, last):
     def fold(rows):
         days = {d: collections.defaultdict(set) for d in day_range(first, last)}
@@ -410,7 +354,7 @@ def history_tags(cache_dir, ids, first, last, today):
                 add(json.load(f))
         else:
             missing.append(day)
-    chunks = date_chunks(missing, CHUNK_DAYS)
+    chunks = date_chunks(missing, mp_export.CHUNK_DAYS)
 
     def load(first_day, last_day):
         days = _day_tags(first_day, last_day)
@@ -531,17 +475,11 @@ def site_activity_rows(site, prev_since, since, until):
               "where": f'properties["client_domain"] == {json.dumps(site)}'}
 
     def fold(rows):
-        seen = set()
         out = collections.defaultdict(lambda: [0, 0.0])
         for r in rows:
             p = r["properties"]
             if p.get("client_domain") != site:
                 continue
-            key = mp_events.four_key(r)
-            if key is not None:
-                if key in seen:
-                    continue
-                seen.add(key)
             rate = p.get("sample_rate")
             day = dt.datetime.fromtimestamp(p["time"] / 1000, dt.timezone.utc).date().isoformat()
             row = out[(r["event"], p.get("product_type") or "unknown",

@@ -15,14 +15,15 @@ were considered and excluded).
 
 Reuses marketplace/scripts/mp_report.py (license fetch + tier parsing),
 marketplace/scripts/mp_pricing.py (Full-plan band pricing), and
-mixpanel/scripts/mp_query.py (JQL runner) rather than re-implementing
-auth, pagination, or pricing math.
+mixpanel/scripts/mp_export.py (Raw Export reader) rather than re-implementing
+auth, pagination, or pricing math. Mixpanel is read with the Keychain Service
+Account `SA_Local_Query`; on the Mac run with /opt/homebrew/bin/python3.
 
 Scope: Lite only, active tenants only (macro_viewed > 0 in the 90-day
 window). See the design doc for why.
 """
 import argparse, datetime, json, os, sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                  "..", "..", "marketplace", "scripts"))
@@ -31,9 +32,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mp_report    # noqa: E402
 import mp_pricing   # noqa: E402
-import mp_query      # noqa: E402
+import mp_export     # noqa: E402
 import percentile    # noqa: E402
-from sampling_boundary import WEIGHT_JS, boundary_note  # noqa: E402
+from sampling_boundary import boundary_note, weight  # noqa: E402
 
 
 # ----- Marketplace: seat tier + ARR potential -----------------------------
@@ -126,18 +127,10 @@ VOLUME_EVENTS = ["macro_viewed", "macro_create_succeeded", "macro_save_succeeded
 # is constant false), so none has arrived since 2026-09-11 and a 90-day
 # window would rank tenants on data that stopped.
 PAYWALL_FRICTION_NAME = "paywall_over_limit"
-PAYWALL_FRICTION_JS = """
-    var p = e.properties;
-    if (p.gate_fired === true) return true;
-    return p.css_enabled === true && p.space_paid !== true
-      && typeof p.macro_count === 'number' && typeof p.macro_limit === 'number'
-      && p.macro_count >= p.macro_limit;
-"""
 
 
 def is_paywall_friction(props):
-    """Python twin of PAYWALL_FRICTION_JS, kept beside it so the rule has a
-    unit test. Change both together."""
+    """Whether one paywall_gate_evaluated event is friction."""
     if props.get("gate_fired") is True:
         return True
     count, limit = props.get("macro_count"), props.get("macro_limit")
@@ -146,47 +139,12 @@ def is_paywall_friction(props):
             and count >= limit)
 
 
-def _domain_filter_js():
-    """The JS filter body shared by both JQL scripts below: product_type
-    must be 'lite', client_domain must be set and not start with any
-    internal-domain prefix (mirrors the mixpanel skill's minimal exclude
-    list — see reference_mixpanel_internal_filter). Takes no argument:
-    it reads the free JS variable `internal`, which each caller's
-    generated script declares in scope via `json.dumps(INTERNAL_DOMAINS)`
-    before this body runs — so the two stay coupled by construction."""
-    return f"""
-    var p = e.properties;
-    if (p.product_type !== 'lite') return false;
-    var d = p.client_domain || '';
-    if (!d) return false;
-    for (var i = 0; i < internal.length; i++) {{
-      if (d.indexOf(internal[i]) === 0) return false;
-    }}
-    return true;
-"""
-
-
-def build_volume_query(days=90, today=None):
-    today = today or datetime.date.today()
-    from_date = today - datetime.timedelta(days=days)
-    return f"""
-function main() {{
-  var internal = {json.dumps(INTERNAL_DOMAINS)};
-  var events = {json.dumps(VOLUME_EVENTS)};
-  return Events({{
-    from_date: '{from_date.isoformat()}', to_date: '{today.isoformat()}',
-    event_selectors: events.map(function(n){{ return {{event: n}}; }})
-  }})
-  .filter(function(e){{{_domain_filter_js()}}})
-  .filter(function(e){{
-    if (e.name !== 'paywall_gate_evaluated') return true;{PAYWALL_FRICTION_JS}  }})
-  .groupBy([
-    function(e){{ return e.properties.client_domain; }},
-    function(e){{ return new Date(e.time).toISOString().slice(0,10); }},
-    function(e){{ return e.name === 'paywall_gate_evaluated' ? '{PAYWALL_FRICTION_NAME}' : e.name; }}
-  ], mixpanel.reducer.sum({WEIGHT_JS}));
-}}
-"""
+def is_lite_tenant(props):
+    """product_type 'lite' with a client_domain that starts with no internal prefix
+    (mirrors the mixpanel skill's minimal exclude list)."""
+    domain = props.get("client_domain") or ""
+    return (props.get("product_type") == "lite" and bool(domain)
+            and not domain.startswith(tuple(INTERNAL_DOMAINS)))
 
 
 def parse_volume_rows(rows, today=None):
@@ -218,25 +176,6 @@ def parse_volume_rows(rows, today=None):
     return dict(per_domain)
 
 
-def build_creators_query(days=90, today=None):
-    today = today or datetime.date.today()
-    from_date = today - datetime.timedelta(days=days)
-    return f"""
-function main() {{
-  var internal = {json.dumps(INTERNAL_DOMAINS)};
-  return Events({{
-    from_date: '{from_date.isoformat()}', to_date: '{today.isoformat()}',
-    event_selectors: [{{event: 'macro_create_succeeded'}}]
-  }})
-  .filter(function(e){{{_domain_filter_js()}}})
-  .groupBy([
-    function(e){{ return e.properties.client_domain; }},
-    function(e){{ return e.properties.user_account_id; }}
-  ], mixpanel.reducer.count());
-}}
-"""
-
-
 def parse_creators_rows(rows):
     per_domain = defaultdict(set)
     for row in rows:
@@ -246,11 +185,37 @@ def parse_creators_rows(rows):
     return {domain: len(users) for domain, users in per_domain.items()}
 
 
-def fetch_mixpanel_signals(days=90):
-    today = datetime.date.today()
-    volume_rows = mp_query.run_jql(build_volume_query(days=days, today=today), pace=5)
-    creators_rows = mp_query.run_jql(build_creators_query(days=days, today=today), pace=5)
-    return parse_volume_rows(volume_rows, today=today), parse_creators_rows(creators_rows)
+def _fold_signals(rows):
+    """({(domain, UTC day, name): weighted count}, {(domain, account): creates})."""
+    volume, creators = Counter(), Counter()
+    for row in rows:
+        event, props = row["event"], row["properties"]
+        if not is_lite_tenant(props):
+            continue
+        domain = props["client_domain"]
+        if event == "macro_create_succeeded":
+            creators[(domain, props.get("user_account_id"))] += 1
+        if event == "paywall_gate_evaluated":
+            if not is_paywall_friction(props):
+                continue
+            event = PAYWALL_FRICTION_NAME
+        day = datetime.datetime.fromtimestamp(props["time"] / 1000, datetime.timezone.utc).date().isoformat()
+        volume[(domain, day, event)] += weight(props)
+    return volume, creators
+
+
+def fetch_mixpanel_signals(days=90, today=None):
+    """(volume by domain, creators by domain) for the project days today-days..today.
+    One Raw Export request per two weeks; only the counters are kept between them."""
+    today = today or datetime.date.today()
+    volume, creators = Counter(), Counter()
+    for first, last in mp_export.split_days(today - datetime.timedelta(days=days), today):
+        v, c = mp_export.fetch_days(first, last, _fold_signals, events=VOLUME_EVENTS,
+                                    where='properties["product_type"] == "lite"')
+        volume.update(v)
+        creators.update(c)
+    return (parse_volume_rows([{"key": k, "value": v} for k, v in volume.items()], today=today),
+            parse_creators_rows([{"key": k, "value": v} for k, v in creators.items()]))
 
 
 # ----- Signal assembly + scoring -------------------------------------------
@@ -344,7 +309,10 @@ def main():
 
     lic = fetch_lite_licenses(auth)
     fleet = build_fleet_from_licenses(lic)
-    volume_by_domain, creators_by_domain = fetch_mixpanel_signals(days=args.days)
+    try:
+        volume_by_domain, creators_by_domain = fetch_mixpanel_signals(days=args.days)
+    except mp_export.ToolError as e:
+        sys.exit(f"error: {e}")
     # Volumes are weighted by 1/sample_rate; the December 2026 cohort sampling
     # of macro_viewed still thins small sites (zero cohort users -> zero views).
     _today = datetime.date.today()

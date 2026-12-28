@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Chronological timeline of every recorded fact for ONE Confluence tenant.
 
-Sources the script reaches itself: Marketplace snapshot, Mixpanel (JQL), prod D1 (wrangler).
+Sources the script reaches itself: Marketplace snapshot, Mixpanel (Raw Export), prod D1 (wrangler).
 Anything else (support tickets, mailbox, tracker, session replay) comes in through --extra.
 Every source ends up in a coverage table; a failed or skipped source is named, never empty.
 
@@ -27,17 +27,17 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 UTC = timezone.utc
 SKILL_DIR = Path(__file__).resolve().parent.parent
 SKILLS_DIR = SKILL_DIR.parent
-MP_QUERY = SKILLS_DIR / "mixpanel" / "scripts" / "mp_query.py"
 SNAPSHOT_REL = Path(".claude/skills/marketplace/scripts/marketplace.db")
 sys.path.insert(0, str(SKILL_DIR.parents[2] / "scripts" / "site-proof"))
 import site_proof  # noqa: E402
+sys.path.insert(0, str(SKILLS_DIR / "mixpanel" / "scripts"))
+import mp_export  # noqa: E402
 
 SAMPLING_REL = Path("src/utils/analytics/eventSampling.ts")
 BUDGET_REL = Path("src/lib/octoberBudgetWindow.js")
 CATALOG_REL = Path("src/utils/analytics/catalog.ts")
 
 MIXPANEL_TRACKING_START = date(2026, 4, 18)  # nothing earlier exists (mixpanel skill)
-MP_CHUNK_DAYS = 14
 D1_NAME = "conf-zenuml-prod"
 D1_ROW_CAP = 2000
 SILENT_MINUTES = 15
@@ -251,7 +251,7 @@ SAFE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 def parse_identifier(text):
     """-> (kind, value). kind: entitlement | cloud_id | subdomain. Strict: nothing else is accepted.
 
-    Everything that reaches SQL or a JQL script passes through here, because wrangler's
+    Everything that reaches SQL or a Mixpanel filter expression passes through here, because wrangler's
     --command takes no bound parameters.
     """
     raw = (text or "").strip()
@@ -814,31 +814,13 @@ MP_PROPS = ["macro_type", "event_category", "product_type", "surface", "confluen
             "failure_reason", "result", "source", "template_id", "operation_mode", "unplaced_count"]
 
 
-def jql_script(subdomains, start, end):
-    """JQL for every event of the tenant in [start, end] (UTC dates). Property subset only."""
-    subs = check_safe(subdomains)
-    props = json.dumps(MP_PROPS)
-    wanted = json.dumps(subs)
-    return (
-        "var DOMAINS = " + wanted + ";\nvar KEEP = " + props + ";\n"
-        "function main() {\n"
-        f"  return Events({{from_date: '{start:%Y-%m-%d}', to_date: '{end:%Y-%m-%d}'}})\n"
-        "    .filter(function (e) { return DOMAINS.indexOf(e.properties.client_domain) >= 0; })\n"
-        "    .map(function (e) { var p = e.properties, o = {};\n"
-        "      for (var i = 0; i < KEEP.length; i++) { if (p[KEEP[i]] !== undefined && p[KEEP[i]] !== null) o[KEEP[i]] = p[KEEP[i]]; }\n"
-        "      for (var k in p) { if (/(_ms|_duration)$/.test(k) && p[k] !== undefined) o[k] = p[k]; }\n"
-        "      return {n: e.name, t: e.time, d: e.distinct_id, u: p.user_account_id || null, p: o}; });\n"
-        "}\n")
-
-
-def split_range(start, end, days=MP_CHUNK_DAYS):
-    """Inclusive date chunks of at most `days` days."""
-    out, cur = [], start
-    while cur <= end:
-        stop = min(cur + timedelta(days=days - 1), end)
-        out.append((cur, stop))
-        cur = stop + timedelta(days=1)
-    return out
+def _record(row):
+    """One export row as a record, with a property subset only."""
+    p = row["properties"]
+    keep = {k: p[k] for k in MP_PROPS if p.get(k) is not None}
+    # *_ms / *_duration timings; "$..." and "mp_..." are the export's own ingestion fields.
+    keep.update({k: v for k, v in p.items() if re.search(r"(_ms|_duration)$", k) and not k.startswith(("$", "mp_"))})
+    return {"n": row["event"], "t": p["time"], "d": p.get("distinct_id"), "u": p.get("user_account_id"), "p": keep}
 
 
 def real_account(value):
@@ -876,45 +858,47 @@ def known_accounts(rows):
     return sorted({r["_account"] for r in rows if r.get("_account")})
 
 
-def jql_account_script(accounts, start, end):
-    """JQL for events with an empty or unknown client_domain sent by one of the given accounts."""
-    for a in accounts:
-        if not ACCOUNT_RE.match(str(a)):
-            raise ValueError(f"refusing unsafe account id {a!r}")
-    body = jql_script(["placeholder"], start, end)
-    return body.replace(
-        'return DOMAINS.indexOf(e.properties.client_domain) >= 0;',
-        'var d = e.properties.client_domain; return (!d || d === "unknown_atlassian_domain") '
-        '&& (ACCOUNTS.indexOf(e.distinct_id) >= 0 || ACCOUNTS.indexOf(e.properties.user_account_id) >= 0);',
-    ).replace("var DOMAINS = " + json.dumps(["placeholder"]) + ";", "var ACCOUNTS = " + json.dumps(list(accounts)) + ";")
-
-
-def run_mp_chunk(script, roots, pace=3):
-    """Run one JQL script through mp_query.py --file. Returns parsed JSON or raises MPError."""
-    if not MP_QUERY.exists():
-        raise MPError("mp_query.py not found")
-    with tempfile.TemporaryDirectory() as tmp:
-        js, outp = Path(tmp, "q.js"), Path(tmp, "out.json")
-        js.write_text(script)
-        cwd = next((r for r in roots if (r / ".env.mixpanel").exists()), roots[0] if roots else None)
-        out = subprocess.run([sys.executable, str(MP_QUERY), "--file", str(js), "--output", str(outp), "--pace", str(pace)],
-                             cwd=cwd, capture_output=True, text=True, timeout=600)
-        if out.returncode != 0:
-            tail = (out.stderr or out.stdout).strip().splitlines()
-            msg = tail[-1] if tail else "mp_query failed"
-            raise MPError(msg[:200])
-        try:
-            return json.loads(outp.read_text())
-        except (OSError, ValueError):
-            raise MPError("mp_query wrote no JSON")
+NO_DOMAIN = (None, "", "unknown_atlassian_domain")
 
 
 class MPError(Exception):
     pass
 
 
+def run_mp_chunk(domains, accounts, start, end):
+    """Records of one Raw Export request over the project days start..end, or MPError.
+
+    With `domains`: every event of those client_domain values. With `accounts`: the events
+    with an empty or unknown client_domain sent by one of those accounts.
+    """
+    domains = check_safe(domains)
+    for a in accounts:
+        if not ACCOUNT_RE.match(str(a)):
+            raise ValueError(f"refusing unsafe account id {a!r}")
+    if domains:
+        where = " or ".join(f'properties["client_domain"] == {json.dumps(d)}' for d in domains)
+
+        def wanted(p):
+            return p.get("client_domain") in domains
+    else:
+        sent_by = " or ".join(f'properties["{key}"] == {json.dumps(a)}' for a in accounts
+                              for key in ("$distinct_id", "distinct_id", "user_account_id"))
+        where = ('(not defined(properties["client_domain"]) or properties["client_domain"] == "" or '
+                 f'properties["client_domain"] == "unknown_atlassian_domain") and ({sent_by})')
+
+        def wanted(p):
+            return p.get("client_domain") in NO_DOMAIN and (
+                p.get("distinct_id") in accounts or p.get("user_account_id") in accounts)
+
+    try:
+        return mp_export.fetch_days(start, end, lambda rows: [_record(r) for r in rows if wanted(r["properties"])],
+                                    where=where)
+    except mp_export.ToolError as exc:
+        raise MPError(str(exc)[:200]) from None
+
+
 def collect_mixpanel(subdomains, window, runner, today=None):
-    """-> (rows, coverage). `runner(script)` returns a list of records or raises MPError.
+    """-> (rows, coverage). `runner(domains, accounts, first, last)` returns records or raises MPError.
 
     Clamps to the tracking start. Chunk failures are counted: all failed -> unavailable;
     some failed -> found with an INCOMPLETE note. A clamped or empty window is `not queried`.
@@ -927,10 +911,10 @@ def collect_mixpanel(subdomains, window, runner, today=None):
     if start > end:
         return [], classify_result("mixpanel", skipped=f"window ends before Mixpanel tracking began ({MIXPANEL_TRACKING_START})")
     rows, failures, errors = [], 0, []
-    chunks = split_range(start, end)
+    chunks = mp_export.split_days(start, end)
     for lo, hi in chunks:
         try:
-            rows += rows_from_mixpanel(runner(jql_script(subdomains, lo, hi)))
+            rows += rows_from_mixpanel(runner(subdomains, (), lo, hi))
         except MPError as exc:
             failures += 1
             errors.append(str(exc))
@@ -961,10 +945,10 @@ def collect_mixpanel_by_account(pass_one_rows, window, runner, today=None, max_a
     if start > end:
         return [], classify_result(src, skipped="window ends before Mixpanel tracking began")
     rows, failures, errors = [], 0, []
-    chunks = split_range(start, end)
+    chunks = mp_export.split_days(start, end)
     for lo, hi in chunks:
         try:
-            rows += rows_from_mixpanel(runner(jql_account_script(accounts, lo, hi)), NO_DOMAIN_NOTE)
+            rows += rows_from_mixpanel(runner((), accounts, lo, hi), NO_DOMAIN_NOTE)
         except MPError as exc:
             failures += 1
             errors.append(str(exc))
@@ -1472,12 +1456,11 @@ def main(argv=None):
     if "mixpanel" in skip:
         covs.append(classify_result("mixpanel", skipped="skipped by --skip"))
     else:
-        runner = lambda script: run_mp_chunk(script, roots)  # noqa: E731
-        rows, c = collect_mixpanel(sorted(ident["subdomains"]), window, runner)
+        rows, c = collect_mixpanel(sorted(ident["subdomains"]), window, run_mp_chunk)
         lists.append(rows)
         covs.append(c)
         if c["status"] in ("found", "empty"):
-            rows2, c2 = collect_mixpanel_by_account(rows, window, runner)
+            rows2, c2 = collect_mixpanel_by_account(rows, window, run_mp_chunk)
             lists.append(rows2)
             covs.append(c2)
 

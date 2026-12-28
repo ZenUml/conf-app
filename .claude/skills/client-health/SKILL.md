@@ -66,19 +66,24 @@ signals were considered and explicitly excluded).
 
 ```bash
 S=.claude/skills/client-health/scripts/health_score.py
+PY=/opt/homebrew/bin/python3   # the Keychain read fails under /usr/bin/python3
 
-python3 $S                              # top 20 by Opportunity, 90-day window
-python3 $S --sort risk --top 10         # top 10 by Risk instead
-python3 $S --days 60                    # minimum window (growth_trend needs a
+$PY $S                              # top 20 by Opportunity, 90-day window
+$PY $S --sort risk --top 10         # top 10 by Risk instead
+$PY $S --days 60                    # minimum window (growth_trend needs a
                                          # full 30-vs-30-day split; --days < 60
                                          # is rejected)
-python3 $S --json                       # machine-readable output
+$PY $S --json                       # machine-readable output
 ```
 
-Credentials: same as the `marketplace` and `mixpanel` skills —
-`FORGE_EMAIL`/`FORGE_API_TOKEN` (auto-discovered from `.env.forge.local`,
-override with `--env`) and the Mixpanel service account in `.env.mixpanel`
-(`MIXPANEL_SA_USER`, `MIXPANEL_SA_SECRET`; see the `mixpanel` skill).
+Credentials: `FORGE_EMAIL`/`FORGE_API_TOKEN` as in the `marketplace` skill
+(auto-discovered from `.env.forge.local`, override with `--env`), and the Mixpanel
+service account `SA_Local_Query` in the macOS Keychain (the `mixpanel` skill's
+`references/read-only-cli.md`; `.env.mixpanel` is not read).
+
+Mixpanel is read through Raw Export, one request per 14 days of window. Windows
+are project days (Australia/Sydney); the per-day buckets behind recency and
+trend are UTC dates. Volumes are weighted by 1/`sample_rate`.
 
 Unit tests (no network, no credentials):
 

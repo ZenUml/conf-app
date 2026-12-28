@@ -5,7 +5,7 @@ host's receiver. The host's own disk is never used instead. Messages go through 
 `mac_disk_notify` ({"capacity": [...], "office": [...]}), with the text on stdin; without the key nothing is sent.
 
 Each problem is told once per recipient and counts again after it has cleared:
-low30, low10 (also the office), drop (10 GB or more lost within 3 h), gap (2 h without a reading, counted only from
+low30 (below 30 GB, cleared from 35 GB), low10 (below 10 GB, cleared from 12 GB; also the office), drop (10 GB or more lost within 3 h), gap (2 h without a reading, counted only from
 08:00 to 22:00 Melbourne).
 """
 from __future__ import annotations
@@ -26,7 +26,9 @@ GAP_SECONDS = 2 * 3600
 DAY_FROM, DAY_UNTIL = 8, 22  # local hours
 MELBOURNE = ZoneInfo("Australia/Melbourne")
 SEND_TIMEOUT = 30
+LOW = {"low30": (30 * GB, 35 * GB), "low10": (10 * GB, 12 * GB)}  # told below, cleared from
 RECIPIENTS = {"capacity": ("low10", "low30", "drop", "gap"), "office": ("low10",)}
+ASKS = {"capacity": "请查明原因。", "office": "请协调处理。"}
 
 
 def _valid(value) -> bool:
@@ -80,8 +82,9 @@ def _conditions(recent: list, now: float) -> dict:
         gap = False
     else:
         gap = True if DAY_FROM <= local.hour < DAY_UNTIL and now - silent_since >= GAP_SECONDS else None
-    return {"low10": (free < 10 * GB, f"{have}，低于 10 GB{when}"),
-            "low30": (free < 30 * GB, f"{have}，低于 30 GB{when}"),
+    low = {rule: (True if free < below else False if free >= clear else None,
+                  f"{have}，低于 {gigabytes(below)} GB{when}") for rule, (below, clear) in LOW.items()}
+    return {**low,
             "drop": (lost >= DROP_BYTES, f"{have}，3 小时内减少 {gigabytes(lost)} GB{when}"),
             "gap": (gap, f"Mac 磁盘读数断更满 2 小时{when}")}
 
@@ -101,14 +104,16 @@ def check(reading: dict | None, out: Path, now: float, commands: dict, run=notif
     conditions = _conditions(recent, now)
     result = []
     for name, rules in RECIPIENTS.items():
-        sent = {rule for rule in state["sent"].get(name, []) if conditions.get(rule, (False,))[0] is not False}
+        sent = {rule for rule in state["sent"].get(name, [])
+                if rule in conditions and conditions[rule][0] is not False}
         state["sent"][name] = sorted(sent)
         due = [rule for rule in rules if conditions[rule][0] and rule not in sent]
         command = commands.get(name)
         if not due or not notify.valid_command(command):
             continue
         try:
-            run(command, "".join(f"{conditions[rule][1]}\n" for rule in due), timeout=SEND_TIMEOUT)
+            text = "".join(f"{conditions[rule][1]}\n" for rule in due) + f"{ASKS[name]}\n"
+            run(command, text, timeout=SEND_TIMEOUT)
         except Exception as error:  # the type only; tried again by the next run
             print(f"mac disk notify {name} failed: {type(error).__name__}")
             result.append(f"send_failed:{name}")

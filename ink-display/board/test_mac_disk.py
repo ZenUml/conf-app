@@ -81,8 +81,8 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(self.feed(29.9, 12, 15), [("capacity", ["low30"])])
         self.assertEqual(self.feed(25, 12, 30), [])
         self.assertEqual(self.feed(25, 12, 30, day=30), [])  # no daily repeat
-        self.assertEqual(self.feed(31, 13, day=30), [])
-        self.assertEqual(self.feed(29, 14, day=30), [("capacity", ["low30"])])
+        self.assertEqual(self.feed(35, 13, day=30), [])
+        self.assertEqual(self.feed(29, 17, day=30), [("capacity", ["low30"])])
 
     def test_below_10_also_tells_the_office(self):
         self.assertEqual(self.feed(15, 12), [("capacity", ["low30"])])
@@ -90,6 +90,28 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(self.feed(8, 16, 15), [])
         self.assertEqual(self.feed(12, 20), [])
         self.assertEqual(self.feed(9, 20, 15), [("capacity", ["low10"]), ("office", ["low10"])])
+
+    def test_moving_around_a_threshold_does_not_repeat(self):
+        self.assertEqual(self.feed(29.9, 8), [("capacity", ["low30"])])
+        for hour, gb in ((9, 30.1), (10, 29.9), (11, 34.9), (12, 29)):
+            self.assertEqual(self.feed(gb, hour), [], gb)
+        self.assertEqual(self.feed(9.9, 16), [("capacity", ["low10"]), ("office", ["low10"])])
+        for hour, gb in ((17, 10.1), (18, 9.9), (19, 11.9), (20, 9)):
+            self.assertEqual(self.feed(gb, hour), [], gb)
+        self.assertEqual(self.feed(12, 21), [])  # low10 has recovered, low30 has not
+        self.assertEqual(self.feed(9, 8, day=30), [("capacity", ["low10"]), ("office", ["low10"])])
+
+    def test_each_recipient_is_told_what_to_do_with_the_reading_time(self):
+        now = at(12, 34)
+        self.check(reading(9, now), now)
+        (_, capacity), (_, office) = self.sent
+        for text in (capacity, office):
+            self.assertIn("低于 10 GB", text)
+            self.assertIn("读数时间 12-28 12:34 墨尔本", text)
+        self.assertIn("请查明原因", capacity)
+        self.assertNotIn("协调处理", capacity)
+        self.assertIn("请协调处理", office)
+        self.assertNotIn("查明原因", office)
 
     def test_the_office_hears_nothing_above_10(self):
         self.assertEqual([to for to, _ in self.feed(20, 12)], ["capacity"])

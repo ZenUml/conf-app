@@ -15,6 +15,11 @@ export async function countAudience(db: D1Database, scope: DiagramAudienceScope)
   return Number(row?.audienceCount ?? 0);
 }
 
+/**
+ * Whether the person saved a version of this diagram on this site. A version
+ * without a proven site (savedCloudId NULL) does not count: another site can
+ * have the same content ID.
+ */
 export async function isHistoricalContributor(
   db: D1Database,
   input: DiagramAudienceScope & { accountId: string },
@@ -22,9 +27,9 @@ export async function isHistoricalContributor(
   const row = await db.prepare(
     `SELECT 1 AS found
      FROM CustomContentVersion
-     WHERE contentId = ?1 AND appId = ?2 AND authorId = ?3
+     WHERE contentId = ?1 AND appId = ?2 AND authorId = ?3 AND savedCloudId = ?4
      LIMIT 1`,
-  ).bind(input.customContentId, input.forgeAppId, input.accountId).first<{ found: number }>();
+  ).bind(input.customContentId, input.forgeAppId, input.accountId, input.cloudId).first<{ found: number }>();
   return row?.found === 1;
 }
 

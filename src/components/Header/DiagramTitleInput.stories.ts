@@ -6,6 +6,7 @@ import { useAutoTitle } from '@/composables/useAutoTitle'
 import store from '@/model/store2'
 import { DiagramType } from '@/model/Diagram/Diagram'
 import EventBus from '@/EventBus'
+import Example from '@/utils/sequence/Example'
 
 type Story = StoryObj<typeof DiagramTitleInput>
 
@@ -147,6 +148,24 @@ export const SavedRefusalTitle: Story = {
       () => expect(body.getByPlaceholderText('Untitled diagram')).toHaveValue('Payment Flow Sequence'),
       { timeout: 6000 },
     )
+  },
+}
+
+/** A new diagram opens on sample code and is named after it. Replacing the sample replaces that title. */
+export const SampleTitleReplaced: Story = {
+  decorators: [
+    () => {
+      setupStore({ code: Example.Sequence })
+      mockFetch('Order Creation Flow', 0)
+      return { template: '<story />' }
+    },
+  ],
+  play: async () => {
+    const input = await within(document.body).findByPlaceholderText('Untitled diagram')
+    await waitFor(() => expect(input).toHaveValue('Order Creation Flow'), { timeout: 6000 })
+    mockFetch('Payment Flow Sequence', 0)
+    store.dispatch('updateCode2', SAMPLE_CODE)
+    await waitFor(() => expect(input).toHaveValue('Payment Flow Sequence'), { timeout: 6000 })
   },
 }
 

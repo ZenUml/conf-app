@@ -176,3 +176,25 @@ export const HintSwitchDropsFence: Story = {
     await expect((store.state as any).error).toBeNull()
   },
 }
+
+/** New diagram, example untouched: a whole Mermaid diagram pasted at the end of line 1 replaces it, with an Undo. */
+export const PasteReplacesExampleInNewDiagram: Story = {
+  beforeEach: () => {
+    prepare({ diagramType: DiagramType.Mermaid })
+    Object.assign(diagramState(), { id: undefined, isNew: true })
+  },
+  play: async () => {
+    const canvas = within(document.body)
+    const view = await editorView()
+    view.focus()
+    view.dispatch({ selection: { anchor: view.state.doc.line(1).to } })
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/plain', BODY)
+    view.contentDOM.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+    await waitFor(() => expect(diagramState().mermaidCode).toBe(BODY))
+    await expect(await canvas.findByTestId('toast')).toHaveTextContent('Your diagram replaced the example.')
+    await previewShowsRobot()
+    await afterValidation()
+    await expect((store.state as any).error).toBeNull()
+  },
+}

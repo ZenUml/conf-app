@@ -315,7 +315,7 @@ test.describe('Mermaid sequence inline edit', { tag: ['@test:mermaid', '@variant
 
     await test.step('Publish the macro and the page', async () => {
       // Tab is already Mermaid; this fills the title, clicks Publish and waits for the modal to close.
-      await editorPage.interactWithDiagramMacro(`Mermaid Inline Edit ${Date.now()}`);
+      await editorPage.interactWithDiagramMacro(`Mermaid Inline Edit ${Date.now()}`, 'Mermaid');
       await editorPage.publishPage();
     });
 

@@ -37,7 +37,7 @@ function requireListsOfToday(history, now) {
 }
 
 /**
- * Counts, or with `execute` deletes, every due site. `ok` is true only when no due site still has to be deleted.
+ * Counts, or with `execute` deletes, every due site. `ok` is true only when a person has nothing left to do.
  * Throws before it touches anything when today's lists are not complete.
  */
 export async function runDaily({ env, readInstalls, history, completed, record, now = Date.now(), execute = false, expected }) {
@@ -69,6 +69,6 @@ export async function runDaily({ env, readInstalls, history, completed, record, 
       result.sites.push({ cloudId, error: error.message });
     }
   }
-  const isDone = ({ remaining }) => remaining !== undefined && Object.values(remaining).every((n) => n === 0);
+  const isDone = ({ remaining, byDomain }) => remaining !== undefined && [remaining, ...Object.values(byDomain)].flatMap(Object.values).every((n) => n === 0);
   return { ...result, ok: result.sites.every(isDone) };
 }

@@ -60,9 +60,11 @@ import {
   isLocalFirstSyncEnabled,
   resetLocalFirstSyncFlagForTests,
   resetFeatureFlagsForTests,
+  isDiagramCommentsEnabled,
   resolveAppPageWorkspaceSwitch,
   APP_PAGE_WORKSPACE_FLAG_TIMEOUT_MS,
 } from './aiTitleFeatureFlag'
+import { getSessionReplayConfig, resetSessionReplayFlagsForTests } from '@/utils/analytics/sessionReplayFlags'
 
 describe('isAiRepairEnabled', () => {
   beforeEach(() => {
@@ -447,5 +449,39 @@ describe('resolveAppPageWorkspaceSwitch', () => {
     await expect(resolveAppPageWorkspaceSwitch()).resolves.toBe('override_on')
     localStorage.setItem('zenuml.appPageWorkspace', 'off')
     await expect(resolveAppPageWorkspaceSwitch()).resolves.toBe('override_off')
+  })
+})
+
+describe('isDiagramCommentsEnabled (no request of its own)', () => {
+  beforeEach(() => {
+    resetFeatureFlagsForTests()
+    resetSessionReplayFlagsForTests()
+    forgeState.isForge = true
+    forgeState.context = { cloudId: 'cloud-1', accountId: 'account-1', environmentType: 'STAGING' }
+    featureFlagsState.instances = []
+    featureFlagsState.nextValue = true
+    featureFlagsState.initializeError = undefined
+    featureFlagsState.checkError = undefined
+    vi.unstubAllEnvs()
+  })
+
+  // Defect F (PR #1575): the read no longer waits for the session-replay
+  // initialize, which a repeat view (sampled analytics) may never run. It
+  // starts the iframe's one flag read itself; session replay reuses it.
+  it('Lite and Diagramly: one flag client shared with session replay, without waiting for analytics', async () => {
+    vi.stubEnv('PRODUCT_TYPE', 'lite')
+    await expect(isDiagramCommentsEnabled()).resolves.toBe(true)
+    expect(featureFlagsState.instances).toHaveLength(1)
+    await getSessionReplayConfig()
+    expect(featureFlagsState.instances).toHaveLength(1)
+    expect(featureFlagsState.instances[0].initialize).toHaveBeenCalledTimes(1)
+  })
+
+  it('Full: reads it from the client the license notice already initialized', async () => {
+    vi.stubEnv('PRODUCT_TYPE', 'full')
+    await isNoLicenseNoticeEnabled()
+    await expect(isDiagramCommentsEnabled()).resolves.toBe(true)
+    expect(featureFlagsState.instances).toHaveLength(1)
+    expect(featureFlagsState.instances[0].initialize).toHaveBeenCalledTimes(1)
   })
 })

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { checkSite } from './refusals.mjs';
-import { TARGETS } from './targets.mjs';
+import { BY_DOMAIN, EXCLUDED, TARGETS } from './targets.mjs';
 
 const CLOUD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -20,24 +20,31 @@ async function listKeys(store, { prefix, exact }, id) {
 
 const readList = async (store, { key }) => JSON.parse(await store.get(key) ?? '[]');
 
-const idFor = ({ by }, { cloudId, domain }) => (by === 'domain' ? domain : cloudId);
+const sum = (numbers) => numbers.reduce((total, n) => total + n, 0);
 
-/** `{ name: count }`. One statement counts all tables. */
-async function countAll(env, targets, site) {
+/** `{ name: count }` for one cloudId, or for one domain with BY_DOMAIN. One statement counts all tables. */
+async function countAll(env, targets, id) {
   const tables = targets.filter(({ kind }) => kind === 'd1').map(({ name, where }) => `(SELECT count(*) FROM ${name} WHERE ${where}) AS ${name}`);
-  const { results: [{ site: _, ...counts }] } = await env.DB.prepare(`SELECT ?1 || ?2 AS site, ${tables.join(', ')}`).bind(site.cloudId, site.domain ?? '').all();
+  const { results: [{ id: _, ...counts }] } = await env.DB.prepare(`SELECT ?1 AS id, ${tables.join(', ')}`).bind(id).all();
   for (const target of targets) {
     const store = env[target.store];
-    if (target.kind === 'kv-list') counts[target.name] = (await readList(store, target)).filter(({ cloudId }) => cloudId === site.cloudId).length;
-    else if (target.kind !== 'd1') counts[target.name] = (await listKeys(store, target, idFor(target, site))).length;
+    if (target.kind === 'kv-list') counts[target.name] = (await readList(store, target)).filter(({ cloudId }) => cloudId === id).length;
+    else if (target.kind !== 'd1') counts[target.name] = (await listKeys(store, target, id)).length;
   }
   return counts;
 }
 
+/** `{ diagrams, versions, reasons }`: the diagrams that stay because their ownership is not proven. */
+async function countExcluded(db, cloudId) {
+  const { results: [{ excluded }] } = await db.prepare(`SELECT ${EXCLUDED} AS excluded`).bind(cloudId).all();
+  const reasons = JSON.parse(excluded);
+  const kept = Object.values(reasons);
+  return { diagrams: sum(kept.map(({ diagrams }) => diagrams)), versions: sum(kept.map(({ versions }) => versions)), reasons };
+}
+
 /** Deletes one target in small batches; yields the size of each. A batch is one statement, so it happens or it does not. */
-async function* deleteBatches(env, target, site, batchSize) {
+async function* deleteBatches(env, target, id, batchSize) {
   const store = env[target.store];
-  const id = idFor(target, site);
   if (target.kind === 'kv-list') {
     const entries = await readList(store, target);
     const kept = entries.filter(({ cloudId }) => cloudId !== id);
@@ -56,8 +63,8 @@ async function* deleteBatches(env, target, site, batchSize) {
     return;
   }
   const statement = store.prepare(
-    `DELETE FROM ${target.name} WHERE (${target.key}) IN (SELECT ${target.key} FROM ${target.name} WHERE ${target.where} LIMIT ?3) RETURNING 1`,
-  ).bind(site.cloudId, site.domain ?? '', batchSize);
+    `DELETE FROM ${target.name} WHERE (${target.key}) IN (SELECT ${target.key} FROM ${target.name} WHERE ${target.where} LIMIT ?2) RETURNING 1`,
+  ).bind(id, batchSize);
   for (;;) {
     const { results } = await statement.all();
     if (results.length === 0) return;
@@ -68,38 +75,50 @@ async function* deleteBatches(env, target, site, batchSize) {
 /**
  * Counts one site's data and, with `execute` and no refusal, deletes it and counts again. An `env` with only `DB`
  * can count, not delete. `record` gets lines that name the site only by a hash, so the log can prove a deletion
- * without keeping the site.
+ * without keeping the site. Diagrams without proven ownership are in `excluded`; they also count as `remaining`,
+ * so the site is not finished while they exist. `byDomain` counts what only a domain of the site finds; that is never
+ * deleted.
  */
 export async function deleteSiteData({
   cloudId, env, readInstalls, history, record, now = Date.now(), execute = false, customerRequested = false, batchSize = 50,
 }) {
   if (!CLOUD_ID.test(cloudId ?? '')) throw new Error('Give one cloudId (a lower-case UUID). A domain is not enough.');
-  const notCounted = TARGETS.filter(({ store }) => !env[store]).map(({ name }) => name);
+  const notCounted = [...TARGETS, ...BY_DOMAIN].filter(({ store }) => !env[store]).map(({ name }) => name);
   if (execute && notCounted.length > 0) throw new Error('A deletion needs access to KV and R2, not only D1.');
-  const { refusals, domain, domainDataSkipped } = await checkSite({ cloudId, db: env.DB, readInstalls, history, now, customerRequested });
+  const { refusals, domains } = await checkSite({ cloudId, db: env.DB, readInstalls, history, now, customerRequested });
 
-  const site = { cloudId, domain };
-  const targets = TARGETS.filter((target) => env[target.store] && idFor(target, site));
-  const counts = await countAll(env, targets, site);
+  const reachable = ({ store }) => env[store];
+  const targets = TARGETS.filter(reachable);
+  const counts = await countAll(env, targets, cloudId);
+  const excluded = await countExcluded(env.DB, cloudId);
+  const byDomain = {};
+  for (const domain of domains) {
+    byDomain[domain] = Object.fromEntries(Object.entries(await countAll(env, BY_DOMAIN.filter(reachable), domain)).filter(([, n]) => n > 0));
+  }
   const deleted = {};
-  const result = { refusals, domainDataSkipped, notCounted, counts, deleted };
+  const result = { refusals, notCounted, counts, excluded, byDomain, deleted };
   if (!execute || refusals.length > 0) return result;
 
   const write = (line) => record({ at: new Date(now).toISOString(), site: siteHash(cloudId), ...line });
-  write({ event: 'started', customerRequested, domainDataSkipped: Boolean(domainDataSkipped), counts });
+  write({ event: 'started', customerRequested, counts, excluded: { diagrams: excluded.diagrams, versions: excluded.versions } });
   // The tables that identify the site stay until nothing else is left, so the next run still finds it.
   const remaining = {};
   for (const step of [targets.filter(({ identity }) => !identity), targets.filter(({ identity }) => identity)]) {
     for (const target of step) {
-      for await (const rows of deleteBatches(env, target, site, batchSize)) {
+      for await (const rows of deleteBatches(env, target, cloudId, batchSize)) {
         deleted[target.name] = (deleted[target.name] ?? 0) + rows;
         write({ event: 'deleted', target: target.name, rows });
       }
     }
-    Object.assign(remaining, await countAll(env, step, site));
+    Object.assign(remaining, await countAll(env, step, cloudId));
+    result.excluded = await countExcluded(env.DB, cloudId);
+    if (result.excluded.diagrams > 0) {
+      remaining.CustomContent += result.excluded.diagrams;
+      remaining.CustomContentVersion += result.excluded.versions;
+    }
     if (Object.values(remaining).some((n) => n > 0)) break;
   }
-  const left = Object.values(remaining).reduce((sum, n) => sum + n, 0);
-  write({ event: left === 0 ? 'completed' : 'incomplete', remaining: left });
+  const left = sum(Object.values(remaining));
+  write({ event: left === 0 ? 'completed' : 'incomplete', remaining: left, byDomain: sum(Object.values(byDomain).flatMap(Object.values)) });
   return { ...result, remaining };
 }

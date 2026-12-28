@@ -43,14 +43,14 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from mp_query import load_api_secret, run_jql  # noqa: E402
+from mp_query import run_jql  # noqa: E402
 
 REASON = "Not a diagram file"
 LABELS = ("compressed_field_viewer", "compressed_content_viewer")
 
 
 def jql(script):
-    return run_jql(script, load_api_secret(), pace=1)
+    return run_jql(script, pace=1)
 
 
 def today():

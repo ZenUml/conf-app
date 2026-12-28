@@ -100,6 +100,12 @@ def viewer_failure_kind(reason):
         return "diagram_syntax_error"
     if "dynamically imported module" in r or "requested module" in r or "Importing a module script failed" in r:
         return "chunk_load_failed"
+    # Raw browser text from older releases, and the fixed text from
+    # src/utils/mermaid/moduleFailure.ts. The minified variable name changes per build.
+    if "has no initialize()" in r or re.match(r"\w{1,3}\.initialize is not a function", r):
+        return "mermaid_no_initialize"
+    if "layout module has no render()" in r or re.match(r"\w{1,3}\.render is not a function", r):
+        return "mermaid_layout_no_render"
     return _norm(r, 50)
 
 

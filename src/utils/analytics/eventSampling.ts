@@ -243,6 +243,15 @@ export const OCTOBER_STOP_EVENTS = new Set<string>([
 // The reviewed core/error list is explicit so an expanded success/info
 // allowlist cannot silently reduce a protected event during this budget.
 export const OCTOBER_RETAINED_EVENTS = new Set<string>([
+  // A Mermaid diagram pasted over the untouched example of a new diagram, and
+  // the Undo on its toast. Only while the example is untouched, so at most a
+  // few per new diagram.
+  "diagram_example_replaced",
+  "diagram_example_restored",
+  // A type previewed in the empty byline panel. Panel opens by new users run
+  // about 105 a week and each preview is one click: a few thousand a month at
+  // most. It is the only record of looking without opening the editor.
+  "byline_example_previewed",
   // Lite licence-inactive macro notice (item 236), rate 1. A click on "Copy
   // message for admin": at most a handful per site, and the notice runs only on
   // the ~25 Lite sites the uninstall-risk patrol lists. Under 100 a month.
@@ -374,6 +383,14 @@ export const OCTOBER_RETAINED_EVENTS = new Set<string>([
   // Rare, and the only read on whether the placement picker earns its extra
   // step: at 10% a typical week would leave only a handful of events.
   "diagram_added_to_page",
+  // Diagram comments (#1047): one event per thread opened, post or resolve,
+  // behind diagram-comments-enabled (internal sites first); tens a month.
+  "diagram_comment_thread_opened",
+  "diagram_comment_load_failed",
+  "diagram_comment_posted",
+  "diagram_comment_post_failed",
+  "diagram_comment_state_changed",
+  "diagram_comment_state_change_failed",
   "placement_picker_opened",
   "placement_picker_dismissed",
   "diagram_audience_registration_failed",

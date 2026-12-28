@@ -458,26 +458,26 @@ describe('maybeBackfillSnapshot — analytics emission', () => {
     mockRequestConfluence.mockResolvedValue({
       ok: true, status: 200, text: async () => JSON.stringify({ results: [{ id: 'att-u1' }] }),
     });
-    await maybeBackfillSnapshot({ hostPageId: 'page-writer-1', ccId: '12345', diagram, isDisplayMode: true });
+    await maybeBackfillSnapshot({ hostPageId: 'page-writer-1', home: { id: 'page-writer-1', kind: 'page' }, ccId: '12345', diagram, isDisplayMode: true });
     const call = mockTrack.mock.calls.find((c) => c[0] === 'snapshot_created');
     expect(call![1]).toMatchObject({ snapshot_writer: 'user' });
   });
 
   it('says the app wrote the snapshot after the viewer was denied', async () => {
     mockCallRemote.mockResolvedValue({ ok: true, attachmentId: 'att-a1', versionNumber: 1 });
-    await maybeBackfillSnapshot({ hostPageId: 'page-writer-2', ccId: '12345', diagram, isDisplayMode: true });
+    await maybeBackfillSnapshot({ hostPageId: 'page-writer-2', home: { id: 'page-writer-2', kind: 'page' }, ccId: '12345', diagram, isDisplayMode: true });
     const call = mockTrack.mock.calls.find((c) => c[0] === 'snapshot_created');
     expect(call![1]).toMatchObject({ snapshot_writer: 'app' });
   });
 
   it('says which writer failed on snapshot_backfill_skipped and snapshot_create_failed', async () => {
     mockCallRemote.mockRejectedValue(envelope(403, 'PermissionException', 'not permitted'));
-    await maybeBackfillSnapshot({ hostPageId: 'page-writer-3', ccId: '12345', diagram, isDisplayMode: true });
+    await maybeBackfillSnapshot({ hostPageId: 'page-writer-3', home: { id: 'page-writer-3', kind: 'page' }, ccId: '12345', diagram, isDisplayMode: true });
     expect(mockTrack.mock.calls.find((c) => c[0] === 'snapshot_backfill_skipped')![1])
       .toMatchObject({ snapshot_writer: 'app' });
 
     mockRequestConfluence.mockResolvedValue({ ok: false, status: 500, text: async () => 'boom' });
-    await maybeBackfillSnapshot({ hostPageId: 'page-writer-4', ccId: '12345', diagram, isDisplayMode: true });
+    await maybeBackfillSnapshot({ hostPageId: 'page-writer-4', home: { id: 'page-writer-4', kind: 'page' }, ccId: '12345', diagram, isDisplayMode: true });
     expect(mockTrack.mock.calls.find((c) => c[0] === 'snapshot_create_failed')![1])
       .toMatchObject({ snapshot_writer: 'user' });
   });
@@ -486,7 +486,7 @@ describe('maybeBackfillSnapshot — analytics emission', () => {
     mockCallRemote.mockRejectedValue(envelope(500, 'InternalServerException', 'boom'));
 
     await maybeBackfillSnapshot({
-      hostPageId: 'page-1', ccId: '12345', diagram, isDisplayMode: true,
+      hostPageId: 'page-1', home: { id: 'page-1', kind: 'page' }, ccId: '12345', diagram, isDisplayMode: true,
     });
 
     const call = mockTrack.mock.calls.find((c) => c[0] === 'snapshot_create_failed');
@@ -499,7 +499,7 @@ describe('maybeBackfillSnapshot — analytics emission', () => {
     mockCallRemote.mockRejectedValue(envelope(403, 'PermissionException', 'not permitted'));
 
     await maybeBackfillSnapshot({
-      hostPageId: 'page-1', ccId: '12345', diagram, isDisplayMode: true,
+      hostPageId: 'page-1', home: { id: 'page-1', kind: 'page' }, ccId: '12345', diagram, isDisplayMode: true,
     });
 
     const call = mockTrack.mock.calls.find((c) => c[0] === 'snapshot_backfill_skipped');
@@ -513,7 +513,7 @@ describe('maybeBackfillSnapshot — analytics emission', () => {
 
   it('stamps macro_type on snapshot_create_failed (#398)', async () => {
     mockCallRemote.mockRejectedValue(envelope(500, 'InternalServerException', 'boom'));
-    await maybeBackfillSnapshot({ hostPageId: 'page-macro-1', ccId: '12345', diagram, isDisplayMode: true });
+    await maybeBackfillSnapshot({ hostPageId: 'page-macro-1', home: { id: 'page-macro-1', kind: 'page' }, ccId: '12345', diagram, isDisplayMode: true });
     const call = mockTrack.mock.calls.find((c) => c[0] === 'snapshot_create_failed');
     expect(call![1]).toMatchObject({ macro_type: 'mermaid', attachment_name: 'zenuml-12345.json' });
     expect(call![1].snapshot_recovery_outcome).toBeUndefined();
@@ -537,7 +537,7 @@ describe('maybeBackfillSnapshot — analytics emission', () => {
         text: async () => '{"statusCode":400,"message":"BadRequestException: Cannot add a new attachment with same file name"}',
       });
 
-      const run = maybeBackfillSnapshot({ hostPageId: 'page-1', ccId: '12345', diagram, isDisplayMode: true });
+      const run = maybeBackfillSnapshot({ hostPageId: 'page-1', home: { id: 'page-1', kind: 'page' }, ccId: '12345', diagram, isDisplayMode: true });
       await vi.runAllTimersAsync();
       await run;
 
@@ -552,14 +552,14 @@ describe('maybeBackfillSnapshot — analytics emission', () => {
 
   it('stamps macro_type on snapshot_backfill_skipped (#398)', async () => {
     mockCallRemote.mockRejectedValue(envelope(403, 'PermissionException', 'not permitted'));
-    await maybeBackfillSnapshot({ hostPageId: 'page-macro-2', ccId: '12345', diagram, isDisplayMode: true });
+    await maybeBackfillSnapshot({ hostPageId: 'page-macro-2', home: { id: 'page-macro-2', kind: 'page' }, ccId: '12345', diagram, isDisplayMode: true });
     const call = mockTrack.mock.calls.find((c) => c[0] === 'snapshot_backfill_skipped');
     expect(call![1]).toMatchObject({ macro_type: 'mermaid' });
   });
 
   it('records a rate-limited write (429) as a skip, not a failure (#1612)', async () => {
     mockRequestConfluence.mockResolvedValue({ ok: false, status: 429, text: async () => 'Too Many Requests' });
-    await maybeBackfillSnapshot({ hostPageId: 'page-429', ccId: '12345', diagram, isDisplayMode: true });
+    await maybeBackfillSnapshot({ hostPageId: 'page-429', home: { id: 'page-429', kind: 'page' }, ccId: '12345', diagram, isDisplayMode: true });
     expect(mockTrack).toHaveBeenCalledWith('snapshot_backfill_skipped', expect.objectContaining({
       snapshot_skip_reason: 'rate_limited', snapshot_writer: 'user',
     }));
@@ -570,7 +570,7 @@ describe('maybeBackfillSnapshot — analytics emission', () => {
   // 429 goes out on an event that is sent. The other skips stay stopped.
   it('records a rate-limited lookup on attachment_upload_rate_limited', async () => {
     mockGetAttachmentsV2.mockRejectedValue(Object.assign(new Error('rate limited'), { status: 429 }));
-    await maybeBackfillSnapshot({ hostPageId: 'page-429', ccId: '12345', diagram, isDisplayMode: true });
+    await maybeBackfillSnapshot({ hostPageId: 'page-429', home: { id: 'page-429', kind: 'page' }, ccId: '12345', diagram, isDisplayMode: true });
     expect(mockRequestConfluence).not.toHaveBeenCalled();
     expect(mockTrack.mock.calls.map((c) => c[0])).toEqual(['attachment_upload_rate_limited']);
     expect(mockTrack.mock.calls[0][1]).toMatchObject({
@@ -589,7 +589,7 @@ describe('maybeBackfillSnapshot — analytics emission', () => {
         ok: false, status: 400,
         text: async () => '{"statusCode":400,"message":"BadRequestException: Cannot add a new attachment with same file name"}',
       });
-      const run = maybeBackfillSnapshot({ hostPageId: 'page-1', ccId: '12345', diagram, isDisplayMode: true });
+      const run = maybeBackfillSnapshot({ hostPageId: 'page-1', home: { id: 'page-1', kind: 'page' }, ccId: '12345', diagram, isDisplayMode: true });
       await vi.runAllTimersAsync();
       await run;
       const failed = mockTrack.mock.calls.find((c) => c[0] === 'snapshot_create_failed');
@@ -602,7 +602,7 @@ describe('maybeBackfillSnapshot — analytics emission', () => {
 
   it('stamps macro_type on snapshot_created (#398)', async () => {
     mockCallRemote.mockResolvedValue({ ok: true, attachmentId: 'att-new-3', versionNumber: 1 });
-    await maybeBackfillSnapshot({ hostPageId: 'page-macro-3', ccId: '12345', diagram, isDisplayMode: true });
+    await maybeBackfillSnapshot({ hostPageId: 'page-macro-3', home: { id: 'page-macro-3', kind: 'page' }, ccId: '12345', diagram, isDisplayMode: true });
     const call = mockTrack.mock.calls.find((c) => c[0] === 'snapshot_created');
     expect(call).toBeDefined();
     expect(call![1]).toMatchObject({ macro_type: 'mermaid' });

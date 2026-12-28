@@ -7,6 +7,7 @@
  *   node scripts/mermaid-seq-loc/build.mjs --check               # exit 1 if a checked-in file is stale
  *   node scripts/mermaid-seq-loc/build.mjs --fetch 12.4.1        # download every pristine upstream grammar
  *   node scripts/mermaid-seq-loc/build.mjs --grammar flowchart   # any mode, one grammar only
+ *   node scripts/mermaid-seq-loc/build.mjs --sync-target <latest> <versions JSON>  # weekly sync job
  *
  * Input per grammar: the pristine upstream grammar vendored at
  * `upstream/<file>.<version>.jison` and its patch (`loc.patch` for sequence,
@@ -41,6 +42,7 @@ export const MERMAID_VERSION = process.env.MERMAID_SEQ_LOC_VERSION || '12.4.1';
  * - `patchPrefix`: `<prefix>.patch`, or `<prefix>.<version>.patch` (see patchFileFor).
  * - `output`: generated parser in src/features/mermaidInlineEdit/sourcemap/generated/.
  * - `upstreamPath`: the grammar's path in the mermaid-js/mermaid repository.
+ * - `removedIn`: the first release without that grammar (see syncTarget).
  */
 export const GRAMMARS = {
   sequence: {
@@ -48,12 +50,16 @@ export const GRAMMARS = {
     patchPrefix: 'loc',
     output: 'sequenceLocParser.js',
     upstreamPath: 'packages/mermaid/src/diagrams/sequence/parser/sequenceDiagram.jison',
+    // 13.0.0 replaced it with a hand-written parser in packages/diagram-*/src/parser/.
+    removedIn: '13.0.0',
   },
   flowchart: {
     file: 'flow',
     patchPrefix: 'flowchart.loc',
     output: 'flowchartLocParser.js',
     upstreamPath: 'packages/mermaid/src/diagrams/flowchart/parser/flow.jison',
+    // 13.0.0 replaced it with a hand-written parser in packages/diagram-*/src/parser/.
+    removedIn: '13.0.0',
   },
 };
 
@@ -96,6 +102,26 @@ export const outputPathFor = (name) =>
   join(repoRoot, 'src/features/mermaidInlineEdit/sourcemap/generated', grammarOf(name).output);
 /** The sequence parser's output path (kept for existing callers). */
 export const outputPath = outputPathFor('sequence');
+
+/**
+ * The version the weekly sync job checks. Normally the latest release. Once
+ * that release has dropped a grammar there is nothing to fetch or patch, so the
+ * job keeps watching the newest stable release that still ships every grammar,
+ * and names the dropped ones in `removed`. A 404 for any other version still
+ * fails the job.
+ */
+export function syncTarget(latest, published) {
+  const names = Object.keys(GRAMMARS);
+  const removed = names.filter((name) => compareVersions(latest, GRAMMARS[name].removedIn) >= 0);
+  if (!removed.length) return { target: latest, removed };
+  const target = published
+    .filter((v) => /^\d+\.\d+\.\d+$/.test(v))
+    .filter((v) => names.every((name) => compareVersions(v, GRAMMARS[name].removedIn) < 0))
+    .sort(compareVersions)
+    .at(-1);
+  if (!target) throw new Error(`no published mermaid release still ships the ${removed.join(' and ')} grammar`);
+  return { target, removed };
+}
 
 function applyPatch(version, name) {
   const dir = mkdtempSync(join(tmpdir(), 'mermaid-seq-loc-'));
@@ -168,6 +194,13 @@ function parseArgs(args) {
 
 async function main(argv) {
   const { names, rest: args } = parseArgs(argv);
+  if (args[0] === '--sync-target') {
+    if (!args[2]) throw new Error('usage: --sync-target <latest version> <JSON array of published versions>');
+    const { target, removed } = syncTarget(args[1], JSON.parse(args[2]));
+    // key=value lines, for $GITHUB_OUTPUT.
+    console.log(`target=${target}\nremoved=${removed.join(' ')}`);
+    return;
+  }
   if (args[0] === '--fetch') {
     if (!args[1]) throw new Error('usage: --fetch <mermaid version>');
     for (const name of names) await fetchUpstream(args[1], name);

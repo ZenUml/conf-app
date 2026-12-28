@@ -21,7 +21,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
-from mp_query import load_api_secret, run_jql  # noqa: E402
+from mp_query import run_jql  # noqa: E402
 
 BASELINE = ["zenuml", "whimet", "full-stg", "lite-stg", "lite-dev", "lite-prod",
             "dia-stg", "asyncapi-stg", "diagramly", "danshuitaihejie"]
@@ -87,7 +87,7 @@ def main():
     today = dt.date.today() + dt.timedelta(days=1)  # local date can run ahead of the project day
     script = JQL % {"internal": repr(internal_markers()), "days": a.days,
                     "since": a.since, "to": today.isoformat()}
-    rows = run_jql(script, load_api_secret(), pace=0)
+    rows = run_jql(script, pace=0)
     cutoff = (dt.datetime.now(dt.timezone.utc).timestamp() - a.days * 86400) * 1000
     groups = {"copied": [0, 0, 0], "not copied": [0, 0, 0]}  # closed, second, open
     for r in rows:

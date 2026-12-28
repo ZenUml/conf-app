@@ -10,7 +10,7 @@ For Mixpanel/D1 query patterns, JQL examples, and analysis workflows, use the **
 |-------|---------|---------|
 | `page_viewed`, `page_updated` | D1 `AnalyticsEventFact` (full hostname as `clientDomain`). Replaced `UserBehaviorEvent` on 2026-05-02; older rows still live in `UserBehaviorEvent` for May 1 and earlier. | Tenant activity signal — fires for any Confluence page with the macro installed, NOT specific to macro views |
 | `macro_viewed` | Mixpanel only | Actual macro view counts; use for paywall/engagement analysis. **Was named `view_macro` before 2026-04-28** — always use `macro_viewed` for monitoring; a small trickle of `view_macro` may still appear from old cached app versions. |
-| Install/uninstall lifecycle | R2 `atlassian-events` bucket (`{domain}/lifecycle/{isoDate}.json`); staging writes to `atlassian-events-stg` | Forge install events |
+| Install lifecycle | D1 `AnalyticsEventFact` (`event = 'installed'`) and R2 `atlassian-events` (`analytics/raw/`); staging writes to `atlassian-events-stg` | Forge install and upgrade events. No uninstall event is recorded; use the daily install lists ([delete-site-data](../ops/delete-site-data.md)) |
 
 > Mixpanel tracking for `page_viewed`/`page_updated` is intentionally commented out in `functions/forge-user-behavior.ts:62`.
 
@@ -25,7 +25,7 @@ The `AnalyticsEventFact` schema has richer columns than the legacy `UserBehavior
 ## Key analytics sources
 
 - **D1 `conf-zenuml-prod`** — tenant activity (`AnalyticsEventFact` since 2026-05-02; `UserBehaviorEvent` for ≤ 2026-05-01), install records (`ForgeInstallation`, `ClientInstallation`), content data
-- **Mixpanel** — macro view counts (`macro_viewed`), filtered by `client_domain` property. **Project ID: `3373228`** (the `Diagramly.Ai` project; conf-app shares this single project — there is no separate one). Query via `mcp__mixpanel__Run-Query` with `project_id=3373228`, or via JQL using the service account (`MIXPANEL_SA_USER`, `MIXPANEL_SA_SECRET`) from `.env.mixpanel`; the project `API_Secret` is refused since 2026-12-02. Project display timezone is UTC+7, so hourly buckets need conversion when joining to D1 (which is UTC). **Note:** tracking started ~2026-04-18; `macro_viewed` was called `view_macro` before 2026-04-28 — use `macro_viewed` for all queries; a small residual volume of `view_macro` may appear from old cached clients.
+- **Mixpanel** — macro view counts (`macro_viewed`), filtered by `client_domain` property. **Project ID: `3373228`** (the `Diagramly.Ai` project; conf-app shares this single project — there is no separate one). Query via `mcp__mixpanel__Run-Query` with `project_id=3373228`, or with the read-only CLI `.claude/skills/mixpanel/scripts/mp_query.py` (`query`, `count`, `raw`; service account). The Project Secret is not supported. Project display timezone is UTC+7, so hourly buckets need conversion when joining to D1 (which is UTC). **Note:** tracking started ~2026-04-18; `macro_viewed` was called `view_macro` before 2026-04-28 — use `macro_viewed` for all queries; a small residual volume of `view_macro` may appear from old cached clients.
 - **KV metrics-inspect** — macro counts per space: `https://conf-lite.zenuml.com/admin/metrics-inspect?domain=<subdomain>` (subdomain prefix only, e.g. `example-tenant` — not the full hostname)
 
 ## `clientDomain` format

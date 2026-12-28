@@ -8,6 +8,8 @@ export interface DiagramEditor {
 /** Account ids and dates only. Names are looked up when shown (services/authorNames.ts). */
 export interface DiagramAttribution {
   customContentId: string;
+  /** The custom content version the viewer shows; diagram comment pins record it. */
+  version?: number;
   createdByAccountId?: string;
   lastUpdatedByAccountId?: string;
   createdAt?: string;
@@ -50,12 +52,14 @@ export function attributionFromCustomContent(
 ): DiagramAttribution | null {
   const customContentId = content?.id == null ? undefined : String(content.id).trim();
   if (!customContentId) return null;
+  const version = content?.version?.number;
   const createdByAccountId = nonBlank(content?.authorId);
   const lastUpdatedByAccountId = nonBlank(content?.version?.authorId);
   const createdAt = nonBlank(content?.createdAt);
-  const updatedAt = (content?.version?.number ?? 0) > 1 ? nonBlank(content?.version?.createdAt) : undefined;
+  const updatedAt = (version ?? 0) > 1 ? nonBlank(content?.version?.createdAt) : undefined;
   return {
     customContentId,
+    ...(version && { version }),
     ...(createdByAccountId && { createdByAccountId }),
     ...(lastUpdatedByAccountId && { lastUpdatedByAccountId }),
     ...(createdAt && { createdAt }),

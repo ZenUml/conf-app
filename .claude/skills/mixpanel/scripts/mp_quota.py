@@ -22,7 +22,7 @@ import datetime as dt
 import json
 import sys
 
-from mp_query import load_api_secret, run_jql
+from mp_query import run_jql
 
 OVERAGE_USD_PER_1000 = 0.28
 
@@ -84,7 +84,7 @@ def project(daily, month_end, window=7):
 def fetch(month, today):
     start = dt.date(month.year, month.month, 1)
     end = min(today, dt.date(month.year, month.month, calendar.monthrange(month.year, month.month)[1]))
-    rows = run_jql(JQL % {"start": start, "end": end}, load_api_secret(), pace=0)
+    rows = run_jql(JQL % {"start": start, "end": end}, pace=0)
     out = []
     for r in rows:
         day = dt.date.fromisoformat(r["key"][0])

@@ -1,0 +1,13 @@
+{
+  "id": "fake-content-id-diagram-graph",
+  "type": "ac:com.zenuml.confluence-addon-lite:zenuml-content-graph",
+  "status": "current",
+  "title": "Small graph",
+  "body": {
+    "raw": {
+      "value": "{\"diagramType\": \"graph\", \"graphXml\": \"<mxGraphModel><root><mxCell id=\\\"0\\\"/><mxCell id=\\\"1\\\" parent=\\\"0\\\"/><mxCell id=\\\"2\\\" value=\\\"Text\\\" style=\\\"text;html=1;align=center;verticalAlign=middle;\\\" vertex=\\\"1\\\" parent=\\\"1\\\"><mxGeometry x=\\\"100\\\" y=\\\"100\\\" width=\\\"60\\\" height=\\\"30\\\" as=\\\"geometry\\\"/></mxCell></root></mxGraphModel>\"}",
+      "representation": "raw",
+      "embeddedContent": []
+    }
+  }
+}

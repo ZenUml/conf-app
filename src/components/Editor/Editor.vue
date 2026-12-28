@@ -1,7 +1,7 @@
 <template>
-  <div class="flex flex-col h-full overflow-y-scroll">
+  <div class="flex flex-col h-full">
     <div class="flex flex-col h-full justify-between">
-      <div class="dsl-editor flex flex-1" ref="rootElement"> </div>
+      <div class="dsl-editor flex flex-1 min-h-0" ref="rootElement"> </div>
     </div>
   </div>
 
@@ -16,6 +16,7 @@ import { closeCompletion } from '@codemirror/autocomplete';
 import {baseExtensionsFactory, mermaidExtensions, zenumlExtensions, plantUmlExtensions} from "./extensions";
 import {diagramPasteExtension} from "./diagramPaste";
 import {mermaidSourceSelection} from "./mermaidSourceSelection";
+import { classifyContentState } from "@/utils/analytics/contentState";
 import {createDiagramPasteHandler} from "./handleDiagramPaste";
 import {getRepairSession} from '@/features/autoRepair/session';
 import {computed, onMounted, ref, shallowRef, watch, onBeforeUnmount} from "vue";
@@ -52,7 +53,9 @@ const onEditorCodeChange = (newCode) => {
 let validationRevision = 0;
 const debouncedValidate = debounce(async (newCode, revision) => {
   let result;
-  if (!newCode || diagramType.value === DiagramType.Markdown) {
+  // Blank lines alone are "nothing written yet" (a byline start from scratch
+  // opens that way), not a syntax error.
+  if (!newCode?.trim() || diagramType.value === DiagramType.Markdown) {
     result = { error: null };
   } else if(diagramType.value===DiagramType.Mermaid){
     result = await validateMermaidSyntax(newCode);
@@ -75,19 +78,21 @@ watch([code, diagramType], ([newCode]) => {
   debouncedValidate(newCode, validationRevision);
 }, { immediate: true });
 
-const existingPasteHandler = createDiagramPasteHandler(store);
+const existingPasteHandler = createDiagramPasteHandler(store, focusEditor);
 const repairSession = getRepairSession(store);
 const handleDiagramPaste = (report) => {
   existingPasteHandler(report);
   repairSession.recordPaste(report.pastedText);
 };
+const isNewDiagram = () => !!store.state.diagram.isNew && !store.state.diagram.id;
 const mermaidWithPaste = [
   ...mermaidExtensions,
-  diagramPasteExtension('mermaid', handleDiagramPaste),
+  diagramPasteExtension('mermaid', handleDiagramPaste, isNewDiagram),
   mermaidSourceSelection,
 ];
 const zenumlWithPaste = [...zenumlExtensions, diagramPasteExtension('sequence', handleDiagramPaste)];
-const plantUmlWithPaste = [...plantUmlExtensions, diagramPasteExtension('plantuml', report => repairSession.recordPaste(report.pastedText))];
+// The paste filter is listed last so that it runs before the pinned-line filter.
+const plantUmlWithPaste = [...plantUmlExtensions, diagramPasteExtension('plantuml', handleDiagramPaste, isNewDiagram)];
 
 const diagramSpecificExtensions = computed(() => {
   if (diagramType.value === DiagramType.Markdown) return [EditorView.lineWrapping];
@@ -118,6 +123,29 @@ function switchBuffer({ preserve }) {
   states.delete(visibleType);
   cmView.value.setState(cached?.doc.toString() === code.value ? cached : initialState());
 }
+
+// Lets the author of a new diagram paste without clicking first. Only where
+// that paste is safe: an empty body, or the Mermaid example it replaces.
+function focusIfIdle() {
+  const view = cmView.value;
+  const active = document.activeElement;
+  if (!view || !isNewDiagram() || (active && active !== document.body)) return;
+  const untouched = !code.value?.trim() || (diagramType.value === DiagramType.Mermaid &&
+    classifyContentState(store.state.diagram, DiagramType.Mermaid) === 'default');
+  if (untouched) focusEditor();
+}
+
+function focusEditor({ cursorAtEnd = false } = {}) {
+  const view = cmView.value;
+  if (!view) return;
+  if (cursorAtEnd) view.dispatch({ selection: { anchor: view.state.doc.length }, scrollIntoView: true });
+  // Focus we moved must not trap Tab: it keeps moving through the page until
+  // the first other key or a click (CodeMirror would indent with it).
+  view.setTabFocusMode(Number.MAX_SAFE_INTEGER);
+  view.contentDOM.addEventListener('pointerdown', () => view.setTabFocusMode(false), { once: true });
+  view.focus();
+}
+defineExpose({ focusIfIdle });
 
 const unsubscribe = store.subscribe(({ type, payload }) => {
   if (type !== 'restoreReviewedChanges' || !cmView.value) return;
@@ -182,6 +210,12 @@ onBeforeUnmount(() => {
   font-size: 15px;
   height: 100% !important;
   width: 100%;
+}
+
+/* The editor scrolls itself, so CodeMirror can follow the cursor. The bar is
+   always there, so lines wrap the same for short and long diagrams. */
+.dsl-editor .cm-scroller {
+  overflow-y: scroll;
 }
 
 .ͼ5 {

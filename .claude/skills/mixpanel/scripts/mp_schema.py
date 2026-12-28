@@ -281,7 +281,7 @@ def auto_enriched_names(ref=None):
 
 def verify_live(event, prop, days):
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    from mp_query import load_api_secret, run_jql  # noqa: E402
+    from mp_query import run_jql  # noqa: E402
     import datetime
 
     today = datetime.date.today()
@@ -324,8 +324,7 @@ function main() {
 }
 """ % (frm, to, event, prop)
 
-    secret = load_api_secret()
-    split_rows = run_jql(split_script, secret, pace=0) or []
+    split_rows = run_jql(split_script, pace=0) or []
     defined = undefined = 0
     for r in split_rows:
         key = (r.get("key") or [None])[0]
@@ -336,7 +335,7 @@ function main() {
 
     distinct, samples, counted = 0, [], 0
     if defined:
-        for r in (run_jql(distinct_script, secret, pace=0) or []):
+        for r in (run_jql(distinct_script, pace=0) or []):
             key = (r.get("key") or [None])[0]
             if key == "__UNDEFINED__":
                 continue

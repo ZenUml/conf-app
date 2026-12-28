@@ -39,3 +39,13 @@ it.each([
   await vi.waitFor(() => expect(h.publish).toHaveBeenCalledOnce())
   expect(h.publish).toHaveBeenCalledWith(expect.objectContaining({ customContentId: '7', createdByAccountId: 'sam' }))
 })
+
+it('says the document may be on another page or site when it cannot be loaded', async () => {
+  const globals = (await import('@/model/globals')).default
+  vi.mocked(globals.apWrapper.getCustomContentByIdV2).mockRejectedValueOnce(new Error('404'))
+  h.recovery.mockResolvedValue(false)
+  h.mountRoot.mockClear()
+  await import('./forge-asyncapi-viewer')
+  await vi.waitFor(() => expect(h.mountRoot).toHaveBeenCalled())
+  expect(JSON.stringify(h.mountRoot.mock.calls[0])).toContain('stored on another page or site')
+})

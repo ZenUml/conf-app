@@ -175,3 +175,10 @@ it('clears the queue when known pilot proof expires', () => {
   expect(beacon).not.toHaveBeenCalled()
   expect(localStorage.getItem(pendingKey)).toBeNull()
 })
+
+it.each(['STAGING', 'DEVELOPMENT'])('sends no beacon from a %s build', environmentType => {
+  const telemetry = welcomeSkipTelemetry({ ...identity, environmentType }, 'page_banner')
+  telemetry.remember(pilot)
+  telemetry.report('creator_failed')
+  expect(beacon).not.toHaveBeenCalled()
+})

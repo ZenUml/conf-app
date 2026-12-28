@@ -3,6 +3,7 @@ import io
 import json
 import subprocess
 import tempfile
+import time
 import unittest
 from datetime import datetime
 from pathlib import Path
@@ -32,13 +33,22 @@ class ReadingTest(unittest.TestCase):
     def test_only_a_complete_reading_is_read(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "mac-disk.json"
-            self.assertIsNone(mac_disk.read(path))
+            self.assertIsNone(mac_disk.read(path, at(12)))
             path.write_text(json.dumps(reading(45, at(12))))
-            self.assertEqual(mac_disk.read(path), reading(45, at(12)))
+            self.assertEqual(mac_disk.read(path, at(12)), reading(45, at(12)))
             for bad in ("", "[]", "{}", '{"free_bytes": "1", "sampled_at": 1}', '{"free_bytes": -1, "sampled_at": 1}',
                         '{"free_bytes": 1, "sampled_at": NaN}', '{"free_bytes": true, "sampled_at": 1}'):
                 path.write_text(bad)
-                self.assertIsNone(mac_disk.read(path), bad)
+                self.assertIsNone(mac_disk.read(path, at(12)), bad)
+
+    def test_a_sample_time_ahead_of_the_clock_is_not_read(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "mac-disk.json"
+            path.write_text(json.dumps(reading(45, at(12, 5))))  # the Mac's clock a little ahead
+            self.assertEqual(mac_disk.read(path, at(12)), reading(45, at(12, 5)))
+            for ahead in (at(12, 6), at(12, day=29), at(12) * 1000):  # the last one is in milliseconds
+                path.write_text(json.dumps(reading(45, ahead)))
+                self.assertIsNone(mac_disk.read(path, at(12)), ahead)
 
     def test_decimal_gigabytes_round_half_up(self):
         self.assertEqual([mac_disk.gigabytes(n) for n in (0, 499_999_999, 500_000_000, 44_500_000_000)],
@@ -125,6 +135,14 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(self.feed(80, 15, 30), [])  # recovered: nothing above it in the last 3 h
         self.assertEqual(self.feed(70, 15, 45), [("capacity", ["drop"])])
 
+    def test_moving_around_the_drop_threshold_does_not_repeat(self):
+        self.assertEqual(self.feed(100, 9), [])
+        self.assertEqual(self.feed(90, 9, 15), [("capacity", ["drop"])])
+        for minute, gb in ((20, 90.1), (25, 90), (30, 90.1), (35, 90), (40, 92), (45, 90)):
+            self.assertEqual(self.feed(gb, 9, minute), [], gb)
+        self.assertEqual(self.feed(92.1, 9, 50), [])  # under 8 GB lost: cleared
+        self.assertEqual(self.feed(90, 9, 55), [("capacity", ["drop"])])
+
     def test_a_slow_fall_is_not_a_drop(self):
         for hour, gb in ((9, 100), (11, 95), (13, 90), (15, 85)):
             self.assertEqual(self.feed(gb, hour), [])
@@ -150,6 +168,13 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(self.told(), [])
         self.check(last, at(10, day=29))
         self.assertEqual(self.told(), [("capacity", ["gap"])])
+
+    def test_a_stored_sample_ahead_of_the_clock_is_dropped_without_repeating_what_was_told(self):
+        for ahead in (at(12, day=29), at(12) * 1000):
+            (self.out / "mac-disk-state.json").write_text(json.dumps(
+                {"recent": [reading(15, ahead)], "sent": {"capacity": ["low30"]}}))
+            self.assertEqual(self.feed(15, 12), [], ahead)  # low30 was already told
+            self.assertEqual(self.feed(9, 12, 15), [("capacity", ["low10"]), ("office", ["low10"])], ahead)
 
     def test_no_reading_ever_is_silent(self):
         self.assertEqual(self.check(None, at(14)), [])
@@ -240,6 +265,18 @@ class CloudRenderTest(unittest.TestCase):
         self.assertEqual((self.drawn["disk_free_gb"], self.drawn["disk_stale"]), (20, True))
         self.assertIn("低于 30 GB", sent.read_text())
         self.assertIn("mac-disk:sent:capacity", findings)
+        self.assertTrue((self.out / "mac-disk-trend.jsonl").exists())
+
+    def test_a_sample_time_ahead_of_the_clock_neither_draws_nor_blocks_the_next_reading(self):
+        inbox = self.out / "home/inbox/mac-disk.json"
+        for ahead in (time.time() + 86_400, time.time() * 1000):
+            inbox.write_text(json.dumps(reading(20, ahead)))
+            findings = self.render()
+            self.assertIsNone(self.drawn["disk_free_gb"], ahead)
+            self.assertEqual([f for f in findings if f.startswith("mac-disk:")], [], ahead)
+        inbox.write_text(json.dumps(reading(20, time.time())))
+        self.render()
+        self.assertEqual((self.drawn["disk_free_gb"], self.drawn["disk_stale"]), (20, False))
         self.assertTrue((self.out / "mac-disk-trend.jsonl").exists())
 
 

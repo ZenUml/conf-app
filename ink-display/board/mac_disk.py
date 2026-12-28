@@ -5,8 +5,11 @@ host's receiver. The host's own disk is never used instead. Messages go through 
 `mac_disk_notify` ({"capacity": [...], "office": [...]}), with the text on stdin; without the key nothing is sent.
 
 Each problem is told once per recipient and counts again after it has cleared:
-low30 (below 30 GB, cleared from 35 GB), low10 (below 10 GB, cleared from 12 GB; also the office), drop (10 GB or more lost within 3 h), gap (2 h without a reading, counted only from
+low30 (below 30 GB, cleared from 35 GB), low10 (below 10 GB, cleared from 12 GB; also the office), drop (10 GB or more
+lost within 3 h, cleared under 8 GB), gap (2 h without a reading, counted only from
 08:00 to 22:00 Melbourne).
+
+A reading sampled more than 5 minutes ahead of this host's clock is ignored, also one already in the state file.
 """
 from __future__ import annotations
 
@@ -21,7 +24,9 @@ import notify
 
 GB = 1_000_000_000
 STALE_SECONDS = 30 * 60
+FUTURE_SECONDS = 5 * 60  # how far the Mac's clock may run ahead
 DROP_BYTES, DROP_SECONDS = 10 * GB, 3 * 3600
+DROP_CLEAR_BYTES = 8 * GB
 GAP_SECONDS = 2 * 3600
 DAY_FROM, DAY_UNTIL = 8, 22  # local hours
 MELBOURNE = ZoneInfo("Australia/Melbourne")
@@ -31,16 +36,16 @@ RECIPIENTS = {"capacity": ("low10", "low30", "drop", "gap"), "office": ("low10",
 ASKS = {"capacity": "请查明原因。", "office": "请协调处理。"}
 
 
-def _valid(value) -> bool:
+def _valid(value, now: float) -> bool:
     return (isinstance(value, dict) and type(value.get("free_bytes")) is int and value["free_bytes"] >= 0
             and type(value.get("sampled_at")) in (int, float) and math.isfinite(value["sampled_at"])
-            and value["sampled_at"] >= 0)
+            and 0 <= value["sampled_at"] <= now + FUTURE_SECONDS)
 
 
-def read(path: Path) -> dict | None:
+def read(path: Path, now: float) -> dict | None:
     try:
         value = json.loads(path.read_text())
-        return {"free_bytes": value["free_bytes"], "sampled_at": value["sampled_at"]} if _valid(value) else None
+        return {"free_bytes": value["free_bytes"], "sampled_at": value["sampled_at"]} if _valid(value, now) else None
     except (OSError, ValueError, OverflowError):
         return None
 
@@ -53,11 +58,11 @@ def is_stale(reading: dict, now: float) -> bool:
     return now - reading["sampled_at"] > STALE_SECONDS
 
 
-def _state(path: Path) -> dict:
+def _state(path: Path, now: float) -> dict:
     try:
         state = json.loads(path.read_text())
-        if all(_valid(r) for r in state["recent"]) and isinstance(state["sent"], dict):
-            return state
+        if isinstance(state["sent"], dict):  # a bad reading is dropped alone, so nothing is told twice
+            return {"recent": [r for r in state["recent"] if _valid(r, now)], "sent": state["sent"]}
     except (OSError, ValueError, KeyError, TypeError):
         pass
     return {"recent": [], "sent": {}}
@@ -85,14 +90,15 @@ def _conditions(recent: list, now: float) -> dict:
     low = {rule: (True if free < below else False if free >= clear else None,
                   f"{have}，低于 {gigabytes(below)} GB{when}") for rule, (below, clear) in LOW.items()}
     return {**low,
-            "drop": (lost >= DROP_BYTES, f"{have}，3 小时内减少 {gigabytes(lost)} GB{when}"),
+            "drop": (True if lost >= DROP_BYTES else False if lost < DROP_CLEAR_BYTES else None,
+                     f"{have}，3 小时内减少 {gigabytes(lost)} GB{when}"),
             "gap": (gap, f"Mac 磁盘读数断更满 2 小时{when}")}
 
 
 def check(reading: dict | None, out: Path, now: float, commands: dict, run=notify.run_command) -> list[str]:
     """Record a new reading and send what is due. Returns what was sent or failed, for the run log."""
     state_path = out / "mac-disk-state.json"
-    state = _state(state_path)
+    state = _state(state_path, now)
     recent = state["recent"]
     if reading and (not recent or reading["sampled_at"] > recent[-1]["sampled_at"]):
         with (out / "mac-disk-trend.jsonl").open("a") as trend:

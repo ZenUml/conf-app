@@ -152,7 +152,7 @@ def render(cost_explorer: bool, started: datetime, results: dict, found: list | 
     sections = {name: data for name, data in sections.items() if data is not None}
     stale = {name for name in sections if store.stale(name, datetime.now())}
     png = OUT / "board.png"
-    disk = mac_disk.read(BOARD_HOME / "inbox/mac-disk.json")  # the Mac's reading, never this host's disk
+    disk = mac_disk.read(BOARD_HOME / "inbox/mac-disk.json", time.time())  # the Mac's reading, never this host's disk
     found += check_health(store, known) + check_mac_disk(disk)
     # no battery: the publisher draws the tablet's
     write_atomic(png, layout.render_page(

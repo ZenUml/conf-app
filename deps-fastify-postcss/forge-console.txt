@@ -1,0 +1,5 @@
+forge-console build exit 0
+GET http://127.0.0.1:3456/api/health -> 200 application/json; charset=utf-8 54B
+GET http://localhost:3457/ -> 200 text/html 918B
+GET http://localhost:3457/api/health -> 200 application/json; charset=utf-8 54B
+✓ built in 1.00s

@@ -1,0 +1,10 @@
+cleared 8
+  - @fastify/static high GHSA-83w8-p2f5-377r
+  - @fastify/static moderate GHSA-8pvw-jcv7-9cmj
+  - @fastify/static moderate GHSA-pr96-94w5-mx2h
+  - @fastify/static moderate GHSA-x428-ghpx-8j92
+  - postcss high GHSA-6g55-p6wh-862q
+  - postcss high GHSA-r28c-9q8g-f849
+  - postcss moderate GHSA-fxqj-rqcc-2cmp
+  - postcss moderate GHSA-qx2v-qp2m-jg93
+new 0

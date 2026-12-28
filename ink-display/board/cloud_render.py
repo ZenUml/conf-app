@@ -17,6 +17,9 @@ The Mac code is unchanged. This file only redirects it:
 - CJK text uses Noto Sans CJK from ~/.local/share/ink-board-cloud/fonts.
 A section that cannot be read is drawn empty. No value is filled in for it.
 
+The Mac's free space (mac_disk.py) is drawn under the battery, marked STALE after 30 minutes, with its trend in
+.cloud-out/mac-disk-trend.jsonl and notifications through config.json mac_disk_notify.
+
 Missing and outdated data (health.py) is written to .cloud-out/health.json. To be told of findings that last, set
 health_notify_command in the board home's config.json (DESIGN.md "Notification"); state is in
 .cloud-out/health-notify.json.
@@ -51,6 +54,7 @@ from PIL import ImageFont  # noqa: E402
 
 import health  # noqa: E402
 import layout  # noqa: E402
+import mac_disk  # noqa: E402
 import notify  # noqa: E402
 from sources import atlassian_cloud, aws, diagramly, figmamcp, gcp, mixpanel, mpapi, tokens_cloud, waiting  # noqa: E402
 from store import INTERVALS, Store  # noqa: E402
@@ -275,6 +279,24 @@ def check_health(store: Store, names) -> list[str]:
     return [f"{f['section']}.{f['field']}:{f['kind']}" for f in findings]
 
 
+def mac_disk_commands() -> dict:
+    """mac_disk_notify of the board's config.json: recipient -> argv."""
+    try:
+        commands = json.loads((BOARD_HOME / "config.json").read_text()).get("mac_disk_notify")
+    except (OSError, ValueError, AttributeError):
+        return {}
+    return commands if isinstance(commands, dict) else {}
+
+
+def check_mac_disk(reading: dict | None) -> list[str]:
+    """Trend and notifications for the Mac's free space. A failure here never fails the run."""
+    try:
+        return [f"mac-disk:{item}" for item in mac_disk.check(reading, OUT, time.time(), mac_disk_commands())]
+    except Exception as error:
+        print(f"mac disk check failed: {type(error).__name__}")
+        return [f"mac-disk:failed:{type(error).__name__}"]
+
+
 def render(cost_explorer: bool, started: datetime, results: dict) -> list[str]:
     """Fetch, draw and check; return the health findings as section.field:kind."""
     atlassian_cloud.configure()
@@ -311,15 +333,18 @@ def render(cost_explorer: bool, started: datetime, results: dict) -> list[str]:
     sections = {name: data for name, data in sections.items() if data is not None}
     stale = {name for name in sections if store.stale(name, datetime.now())}
     png = OUT / "board.png"
-    # no battery, no Mac disk figure
-    write_atomic(png, layout.render_page(sections, None, datetime.now(), stale))
+    disk = mac_disk.read(BOARD_HOME / "inbox/mac-disk.json")  # the Mac's reading, never this host's disk
+    # no battery: the publisher draws the tablet's
+    write_atomic(png, layout.render_page(
+        sections, None, datetime.now(), stale, disk_free_gb=disk and mac_disk.gigabytes(disk["free_bytes"]),
+        disk_stale=bool(disk) and mac_disk.is_stale(disk, time.time())))
     for name, result in results.items():
         note = "" if name in sections else " (empty)"
         if name in store.errors:
             note += f" ({store.errors[name].split(chr(10))[0][:110]})"
         print(f"{name:10} {result}{note}")
     print(png)
-    return check_health(store, known)
+    return check_health(store, known) + check_mac_disk(disk)
 
 
 def stop(signum, frame):

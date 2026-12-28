@@ -217,6 +217,10 @@ night is normal, so only a gap that is still there after 09:30, or that starts i
 sample time and every other finding count around the clock. `health.json` and the log are the same day and night.
 The command is not run while the server is stopped or the Mac is asleep.
 
+On the cloud host there is no server: each `cloud_render.py` run does the same check, writes
+`ink-display/.cloud-out/health.json`, keeps `.cloud-out/health-notify.json` and waits for the command before it
+exits. It expects a token cell for Claude and Codex, and for Cursor only when the Cursor CLI is logged in.
+
 ## Section data (the contract between sources and layout)
 
 ```jsonc

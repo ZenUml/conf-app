@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 
 from sources.waiting import inbox_stale
@@ -18,10 +19,10 @@ TOKEN_STALE_SECONDS = 30 * 60  # the same as layout.STALE_AFTER, without needing
 UNKNOWN = (None, "", "—", "--")
 
 
-def _tokens(data, now):
+def _tokens(data, now, providers=3):
     cells = data.get("cells") or []
-    if len(cells) < 3 or any(cell.get("percent") in UNKNOWN for cell in cells):
-        yield "cells", "missing", "fewer than three providers with a value"
+    if len(cells) < providers or any(cell.get("percent") in UNKNOWN for cell in cells):
+        yield "cells", "missing", "a provider is missing or has no value"
         return
     if any(cell.get("sampled_at") is None for cell in cells):
         yield "samples", "missing", "a provider has no sample time"
@@ -86,8 +87,11 @@ CHECKS = {"tokens": _tokens, "sites": _sites, "aws": _cloud, "gcp": _cloud, "rev
           "waiting": _waiting, "figmamcp": _daily, "diagramly": _daily, "mixpanel": _mixpanel}
 
 
-def evaluate(store, names, now: datetime) -> list[dict]:
-    """Findings for the named sections of a Store, sorted by section and field."""
+def evaluate(store, names, now: datetime, providers: int = 3) -> list[dict]:
+    """Findings for the named sections of a Store, sorted by section and field.
+
+    providers is the number of token cells this host has sources for (the Mac has three)."""
+    checks = {**CHECKS, "tokens": partial(_tokens, providers=providers)}
     findings = []
     for name in sorted(names):
         data = store.load(name)
@@ -95,7 +99,7 @@ def evaluate(store, names, now: datetime) -> list[dict]:
             found = [("section", "missing", "never read, or the cache is unreadable")]
         else:
             try:
-                found = list(CHECKS[name](data, now)) if name in CHECKS else []
+                found = list(checks[name](data, now)) if name in checks else []
             except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
                 found = [("section", "missing", "the cached data has an unexpected shape")]
             if store.stale(name, now):

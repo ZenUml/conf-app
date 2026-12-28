@@ -216,12 +216,27 @@ test('API integration is selected by the trusted controller and rechecks before 
   assert.match(runText(lane), /pnpm test:oauth-integration/);
 });
 
-test('parent gate records PR and candidate provenance for child verification', () => {
-  const gate = pr.jobs.gate;
-  const record = steps(gate).find(step => step.name === 'Record parent candidate provenance');
-  assert.equal(record.env.PR, '${{ steps.gate.outputs.pr-number }}');
-  assert.equal(record.env.CANDIDATE, '${{ steps.gate.outputs.candidate }}');
-  assert.match(runText(gate), /pr-parent-provenance\.json/);
+test('the dispatching job records this attempt\'s provenance and selection for the child', () => {
+  // A partial re-run does not execute `gate` or `select`; only the dispatcher is sure to run.
+  const dispatcher = pr.jobs['pr-e2e-validation'];
+  const names = steps(dispatcher).map(step => step.name ?? step.with?.name);
+  const at = name => { assert.ok(names.includes(name), name); return names.indexOf(name); };
+  const record = steps(dispatcher)[at('Record parent candidate provenance')];
+  assert.equal(record.env.PR, '${{ needs.gate.outputs.pr-number }}');
+  assert.equal(record.env.CANDIDATE, '${{ needs.gate.outputs.candidate }}');
+  const dispatch = at('Dispatch and wait for E2E');
+  for (const artifact of ['pr-parent-provenance-${{ github.run_attempt }}', 'test-selection-${{ github.run_id }}-${{ github.run_attempt }}']) {
+    assert.ok(at(artifact) < dispatch, `${artifact} is uploaded before the dispatch`);
+    const producers = Object.values(pr.jobs).flatMap(job => job.steps ?? []).filter(step => step.with?.name === artifact);
+    assert.ok(producers.some(step => Object.values(dispatcher.steps).includes(step)), `${artifact} is written by the dispatcher`);
+  }
+  // Artifact names are unique within a run: a second writer in the same attempt fails with 409.
+  const provenance = Object.values(pr.jobs).flatMap(job => job.steps ?? []).filter(step => step.with?.name === 'pr-parent-provenance-${{ github.run_attempt }}');
+  assert.equal(provenance.length, 1, 'only the dispatcher writes the provenance');
+  // `select` has already written the selection name in a first attempt.
+  assert.equal(steps(dispatcher)[at('test-selection-${{ github.run_id }}-${{ github.run_attempt }}')].with.overwrite, true);
+  const authorize = steps(dispatcher)[at('Authorize the test decision for this attempt')];
+  assert.match(authorize.run, /pr-decision\.mjs check .*--decision-id/);
   const guard = steps(child.jobs.parent).find(step => /--verify-parent/.test(step.run ?? ''));
   assert.equal(guard.env.PR_NUMBER, '${{ inputs.pr-number }}');
   assert.equal(guard.env.SOURCE_SHA, '${{ inputs.source-sha }}');

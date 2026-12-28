@@ -38,6 +38,8 @@ Options:
 """
 
 import argparse
+import collections
+import datetime
 import json
 import os
 import re
@@ -279,79 +281,43 @@ def auto_enriched_names(ref=None):
 # Live verification
 # --------------------------------------------------------------------------
 
-def verify_live(event, prop, days):
+def _value_text(value):
+    """The property value as Mixpanel shows it."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return json.dumps(value, sort_keys=True)
+
+
+def verify_live(event, prop, days, today=None):
+    """(first day, last day, counts) of one event's property over all tenants, from Raw Export."""
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    from mp_query import run_jql  # noqa: E402
-    import datetime
+    import mp_export  # noqa: E402
 
-    today = datetime.date.today()
-    frm = (today - datetime.timedelta(days=days)).isoformat()
-    to = today.isoformat()
+    today = today or mp_export.project_today()
+    first = today - datetime.timedelta(days=days)
 
-    # Two separate reductions. The defined/undefined split groups on a
-    # two-valued key, so it is exact. The distinct count groups on the raw
-    # value and IS subject to JQL's group cap, so it is treated as a lower
-    # bound and self-checked: when the summed group counts fall short of the
-    # exact defined total, the grouping was truncated and the number is
-    # reported as ">= N" rather than as the true cardinality.
-    split_script = """
-function main() {
-  return Events({
-    from_date: "%s", to_date: "%s",
-    event_selectors: [{event: "%s"}]
-  }).groupBy(
-    [function (x) {
-       var v = x.properties["%s"];
-       return (v === undefined || v === null) ? "UNDEFINED" : "DEFINED";
-     }],
-    mixpanel.reducer.count()
-  );
-}
-""" % (frm, to, event, prop)
+    def fold(rows):
+        undefined, values = 0, collections.Counter()
+        for row in rows:
+            value = row["properties"].get(prop)
+            if value is None:
+                undefined += 1
+            else:
+                values[_value_text(value)] += 1
+        return undefined, values
 
-    distinct_script = """
-function main() {
-  return Events({
-    from_date: "%s", to_date: "%s",
-    event_selectors: [{event: "%s"}]
-  }).groupBy(
-    [function (x) {
-       var v = x.properties["%s"];
-       return (v === undefined || v === null) ? "__UNDEFINED__" : String(v);
-     }],
-    mixpanel.reducer.count()
-  );
-}
-""" % (frm, to, event, prop)
-
-    split_rows = run_jql(split_script, pace=0) or []
-    defined = undefined = 0
-    for r in split_rows:
-        key = (r.get("key") or [None])[0]
-        if key == "DEFINED":
-            defined = r.get("value", 0)
-        elif key == "UNDEFINED":
-            undefined = r.get("value", 0)
-
-    distinct, samples, counted = 0, [], 0
-    if defined:
-        for r in (run_jql(distinct_script, pace=0) or []):
-            key = (r.get("key") or [None])[0]
-            if key == "__UNDEFINED__":
-                continue
-            distinct += 1
-            counted += r.get("value", 0)
-            if len(samples) < 8:
-                samples.append([key, r.get("value", 0)])
-
-    row = {
-        "defined_events": defined,
+    undefined, values = 0, collections.Counter()
+    for missing, found in mp_export.fetch_chunks(first, today, fold, events=[event]):
+        undefined += missing
+        values.update(found)
+    return first.isoformat(), today.isoformat(), {
+        "defined_events": sum(values.values()),
         "undefined_events": undefined,
-        "distinct_defined": distinct,
-        "samples": samples,
-        "truncated": bool(defined) and counted < defined,
+        "distinct_defined": len(values),
+        "samples": [[key, values[key]] for key in sorted(values)[:8]],
     }
-    return frm, to, row
 
 
 # --------------------------------------------------------------------------
@@ -443,7 +409,10 @@ def cmd_event(args):
 
 
 def cmd_verify(args):
-    frm, to, row = verify_live(args.event, args.property, args.days)
+    try:
+        frm, to, row = verify_live(args.event, args.property, args.days)
+    except RuntimeError as error:  # mp_export.ToolError: credentials or a failed read
+        raise SystemExit("error: {}".format(error))
     defined = row.get("defined_events", 0)
     undef = row.get("undefined_events", 0)
     distinct = row.get("distinct_defined", 0)
@@ -455,9 +424,7 @@ def cmd_verify(args):
     print("events   : {}".format(total))
     print("defined  : {}".format(defined))
     print("undefined: {}".format(undef))
-    print("distinct : {}{}".format(">= " if row.get("truncated") else "", distinct))
-    if row.get("truncated"):
-        print("           (JQL group cap truncated the grouping; treat as a lower bound)")
+    print("distinct : {}".format(distinct))
     if row.get("samples"):
         print("samples  : " + ", ".join("{}={}".format(k, v) for k, v in row["samples"]))
 

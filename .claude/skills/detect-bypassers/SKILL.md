@@ -12,7 +12,9 @@ not a replacement.
 
 ## Quick start
 
-Run from the conf-app repo root (so `.env.mixpanel` resolves):
+Run from the conf-app repo root. It reads Raw Export (deduplicated, Australia/Sydney days)
+with the credentials of the `mixpanel` skill's `references/read-only-cli.md`; a full run is
+about 40 export requests of the 60 allowed an hour, and waits when refused:
 
 ```bash
 python3 .claude/skills/detect-bypassers/scripts/detect_bypassers.py \
@@ -80,9 +82,9 @@ mapping before trusting a match.
 
 - Report-only. It does **not** send outreach; the JSON is shaped so a human can
   hand confirmed tenants to the customer-recovery flow after review.
-- Internal/staging exclusion here uses the canonical CONTAINS list (JQL), **not**
+- Internal/staging exclusion here uses the canonical CONTAINS list, **not**
   `is_internal_client_domain` — that computed property exists only in
-  Run-Query/Insights, not raw JQL (see the `mixpanel` skill).
+  Run-Query/Insights, not in exported rows (see the `mixpanel` skill).
 - Only the **Lite** variant emits `paywall_gate_evaluated`; Full/Diagramly never do.
 - Since December 2026 routine decisions with `macro_count_source = kv` are sampled
   at 10%. Rule 1 needs `undefined`/`zero`, which stay at 100%, so the bypass list

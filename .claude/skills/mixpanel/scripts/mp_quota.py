@@ -36,6 +36,7 @@ from zoneinfo import ZoneInfo
 
 import mp_events
 import mp_export
+from mp_export import project_today
 from sampling_boundary import weight
 
 OVERAGE_USD_PER_1000 = 0.28
@@ -94,11 +95,6 @@ def project(daily, month_end, window=7, today=None):
         "remaining_weekend_days": sum(1 for d in remaining if is_weekend(d)),
         "projected_total": round(used + rest),
     }
-
-
-def project_today(now=None):
-    """Today in the project time zone, which is how the API dates its days."""
-    return (now or dt.datetime.now(dt.timezone.utc)).astimezone(ZoneInfo(mp_export.PROJECT_TZ)).date()
 
 
 def month_range(month, today):

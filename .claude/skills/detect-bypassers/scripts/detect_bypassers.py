@@ -15,30 +15,27 @@ Pipeline:
      content_id >= 100 (the empty-space guardrail: never trust the failed read).
   4. Roll up per tenant + a conservative Enterprise-Bundle revenue floor.
 
-Internal-domain exclusion here uses the canonical CONTAINS list, NOT
-`is_internal_client_domain` — that computed property exists only in
-Run-Query/Insights, not in raw JQL (see the mixpanel skill).
+Events come from Raw Export (mixpanel/scripts/mp_export.py: deduplicated, project
+days in Australia/Sydney), read in 14-day requests and linked here. Internal-domain
+exclusion uses the canonical CONTAINS list: `is_internal_client_domain` exists only
+in Run-Query/Insights, not in exported rows.
 
 Usage:
   python3 detect_bypassers.py [--days N] [--domain X] [--json OUT.json]
-Run from the conf-app repo root so .env.mixpanel resolves.
+Run from the conf-app repo root. Credentials: mp_events.required_credentials().
 """
 import sys
 import os
 import json
 import argparse
-from datetime import datetime, timedelta, timezone
+from datetime import date, timedelta
 from collections import defaultdict
 
-# Reuse the mixpanel skill's JQL harness (auth + retries + pacing).
 _MIX = os.path.join(os.path.dirname(__file__), "..", "..", "mixpanel", "scripts")
 sys.path.insert(0, os.path.abspath(_MIX))
-sys.path.insert(0, os.path.expanduser("~/workspaces/zenuml/conf-app/.claude/skills/mixpanel/scripts"))
-import mp_query  # noqa: E402
-try:
-    from sampling_boundary import boundary_note  # noqa: E402
-except ImportError:  # an older mixpanel skill checkout
-    boundary_note = None
+import mp_events  # noqa: E402
+import mp_export  # noqa: E402
+from sampling_boundary import boundary_note  # noqa: E402
 
 LAUNCH = "2026-07-08"          # paywall_gate_evaluated went live (Lite prod)
 INTERNAL = ["zenuml", "whimet", "full-stg", "lite-stg", "lite-dev", "lite-prod", "dia-stg", "diagramly", "danshuitaihejie"]
@@ -47,70 +44,51 @@ BUNDLE_PRICE = 299            # Enterprise Bundle USD/space/yr (docs/pricing-mod
 WINDOW_SEC = 600             # save must follow the failed gate eval within 10 min
 SIZE_DAYS = 180              # macro_viewed window for true-size (lower bound)
 
-_INTERNAL_JS = json.dumps(INTERNAL)
+SAVES = ("macro_create_succeeded", "macro_save_succeeded")
 
 
-def _today():
-    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+def _is_internal(domain):
+    return not domain or any(marker in domain for marker in INTERNAL)
 
 
-def _events_jql(from_date, to_date, domain):
-    dom = json.dumps(domain) if domain else "null"
-    return f"""
-var INTERNAL = {_INTERNAL_JS};
-var DOMAIN = {dom};
-function isInternal(d){{ if(!d) return true; for(var i=0;i<INTERNAL.length;i++) if(d.indexOf(INTERNAL[i])!==-1) return true; return false; }}
-function main(){{
-  return Events({{
-    from_date:'{from_date}', to_date:'{to_date}',
-    event_selectors:[
-      {{event:'paywall_gate_evaluated'}},
-      {{event:'macro_create_succeeded'}},
-      {{event:'macro_save_succeeded'}},
-      {{event:'paywall_continued_editing'}}
-    ]
-  }})
-  .filter(function(e){{
-    var p=e.properties||{{}};
-    if(isInternal(p.client_domain)) return false;
-    if(DOMAIN && p.client_domain!==DOMAIN) return false;
-    if(e.name==='paywall_gate_evaluated'){{
-      var notFired = (p.gate_fired===false || p.gate_fired==='false');
-      var css = (p.css_enabled===true || p.css_enabled==='true');
-      var unpaid = (p.space_paid===false || p.space_paid==='false');
-      var readFailed = (p.macro_count_source==='undefined' || p.macro_count_source==='zero');
-      return notFired && css && unpaid && readFailed;
-    }}
-    return true; // saves + continues are kept for linking
-  }})
-  .map(function(e){{
-    var p=e.properties||{{}};
-    return {{
-      u:e.distinct_id, t:e.time, name:e.name,
-      dom:p.client_domain||'', space:(p.confluence_space||p.space_key||''),
-      muid:p.macro_uuid||'', src:p.macro_count_source||'',
-      mc:(p.macro_count===undefined?null:p.macro_count), mtype:p.macro_type||''
-    }};
-  }});
-}}
-"""
+def _blind_gate(p):
+    """The gate did not fire on a CSS-on unpaid space because the macro count read failed."""
+    return (p.get("gate_fired") in (False, "false") and p.get("css_enabled") in (True, "true")
+            and p.get("space_paid") in (False, "false")
+            and p.get("macro_count_source") in ("undefined", "zero"))
 
 
-def _size_jql(pairs, from_date, to_date):
-    setjs = "{" + ",".join(f"{json.dumps(k)}:1" for k in sorted(pairs)) + "}"
-    return f"""
-var SET={setjs};
-function key(e){{ var p=e.properties||{{}}; return (p.client_domain||'')+'|'+(p.confluence_space||p.space_key||''); }}
-function main(){{
-  return Events({{from_date:'{from_date}', to_date:'{to_date}', event_selectors:[{{event:'macro_viewed'}}]}})
-  .filter(function(e){{ var p=e.properties||{{}}; return SET[key(e)]===1 && p.content_id; }})
-  .groupBy([key, 'properties.content_id'], mixpanel.reducer.count());
-}}
-"""
+def _record(row):
+    p = row["properties"]
+    return {"u": p.get("distinct_id"), "t": p["time"], "name": row["event"],
+            "dom": p.get("client_domain") or "",
+            "space": p.get("confluence_space") or p.get("space_key") or "",
+            "muid": p.get("macro_uuid") or "", "src": p.get("macro_count_source") or "",
+            "mc": p.get("macro_count"), "mtype": p.get("macro_type") or ""}
 
 
-def _run(jql):
-    return mp_query.run_jql(jql)
+def _read(first, last, events, keep, where=None):
+    """_record() of the exported rows that pass `keep`, 14 days a request."""
+    def fold(rows):
+        return [_record(r) for r in rows if keep(r)]
+    return [rec for chunk in mp_export.fetch_chunks(first, last, fold, events=events, where=where)
+            for rec in chunk]
+
+
+def _events(first, last, domain):
+    """Failed gate evaluations, then the saves and continue-editings of those users only."""
+    def wanted(p):
+        d = p.get("client_domain")
+        return not _is_internal(d) and (not domain or d == domain)
+
+    where = mp_events.equality("client_domain", domain) if domain else None
+    gates = _read(first, last, ["paywall_gate_evaluated"],
+                  lambda r: wanted(r["properties"]) and _blind_gate(r["properties"]), where)
+    users = {g["u"] for g in gates}
+    if not users:
+        return []
+    return gates + _read(first, last, [*SAVES, "paywall_continued_editing"],
+                         lambda r: r["properties"].get("distinct_id") in users and wanted(r["properties"]), where)
 
 
 def _link_bypasses(rows):
@@ -149,35 +127,43 @@ def _link_bypasses(rows):
     return bypasses
 
 
-def _true_sizes(pairs):
+def _true_sizes(pairs, today):
+    """{"domain|space": distinct content_id seen in macro_viewed over SIZE_DAYS}."""
     if not pairs:
         return {}
-    to_date = _today()
-    from_date = (datetime.now(timezone.utc) - timedelta(days=SIZE_DAYS)).strftime("%Y-%m-%d")
-    rows = _run(_size_jql(pairs, from_date, to_date))
+    where = " or ".join(mp_events.equality("client_domain", d) for d in sorted({p.split("|")[0] for p in pairs}))
+
+    def fold(rows):
+        out = defaultdict(set)
+        for row in rows:
+            p = row["properties"]
+            key = f'{p.get("client_domain") or ""}|{p.get("confluence_space") or p.get("space_key") or ""}'
+            if key in pairs and p.get("content_id"):
+                out[key].add(str(p["content_id"]))
+        return out
+
     distinct = defaultdict(set)
-    for r in rows:
-        pairkey, content_id = r["key"][0], r["key"][1]
-        distinct[pairkey].add(content_id)
+    for chunk in mp_export.fetch_chunks(today - timedelta(days=SIZE_DAYS), today, fold,
+                                        events=["macro_viewed"], where=where):
+        for key, ids in chunk.items():
+            distinct[key] |= ids
     return {k: len(v) for k, v in distinct.items()}
 
 
-def detect(days, domain):
-    to_date = _today()
-    from_date = LAUNCH if not days else (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d")
-    if from_date < LAUNCH:
-        from_date = LAUNCH
-    rows = _run(_events_jql(from_date, to_date, domain))
-    bypasses = _link_bypasses(rows)
+def detect(days, domain, today=None):
+    today = today or mp_export.project_today()
+    launch = date.fromisoformat(LAUNCH)
+    first = max(today - timedelta(days=days), launch) if days else launch
+    bypasses = _link_bypasses(_events(first, today, domain))
 
     pairs = {f'{b["dom"]}|{b["space"]}' for b in bypasses}
-    sizes = _true_sizes(pairs)
+    sizes = _true_sizes(pairs, today)
 
     for b in bypasses:
         b["true_macros"] = sizes.get(f'{b["dom"]}|{b["space"]}', 0)
         b["confirmed"] = b["true_macros"] >= OVERLIMIT
 
-    return {"window": [from_date, to_date], "domain": domain, "bypasses": bypasses}
+    return {"window": [first.isoformat(), today.isoformat()], "domain": domain, "bypasses": bypasses}
 
 
 def rollup(result):
@@ -245,17 +231,19 @@ def main():
     ap.add_argument("--json", dest="json_out", default=None, help="write the full JSON result to this path")
     args = ap.parse_args()
 
-    result = detect(args.days, args.domain)
+    try:
+        result = detect(args.days, args.domain)
+    except mp_export.ToolError as error:
+        sys.exit(f"error: {error}")
     tenants = rollup(result)
     print(render_md(result, tenants))
-    if boundary_note:
-        today = datetime.now(timezone.utc).date()
-        note = boundary_note(["macro_viewed"], today - timedelta(days=SIZE_DAYS), today)
-        if note:
-            # "Confirmed" counts distinct macros seen in macro_viewed: under the
-            # December 2026 user cohort many macros are never seen, so a space
-            # can drop below the threshold. Unconfirmed is not "not over limit".
-            print("\n_" + note + " Confirmed-over-limit is a lower bound._")
+    today = mp_export.project_today()
+    note = boundary_note(["macro_viewed"], today - timedelta(days=SIZE_DAYS), today)
+    if note:
+        # "Confirmed" counts distinct macros seen in macro_viewed: under the
+        # December 2026 user cohort many macros are never seen, so a space
+        # can drop below the threshold. Unconfirmed is not "not over limit".
+        print("\n_" + note + " Confirmed-over-limit is a lower bound._")
     if args.json_out:
         with open(args.json_out, "w") as f:
             json.dump({"window": result["window"], "domain": result["domain"], "tenants": tenants,

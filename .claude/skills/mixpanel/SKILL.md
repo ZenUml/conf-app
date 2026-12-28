@@ -73,7 +73,7 @@ python3 .claude/skills/mixpanel/scripts/mp_saved.py custom-events insert  # id |
 
 `Get-Report` returns a saved report's metadata and results, never its query. Before you add a
 report to a board, read a sibling's definition with `report` and mirror its filters, conversion
-window and date range. Read-only; it still uses the legacy JQL runner's credential helpers,
+window and date range. Read-only; it uses `mp_query.request_auth()`,
 not the credential rule of the read-only subcommands.
 
 **A funnel step takes one event.** The funnel schema says no all-events value is accepted there
@@ -353,13 +353,13 @@ Full catalog + properties → conf-app `docs/analytics/events-catalog.md` + `src
   {"type":"string", "propertyName":"is_internal_client_domain", "propertyType":"string", "resource":"event", "operator":"equals", "value":"false"}
   ```
   This is the single source of truth for customer-wide Mixpanel reports. Do **not** build one `client_domain` filter per internal site. The superficially similar `is_internal_domain` is not the conf-app classifier: on 2026-08-22 it produced no internal (`true`) bucket, while `is_internal_client_domain` separated 4,055 internal `macro_viewed` events in the same seven-day window.
-- **JQL** (computed props unavailable there): before querying, load the customer-specific exclusions from [`private/operations/internal-analytics-domain-exclusions.md`](../../../private/operations/internal-analytics-domain-exclusions.md) and combine them with this public baseline. Keep tenant identifiers in that private reference, never in this skill. Exclude by `contains`/prefix with the baseline:
+- **Exported rows** (Raw Export; computed props are not in them): before querying, load the customer-specific exclusions from [`private/operations/internal-analytics-domain-exclusions.md`](../../../private/operations/internal-analytics-domain-exclusions.md) and combine them with this public baseline. Keep tenant identifiers in that private reference, never in this skill. Exclude by `contains`/prefix with the baseline:
   ```
   ["zenuml", "whimet", "full-stg", "lite-stg", "lite-dev", "lite-prod", "dia-stg", "asyncapi-stg", "diagramly", "danshuitaihejie"]
   ```
   `"zenuml"` as a contains-match already catches `zenuml-connect` and `zenuml-stg`. `danshuitaihejie` is ruixiang's internal dev site — not a customer. `asyncapi-stg` is the AsyncAPI variant's E2E staging site (analogous to `full-stg`/`lite-stg`/`dia-stg`, one per variant) — missing from earlier versions of this list; confirmed 2026-07-16 it was leaking into a new-tenant JQL query (`asyncapi-stg` showed up as a "new customer" with 202 core events). This **supersedes the old `["zenuml","zenuml-stg","dia-stg"]`**, which under-excluded. `lite-prod` (Lite production-environment internal site) added 2026-08-24, in both this baseline and the `is_internal_client_domain` custom property (id `5870902`). `d4c-forge` (internal Forge dev site) and `danshuitaihejie` added to the custom property 2026-11-30; it was counted as a customer before.
 
-  **The two lists are not identical — check both when adding a domain.** As of 2026-08-24 the custom property carries `async-prd` (absent from this JQL baseline) and the JQL baseline carries `danshuitaihejie` (absent from the custom property). Neither gap has been closed; a domain added to one does not propagate to the other.
+  **The two lists are not identical — check both when adding a domain.** As of 2026-08-24 the custom property carries `async-prd` (absent from this exported-rows baseline) and that baseline carries `danshuitaihejie` (absent from the custom property). Neither gap has been closed; a domain added to one does not propagate to the other.
 
 ## Forge vs Connect runtime
 
@@ -372,7 +372,7 @@ There is **no reliable runtime boolean** (`isForge` is dead). To split:
 | Mistake | Reality |
 |---|---|
 | Filter `isForge=true` / `isLite=true` | Returns ~zero — both dead. `product_type` for variant; date/`appId` for runtime. |
-| Per-domain exclusions in MCP reports | They drift. Use the string-encoded `is_internal_client_domain = "false"` filter; only raw JQL needs the canonical/private domain list. |
+| Per-domain exclusions in MCP reports | They drift. Use the string-encoded `is_internal_client_domain = "false"` filter; only code that reads exported rows needs the canonical/private domain list. |
 | `create_macro_end` for May-2026+ data | Renamed → 0. Use `macro_create_succeeded`. |
 | `macro_viewed` for pre-April data | Didn't exist yet. Use `view_macro`. April = both. |
 | Trust a 30/90d window | Tracking starts 2026-04-18. Check earliest date. |
@@ -385,13 +385,8 @@ There is **no reliable runtime boolean** (`isForge` is dead). To split:
 | `viewer_load_failed` counts for `svg element not in render tree` across `v2026.09.220157` | Not comparable: that release carried PR #695, after which a hidden Mermaid macro waits instead of failing and emits nothing until `viewer_render_deferred` / `viewer_render_abandoned` / `macro_viewed.layout_wait_ms` (#706) ship. |
 | `macro_viewed` `surface='viewer'` = a real page view | On builds before 2026-07-19 (conf-app#368) the native macro-config surface was stamped `viewer` too, so historical viewer volumes include ~3% authoring renders — recognizable as no-`custom_content_id` events near `macro_create_started` by the same user, with inflated `duration_ms` (long-lived editor iframes, tab switches re-firing). Fixed in `ApWrapper2.isDisplayMode()`; segment by `app_version` across the fix. |
 
-## JQL details
+## JQL is not available
 
-For older callers only. `mp_query.py --script/--file` and older tools that import its
-auth functions use the service account from the environment or `.env.mixpanel`. This is
-not a fallback for scheduled or read-only CLI work. The Project Secret is not supported, and
-[Error Radar](../error-radar/SKILL.md) records a JQL 403 for `SA_Local_Query`: use `query`, `count` or `raw`.
-Use [the JQL cookbook](references/jql-cookbook.md) to interpret older analyses.
-
-[`scripts/test_jql_dependents.py`](scripts/test_jql_dependents.py) lists every script that
-still calls JQL, including `mp_schema.py verify`. CI fails on a new one.
+Mixpanel refuses JQL for our service accounts (403 `jql_identity_not_allowed`), and no script
+uses it. Read through `mp_query.py query`, `count` or `raw`, or `scripts/mp_export.py` in a
+script. [`scripts/test_jql_dependents.py`](scripts/test_jql_dependents.py) fails on a new use.

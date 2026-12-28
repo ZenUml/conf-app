@@ -4,7 +4,7 @@
 分数 = 预期新增首次创作者(90 天)/ 工程周。风险与学习价值单列。
 
 数据窗口:2026-07-23 → 2026-08-22(30 天),`product_type = lite`,排除内部站点,排除 `unknown_user_account_id` 与 `$device:` 匿名 id。
-查询文件在本目录(JQL 用 `.claude/skills/mixpanel/scripts/mp_query.py --file <q>.js` 重跑;D1 SQL 在 `d1-seed-spaces.md`)。
+查询文件在本目录(JQL 文件只作记录:Mixpanel 已拒绝服务账号的 JQL,运行器已删除;D1 SQL 在 `d1-seed-spaces.md`)。
 
 ## 实测锚点(每条带来源)
 

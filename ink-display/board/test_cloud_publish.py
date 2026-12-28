@@ -1,0 +1,137 @@
+import io
+import json
+import os
+import shutil
+import tempfile
+import threading
+import unittest
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from PIL import Image
+
+import cloud_publish
+import layout
+
+SECRET = "upload-secret-for-tests-0123456789"
+NOW = datetime(2026, 12, 28, 17, 30).timestamp()
+
+
+def board_png(battery=None) -> bytes:
+    return layout.render_page({}, battery, datetime.fromtimestamp(NOW), set())
+
+
+def pixels(data: bytes):
+    return Image.open(io.BytesIO(data)).tobytes()
+
+
+class PublishTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.png = self.tmp / "board.png"
+        self.png.write_bytes(board_png())
+        os.utime(self.png, (NOW - 60, NOW - 60))
+        self.log = self.tmp / "publish.jsonl"
+        self.battery, self.status, self.requests = {}, 204, []
+        test = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def answer(self, status, body=b""):
+                self.send_response(status)
+                if status == 302:
+                    self.send_header("Location", "/elsewhere")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def handle_any(self):
+                body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                test.requests.append((self.command, self.path, dict(self.headers), body))
+                if self.headers.get("Authorization") != f"Bearer {SECRET}":
+                    return self.answer(401)
+                if self.path == "/battery":
+                    return self.answer(200, json.dumps(test.battery).encode())
+                self.answer(test.status)
+
+            do_GET = do_PUT = do_POST = handle_any
+
+            def log_message(self, *args):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.config = self.tmp / "publish.env"
+        self.write_config(f"http://127.0.0.1:{server.server_address[1]}", SECRET)
+
+    def write_config(self, url, secret):
+        self.config.write_text(f"BOARD_PUBLISH_URL={url}\nBOARD_UPLOAD_SECRET={secret}\n")
+
+    def run_publish(self, *extra):
+        return cloud_publish.main(["--config", str(self.config), "--png", str(self.png), "--log", str(self.log), *extra],
+                                  now=NOW)
+
+    def upload(self):
+        _, _, headers, body = next(r for r in self.requests if r[0] == "PUT")
+        headers = {k.lower(): v for k, v in headers.items()}
+        cut = int(headers["x-fresh-length"])
+        return headers, body[:cut], body[cut:]
+
+    def test_uploads_the_picture_its_render_time_and_a_stale_copy(self):
+        self.assertEqual(self.run_publish(), 0)
+        headers, fresh, stale = self.upload()
+        self.assertEqual(int(headers["x-rendered-at"]), int(NOW - 60))
+        self.assertEqual(fresh, self.png.read_bytes())
+        with Image.open(io.BytesIO(stale)) as image:
+            self.assertEqual(image.size, (layout.WIDTH, layout.HEIGHT))
+            self.assertEqual(image.getpixel((5, 5)), 0)  # the banner
+            self.assertEqual(image.crop((0, 200, layout.WIDTH, layout.HEIGHT)).tobytes(),
+                             Image.open(self.png).crop((0, 200, layout.WIDTH, layout.HEIGHT)).tobytes())
+
+    def test_a_recent_battery_reading_is_drawn_exactly_as_the_mac_board_draws_it(self):
+        self.battery = {"battery": 37, "at": NOW - 3700}
+        self.assertEqual(self.run_publish(), 0)
+        self.assertEqual(pixels(self.upload()[1]), pixels(board_png(37)))
+
+    def test_an_old_or_malformed_battery_reading_is_not_drawn(self):
+        for reading in ({"battery": 37, "at": NOW - 3 * 3600}, {"battery": "x", "at": NOW}, {"battery": 400, "at": NOW}):
+            self.battery, self.requests = reading, []
+            self.assertEqual(self.run_publish(), 0)
+            self.assertEqual(self.upload()[1], self.png.read_bytes(), reading)
+
+    def test_a_refused_upload_fails_once_and_the_log_holds_no_secret_or_url(self):
+        self.status = 500
+        self.assertEqual(self.run_publish(), 1)
+        self.assertEqual([r[0] for r in self.requests], ["GET", "PUT"])
+        text = self.log.read_text()
+        self.assertIn("500", text)
+        self.assertNotIn(SECRET, text)
+        self.assertNotIn("127.0.0.1", text)
+
+    def test_redirects_are_not_followed(self):
+        self.status = 302
+        self.assertEqual(self.run_publish(), 1)
+        self.assertNotIn("/elsewhere", [r[1] for r in self.requests])
+
+    def test_plain_http_to_another_host_sends_nothing(self):
+        self.write_config("http://board.example", SECRET)
+        self.assertEqual(self.run_publish(), 1)
+        self.assertEqual(self.requests, [])
+
+    def test_a_missing_picture_or_config_fails_without_sending(self):
+        self.png.unlink()
+        self.assertEqual(self.run_publish(), 1)
+        self.config.unlink()
+        self.assertEqual(self.run_publish(), 1)
+        self.assertEqual(self.requests, [])
+
+    def test_force_full_only_asks_for_a_full_redraw(self):
+        self.assertEqual(self.run_publish("--force-full"), 0)
+        self.assertEqual([(r[0], r[1]) for r in self.requests], [("POST", "/force-full")])
+
+
+if __name__ == "__main__":
+    unittest.main()

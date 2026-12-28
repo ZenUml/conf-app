@@ -9,6 +9,9 @@ Usage:
 Auth: a Mixpanel service account, MIXPANEL_SA_USER + MIXPANEL_SA_SECRET, from the environment
 or from .env.mixpanel. The request carries project_id. The Project Secret is not supported:
 Mixpanel retires it on 2027-03-03.
+Mixpanel also refuses JQL itself for our service accounts (403 jql_identity_not_allowed). New
+scripts use `mp_query.py count` or `raw`; test_jql_dependents.py lists the ones still on JQL.
+
 .env.mixpanel is looked up in the current directory, then the repo root, then the conf-app root.
 """
 
@@ -24,6 +27,7 @@ import sys
 
 PROJECT_ID = "3373228"
 JQL_URL = "https://mixpanel.com/api/2.0/jql"
+JQL_REFUSED_HINT = "JQL is refused for this credential; use `mp_query.py count` or `mp_query.py raw`."
 SA_HINT = "Set MIXPANEL_SA_USER and MIXPANEL_SA_SECRET (environment or .env.mixpanel)."
 
 
@@ -88,10 +92,14 @@ def run_jql(script, retries=5, pace=10):
                 wait = 90 * (attempt + 1)
                 print(f"  Rate limited, waiting {wait}s...", file=sys.stderr)
                 time.sleep(wait)
-            elif isinstance(e, urllib.error.HTTPError) and e.code == 401:
-                # urllib's message is only "HTTP Error 401: Unauthorized"; the body says why.
-                body = e.read().decode(errors="replace")[:300]
-                raise RuntimeError(f"Mixpanel JQL HTTP 401: {body}") from None
+            elif isinstance(e, urllib.error.HTTPError) and e.code in (401, 403):
+                # urllib's message is only "HTTP Error 403: Forbidden"; the body says why.
+                # One line, hint first: callers keep only the start of the last stderr line.
+                body = " ".join(e.read().decode(errors="replace").split())[:300]
+                hint = ""
+                if "jql_identity_not_allowed" in body:
+                    hint = f"{JQL_REFUSED_HINT} "
+                raise RuntimeError(f"Mixpanel JQL HTTP {e.code}: {hint}{body}") from None
             else:
                 raise
 

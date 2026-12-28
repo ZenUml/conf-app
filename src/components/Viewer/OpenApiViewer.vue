@@ -1,13 +1,14 @@
 <template>
 <generic-viewer :wide="true" :hideHeader="hideHeader">
   <div v-if="loadError" class="openapi-load-error" role="status">
-    This diagram isn't available.
+    {{ loadErrorMessage }}
   </div>
   <div v-else id="swagger-ui" ref="swaggerUi"></div>
 </generic-viewer>
 </template>
 
 <script>
+import { loadFailedReason } from '@/utils/loadFailedReason';
 import { reportDiagramReady } from '@/utils/fullscreenReady';
 import GenericViewer from "@/components/Viewer/GenericViewer.vue";
 import SwaggerUIBundle from 'swagger-ui';
@@ -81,6 +82,12 @@ export default {
     },
     loadError() {
       return this.effectiveDoc?.loadError ?? null;
+    },
+    loadErrorMessage() {
+      const anonymous = !window.forgeGlobal?.forgeContext?.accountId;
+      return loadFailedReason(this.loadError, { anonymous }) === 'temporary'
+        ? "Confluence couldn't load this diagram just now."
+        : "This diagram isn't available. It may be stored on another page or site.";
     }
   },
   methods: {

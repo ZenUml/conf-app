@@ -288,6 +288,115 @@ describe('viewerHeaderLayout', () => {
     })
   })
 
+  // Figma Conf App 07.10 (PR #1575): the Comment button ends the header row.
+  // Narrow macros (staging, 340px frame) cut it off the right edge; from stage
+  // 2 it drops its label (icon and count stay) so the row fits.
+  describe('the diagram-comments button', () => {
+    const withComments = (count: number): HeaderModel => ({ ...PLANTUML_SHORT.model, comments: { count } })
+
+    it('is counted in the controls at every stage', () => {
+      for (const s of [0, 1, 2, 3] as HeaderStage[]) {
+        expect(controlsWidth(withComments(3), s, measureLabel)).toBeGreaterThan(controlsWidth(PLANTUML_SHORT.model, s, measureLabel))
+      }
+    })
+
+    // F26 (Figma 07.08): a reader who cannot comment has no Comment button,
+    // only the open count, so the row reserves only the count.
+    it('read-only: only the count segment, the same at every stage', () => {
+      const ro = (count: number): HeaderModel => ({ ...PLANTUML_SHORT.model, comments: { count, readOnly: true } })
+      const extra = (s: HeaderStage) => controlsWidth(ro(3), s, measureLabel) - controlsWidth(PLANTUML_SHORT.model, s, measureLabel)
+      expect(extra(0)).toBe(28 + 6)
+      expect(extra(2)).toBe(extra(0))
+    })
+
+    it('drops its label from stage 2, and the count adds the same width at every stage', () => {
+      const extra = (s: HeaderStage, count: number) => controlsWidth(withComments(count), s, measureLabel) - controlsWidth(PLANTUML_SHORT.model, s, measureLabel)
+      expect(extra(1, 0) - extra(2, 0)).toBeGreaterThanOrEqual(measureLabel('Comment', 13))
+      expect(extra(2, 0)).toBe(extra(3, 0))
+      expect(extra(2, 12) - extra(2, 0)).toBe(extra(0, 12) - extra(0, 0))
+    })
+
+    // Graph with pages at 340px (staging, 8324b0c92): stage 2 is its last
+    // title stage, and the row still ran 59px past the frame with the Comment
+    // button. Since #1601 every overflow step is measured: stage 3 moves
+    // Connect MCP into More for a type without Source, then the spill order.
+    const GRAPH_COMMENTS: HeaderModel = { ...GRAPH_PAGES.model, pages: 0, connectMcp: true, comments: { count: 2 } }
+
+    // Staging d070d4710: the comments never change the title stages.
+    it('comments do not change the title stages or the stage cap', () => {
+      expect(maxHeaderStage(GRAPH_COMMENTS)).toBe(2)
+      expect(maxHeaderStage({ ...GRAPH_COMMENTS, hasSource: true })).toBe(3)
+      const noComments = { ...GRAPH_COMMENTS, comments: undefined }
+      expect(overflowStageCap(GRAPH_COMMENTS)).toBe(overflowStageCap(noComments))
+    })
+
+    // #1575 x #1601: the Comment entry is the first control to move into More,
+    // and only when the measured row still overflows after the stages.
+    it('Comment leads the spill order; without comments the order is main\'s', () => {
+      const model = { hasEdit: true, magic: true, zoom: true }
+      expect(spillOrder({ ...model, comments: { count: 2 } })).toEqual(['comment', 'fullscreen', 'edit', 'zoom', 'refined'])
+      expect(spillOrder(model)).toEqual(['fullscreen', 'edit', 'zoom', 'refined'])
+    })
+
+    it('a type without Source: level 1 moves Connect MCP (stage 3), level 2 moves Comment', () => {
+      expect(resolveOverflow(GRAPH_COMMENTS, 2, 0)).toEqual({ stage: 2, spill: 0 })
+      expect(resolveOverflow(GRAPH_COMMENTS, 2, 1)).toEqual({ stage: 3, spill: 0 })
+      expect(resolveOverflow(GRAPH_COMMENTS, 2, 2)).toEqual({ stage: 3, spill: 1 })
+      expect(spillOrder(GRAPH_COMMENTS)[0]).toBe('comment')
+      expect(overflowSteps(GRAPH_COMMENTS, 2)).toBe(overflowSteps({ ...GRAPH_COMMENTS, comments: undefined }, 2) + 1)
+    })
+
+    // N6 (round-2 user test): an existing control never gives way to the
+    // Comment entry; stage 3 frees Connect MCP only, the page label stays.
+    it('stage 3 frees Connect MCP only; spilling Comment removes exactly its entry', () => {
+      const at = (s: HeaderStage, spill = 0) => controlsWidth(GRAPH_COMMENTS, s, measureLabel, spill)
+      expect(at(2) - at(3)).toBe(28 + 6)
+      expect(at(3, 1)).toBe(controlsWidth({ ...GRAPH_COMMENTS, comments: undefined }, 3, measureLabel, 0))
+      expect(at(3) - at(3, 1)).toBe(28 + 28 + 6)
+    })
+
+    it('More lists "Comment" first once it moved, ahead of the other moved controls', () => {
+      const base = { hasSource: false, connectMcp: true, isCustomContent: true, hasDeeplinkHost: true, fullscreen: false, stage: 3 as HeaderStage }
+      expect(moreMenuItems({ ...base, spilled: ['comment'] }).slice(0, 3)).toEqual(['comment', 'connect-mcp', 'separator'])
+      expect(moreMenuItems({ ...base, spilled: ['comment', 'edit'] }).slice(0, 3)).toEqual(['comment', 'edit', 'connect-mcp'])
+      expect(moreMenuItems({ ...base })).not.toContain('comment')
+      expect(moreMenuItems({ ...base, connectMcp: false, spilled: ['comment'] }).slice(0, 2)).toEqual(['comment', 'separator'])
+    })
+
+    // Every staging macro type at the widths the decision names: with comments
+    // on, the last overflow level leaves the row no wider than with the flag off.
+    // Extras are the measured non-modelled widths (zoom group, page arrows,
+    // badges) from staging 789f0dd92; graph with pages is the widest.
+    it.each([359, 340, 320, 300])('the flag never makes the row overflow more at %ipx', (frame) => {
+      const fixtures: { model: HeaderModel; extras: number }[] = [
+        { model: { hasSource: true, magic: false, pages: 0, hasEdit: true, connectMcp: true, comments: { count: 7 } }, extras: 0 },
+        { model: { hasSource: true, magic: true, pages: 0, hasEdit: true, connectMcp: true, comments: { count: 4 } }, extras: 0 },
+        { model: { hasSource: false, magic: false, pages: 0, hasEdit: true, connectMcp: true, comments: { count: 3 } }, extras: 64 + 6 },
+        { model: { ...GRAPH_COMMENTS, comments: { count: 4 } }, extras: 64 + 6 + 28 + 2 + 48 + 2 + 28 + 6 },
+        { model: { hasSource: false, magic: false, pages: 0, hasEdit: false, connectMcp: false, comments: { count: 12 } }, extras: 0 },
+      ]
+      for (const { model, extras } of fixtures) {
+        const space = (m: HeaderModel, level: number) => {
+          const mainStage = maxHeaderStage(m)
+          const { stage, spill } = resolveOverflow(m, mainStage, level)
+          return frame - CHROME - extras - controlsWidth(m, stage, measureLabel, spill)
+        }
+        const off = { ...model, comments: undefined }
+        const firstFit = (m: HeaderModel) => {
+          const max = overflowSteps(m, maxHeaderStage(m))
+          for (let level = 0; level <= max; level++) if (space(m, level) >= 0) return space(m, level)
+          return space(m, max)
+        }
+        expect(firstFit(model)).toBeGreaterThanOrEqual(Math.min(0, firstFit(off)))
+      }
+    })
+
+    it('a model without comments measures as before (flag off)', () => {
+      expect(controlsWidth({ ...PLANTUML_SHORT.model }, 0, measureLabel)).toBe(controlsWidth(PLANTUML_SHORT.model, 0, measureLabel))
+      expect(controlsWidth(PLANTUML_SHORT.model, 0, measureLabel)).toBe(controlsWidth({ ...PLANTUML_SHORT.model, comments: undefined }, 0, measureLabel))
+    })
+  })
+
   describe('pickHeaderStage — prototype fixtures', () => {
     // Expected stage per column width. Read as: the smallest stage at which
     // the title still shows >= min(24, title.length) characters. 400 and 500

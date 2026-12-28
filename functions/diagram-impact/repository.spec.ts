@@ -62,15 +62,15 @@ describe('diagram audience repository', () => {
     })]);
   });
 
-  it('checks contributor history in the same app and content scope', async () => {
+  it('checks contributor history in the verified tenant, app and content scope', async () => {
     const { db, calls } = fakeDb({ historicalContributor: true });
 
     await expect(isHistoricalContributor(db, { ...scope, accountId: 'person-a' })).resolves.toBe(true);
 
     expect(calls[0]).toMatchObject({
       operation: 'first',
-      sql: expect.stringContaining('contentId = ?1 AND appId = ?2 AND authorId = ?3'),
-      binds: ['content-a', 'app-a', 'person-a'],
+      sql: expect.stringContaining('contentId = ?1 AND appId = ?2 AND authorId = ?3 AND savedCloudId = ?4'),
+      binds: ['content-a', 'app-a', 'person-a', 'cloud-a'],
     });
   });
 

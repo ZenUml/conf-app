@@ -96,6 +96,31 @@ class MpQueryAuthTest(unittest.TestCase):
         self.assertIn("invalid_credentials", str(ctx.exception))
         self.assertNotIn("sa-secret", str(ctx.exception))
 
+    def refused(self, code, body):
+        def refuse(req, timeout=None):
+            raise urllib.error.HTTPError(req.full_url, code, "Forbidden", {}, io.BytesIO(body))
+
+        with self.assertRaises(RuntimeError) as ctx:
+            self.run_jql(SA_ENV, urlopen=refuse)
+        return str(ctx.exception)
+
+    def test_a_refused_jql_call_says_why_and_what_to_use_instead(self):
+        body = json.dumps({"error": "JQL is not enabled for this user or credential",
+                           "error_code": "query_api.request.jql_identity_not_allowed"}, indent=2).encode()
+        message = self.refused(403, body)
+        self.assertIn("HTTP 403", message)
+        self.assertIn("jql_identity_not_allowed", message)
+        self.assertIn("mp_query.py count", message)
+        self.assertIn("mp_query.py raw", message)
+        # timeline.py reports only the first 200 characters of the last line of stderr.
+        self.assertIn("mp_query.py raw", f"RuntimeError: {message}"[:200])
+        self.assertNotIn("\n", message)
+        self.assertNotIn("sa-secret", message)
+
+    def test_another_403_keeps_its_reason_without_blaming_jql(self):
+        message = self.refused(403, b'{"error": "project access denied"}')
+        self.assertIn("project access denied", message)
+        self.assertNotIn("mp_query.py raw", message)
 
 class NoProjectSecretTest(unittest.TestCase):
     """Mixpanel retires the Project Secret on 2027-03-03 and already refuses it on the query API."""

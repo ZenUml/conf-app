@@ -114,6 +114,8 @@ Use whichever signals the behavior requires. Mix freely — e.g. drive the brows
 
 Analytics reference: [docs/analytics-reference.md](../../../docs/analytics-reference.md).
 
+**Staging, PR and tunnel builds send no browser events** (`src/utils/analytics/browserAnalyticsGate.ts`), so a Mixpanel query cannot verify them. To assert on a payload there, install `installMixpanelIsolation` (`tests/mixpanel-isolation.ts`): it opts the context in and answers every request locally. Never set `zenuml.analyticsInNonProduction` without that interception; the build carries the production token. A build that predates the gate still sends, so keep the interception on every non-production probe.
+
 ## Workflow
 
 1. **Plan** — behavior, target page/macro or data path, expected signal per assertion (see above).

@@ -141,10 +141,11 @@ describe('AppPage', () => {
     expect(openUrl).toHaveBeenCalledWith(expect.stringContaining('marketplace.atlassian.com'))
   })
 
-  it('Full: no usage block, no locations link, the site total as subtitle', async () => {
+  it('Full: no usage block, no locations link, and no diagram count is requested or shown', async () => {
     const w = await mountPage({ productType: 'full', usage: { ...WITHIN, totalMacros: 1284 } })
     expect(w.get('h1').text()).toBe('ZenUML')
-    expect(w.get('[data-testid="app-page-subtitle"]').text()).toBe('1,284 diagrams on this site')
+    expect(w.get('[data-testid="app-page-subtitle"]').text()).toBe('Your diagrams on this site')
+    expect(getPlanUsage).not.toHaveBeenCalled()
     expect(w.find('[data-testid="app-page-usage"]').exists()).toBe(false)
     expect(w.find('[data-testid="app-page-view-locations"]').exists()).toBe(false)
     expect(calls('app_page_context_loaded')[0]).toMatchObject({ usage_state: 'no_limit' })

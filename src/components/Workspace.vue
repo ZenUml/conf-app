@@ -10,6 +10,7 @@
           @toggle-ai-chat="toggleAIChat"
           @saving-change="publishing = $event"
           @template-gallery-visibility="templateGalleryOpen = $event"
+          @ready-for-code="focusCodeEditor"
         />
       </div>
       <div class="workspace flex-grow split"
@@ -51,7 +52,7 @@
               style="overflow: hidden;"
             >
               <div class="code-pane-scroll flex-grow overflow-auto" style="min-height: 0;">
-                <editor/>
+                <editor ref="codeEditor"/>
               </div>
               <!-- MCP promo, editor tip (useEditorMcpPromo): docked under the
                    code after sustained manual typing. -->
@@ -240,6 +241,7 @@
       // editor's feedback button also sits: lift the button above the card.
       const mcpNewCardFeedbackClearance = useFeedbackClearance()
       return {
+        paywallContinued,
         workspaceRoot,
         mermaidIntro,
         mcpNewCardFeedbackClearance,
@@ -301,6 +303,11 @@
       },
     },
     methods: {
+      focusCodeEditor() {
+        // Never behind a dialog that covers the editor.
+        if (this.showAIChat || this.paywallContinued === false) return
+        ;(this.$refs.codeEditor as { focusIfIdle?: () => void } | undefined)?.focusIfIdle?.()
+      },
       // P6 measurement (editor_preview_element_clicked): clicks on elements of
       // the Mermaid/PlantUML preview and what the author does next. Rules in
       // utils/viewport/previewClickTracker.ts.

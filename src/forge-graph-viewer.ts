@@ -25,6 +25,7 @@ import {
 } from '@/utils/graph/graphEditorMode';
 import { getBoardDocumentLoadError, resolveGraphXml } from '@/utils/graph/boardDocument';
 import { findOwnLocalCopy, localCopyTargets, resolveFlaggedMacroForContext, startAuthorSync } from '@/model/sync/authorSync';
+import { rememberLoadedCustomContentVersion } from '@/features/feedback/loadedCustomContentVersion';
 import { draftKeyLookupLoadError, renderNothingForUnsyncedMacro, reportDraftKeyLookupFailed, scheduleDraftKeyLookupRetry } from '@/model/sync/unsyncedMacroView';
 
 // ADR-0013 5.4: content id found by draftKey for a flagged macro (draftKey,
@@ -70,6 +71,11 @@ async function loadDiagram(): Promise<ViewerLoadDiagramResult> {
     console.log('loadDiagram - customContent', loaded.customContent, 'recoveredFromOrphan?', loaded.recoveredFromOrphanId);
     doc = loaded.customContent?.value;
     attribution = attributionFromCustomContent(loaded.customContent);
+    // Which version this reader sees, for a feedback report.
+    if (loaded.customContent) {
+      rememberLoadedCustomContentVersion(customContentId, loaded.customContent.version?.number);
+      rememberLoadedCustomContentVersion(loaded.customContent.id, loaded.customContent.version?.number);
+    }
     if (loaded.recoveredFromOrphanId && doc) {
       doc.recoveredFromOrphan = true;
       doc.recoveredFromOrphanId = loaded.recoveredFromOrphanId;

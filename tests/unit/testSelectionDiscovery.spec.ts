@@ -10,6 +10,9 @@ import { CATEGORIES, CATEGORY_VERSION } from '../e2e-tests/config/categories.mjs
 import { EXECUTION_SELECTOR_CATALOG_VERSION } from '../e2e-tests/config/impact-map.mjs';
 import { EXECUTION_IMPACT } from '../e2e-tests/config/impact-map.mjs';
 const cwd = resolve('tests/e2e-tests');
+// One `playwright test --list` takes about 2 s, and the planner needs two (the
+// full inventory and the filtered one): 4-7 s on an idle 4-core machine.
+const DISCOVERY_TIMEOUT = 30_000;
 // --list imports auth setup but never executes it. Use a public dummy OTP and
 // suppress local .env loading so discovery needs no live credentials in CI.
 const discoveryEnv = { PATH: process.env.PATH, HOME: process.env.HOME, CI: 'true', APP: 'zenuml-lite@stg', ATLASSIAN_OTP: 'JBSWY3DPEHPK3PXP', DOTENV_CONFIG_PATH: join(tmpdir(), 'jev-discovery-no-local-env') };
@@ -23,7 +26,7 @@ it('Playwright category grep selects sequence without its separately classified 
   const plan = createPlan({ selection, discovery, variant: 'lite', tree, policy: POLICY_VERSION, scope: 'render' });
   expect(plan.tests.length).toBeGreaterThan(0);
   expect(plan.tests.every(t => t.tags.includes('@test:sequence'))).toBe(true);
-});
+}, DISCOVERY_TIMEOUT);
 it('every execution selector resolves to concrete E2E identities in each applicable variant', () => {
   const selectors = [...new Set(EXECUTION_IMPACT.flatMap(({ tags }) => tags))];
   const projects = ['auth', 'pages', 'render', 'insert', 'feedback', 'syntax-validation', 'fullscreen', 'agent-link', 'asyncapi'];
@@ -50,7 +53,7 @@ it('uses Jev behavior categories without adding a Mermaid-specific execution flo
     expect(plan.selection_metrics.legacy_count).toBe(0);
     expect(plan.selection_metrics.missing_floor_ids).toEqual([]);
   } finally { rmSync(temp, { recursive: true, force: true }); }
-});
+}, DISCOVERY_TIMEOUT);
 
 it('main plans smoke from real complete regression inventories for all four variants', () => {
   const temp = mkdtempSync(join(tmpdir(), 'main-selection-inventory-'));

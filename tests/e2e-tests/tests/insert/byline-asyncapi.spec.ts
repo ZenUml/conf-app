@@ -123,8 +123,8 @@ test.describe.serial(`Byline AsyncAPI create + place - ${testConfig.productType}
     // up. Without it Playwright's strict mode fails on the duplicate rather than
     // on anything about AsyncAPI.
     //
-    // The tile's LABEL is asserted, not its sample image: only the picker layout
-    // carries `typerow__example`, and the chip strip this page shows has none.
+    // The tile's LABEL is asserted, not its sample image: the chip strip this
+    // page shows has none.
     // The per-type sample src is pinned in BylineDiagrams.spec.ts, which renders
     // the empty state and can see all five.
     const tile = byline.locator('[data-testid="byline-type-asyncapi"]').first();

@@ -27,6 +27,7 @@
 import { trackAnalyticsEvent } from './trackAnalyticsEvent';
 import type { MacroTypeValue } from './catalog';
 import { errorMessage } from '@/lib/errors.js';
+import { describeMermaidModuleFailure } from '@/utils/mermaid/moduleFailure';
 
 export function trackViewerRenderCrash(
   macroType: MacroTypeValue,
@@ -34,12 +35,13 @@ export function trackViewerRenderCrash(
   error: unknown,
 ): void {
   if (!isDisplayMode) return;
-  const failure_reason = errorMessage(error);
   trackAnalyticsEvent('viewer_load_failed', {
     feature_area: 'macro',
     surface: 'viewer',
     macro_type: macroType,
-    failure_reason,
     failure_stage: 'render_crash',
+    failure_reason: errorMessage(error),
+    // A failed Mermaid module replaces the raw message, which holds its full URL.
+    ...(macroType === 'mermaid' ? describeMermaidModuleFailure(error) : null),
   });
 }

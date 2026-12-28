@@ -467,9 +467,11 @@ export class ConfluenceEditorPage {
    * Handles both Forge (Lite) and Connect (Full) variants.
    *
    * @param title - Title to set for the diagram
-   * @param tab - Optional tab to switch to (e.g., 'PlantUML')
+   * @param tab - Tab to publish from. Named here rather than left to the
+   *   product: the type a new diagram opens in depends on the version and on the
+   *   browser's history. Pass the tab when the diagram is not a Sequence one.
    */
-  async interactWithDiagramMacro(title: string, tab?: string): Promise<void> {
+  async interactWithDiagramMacro(title: string, tab = 'Sequence'): Promise<void> {
     // Wait for the macro editor iframe to actually mount, instead of a fixed
     // sleep — getMacroEditorFrame() already branches Forge vs Connect.
     await expect(this.getMacroEditorFrame().locator('body')).toBeVisible({ timeout: TIMEOUTS.FRAME_LOAD });
@@ -481,21 +483,19 @@ export class ConfluenceEditorPage {
     }
   }
 
-  private async interactWithForgeDiagramMacro(title: string, tab?: string): Promise<void> {
+  private async interactWithForgeDiagramMacro(title: string, tab: string): Promise<void> {
     const modal = this.page.getByTestId('custom-ui-fullscreen-modal-dialog');
     const frame = modal.locator('[data-testid="hosted-resources-iframe"]').contentFrame();
 
     await this.dismissPaywallIfPresent(frame);
     await dismissStarterGalleryIfPresent(this.page, frame);
 
-    if (tab) {
-      const tabLocator = frame.getByRole('tab', { name: tab });
-      await tabLocator.click();
-      // aria-selected="true" is the app's own signal that the tab switch
-      // landed (see tests/fullscreen/sequence-create.spec.ts) — that's the
-      // real state a fixed sleep here was standing in for.
-      await expect(tabLocator).toHaveAttribute('aria-selected', 'true', { timeout: TIMEOUTS.BUTTON_VISIBLE });
-    }
+    const tabLocator = frame.getByRole('tab', { name: tab });
+    await tabLocator.click();
+    // aria-selected="true" is the app's own signal that the tab switch
+    // landed (see tests/fullscreen/sequence-create.spec.ts) — that's the
+    // real state a fixed sleep here was standing in for.
+    await expect(tabLocator).toHaveAttribute('aria-selected', 'true', { timeout: TIMEOUTS.BUTTON_VISIBLE });
 
     // Fill title. No sleep afterward: the Publish click below already
     // auto-waits (Playwright actionability) for the button to become
@@ -510,17 +510,15 @@ export class ConfluenceEditorPage {
     await expect(modal).toBeHidden({ timeout: TIMEOUTS.FRAME_LOAD });
   }
 
-  private async interactWithConnectDiagramMacro(title: string, tab?: string): Promise<void> {
+  private async interactWithConnectDiagramMacro(title: string, tab: string): Promise<void> {
     const dialog = this.page.locator('[role="dialog"]');
     const frame = dialog.locator('iframe').contentFrame();
 
     await dismissStarterGalleryIfPresent(this.page, frame);
 
-    if (tab) {
-      const tabLocator = frame.getByRole('tab', { name: tab });
-      await tabLocator.click();
-      await expect(tabLocator).toHaveAttribute('aria-selected', 'true', { timeout: TIMEOUTS.BUTTON_VISIBLE });
-    }
+    const tabLocator = frame.getByRole('tab', { name: tab });
+    await tabLocator.click();
+    await expect(tabLocator).toHaveAttribute('aria-selected', 'true', { timeout: TIMEOUTS.BUTTON_VISIBLE });
 
     // No sleep after fill: the Publish click's own actionability wait covers
     // "Publish button to enable" (see interactWithForgeDiagramMacro above).

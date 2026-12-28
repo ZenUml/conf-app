@@ -238,6 +238,7 @@ describe("trackAnalyticsEvent", () => {
 
   afterEach(() => {
     vi.mocked(Date.now).mockRestore();
+    if (vi.isMockFunction(Math.random)) vi.mocked(Math.random).mockRestore();
   });
 
   it('removes SDK URL fields from welcome events even on a page banner without affecting other events', async () => {
@@ -1561,6 +1562,7 @@ describe("trackAnalyticsEvent", () => {
   });
 
   it("starts replay before tracking a shown license notice even when baseline replay is off", async () => {
+    vi.spyOn(Math, "random").mockReturnValueOnce(0);
     vi.mocked(forgeGlobal).forgeContext = {
       localId: "macro-license-notice",
       moduleKey: "zenuml-sequence-macro",
@@ -1599,7 +1601,8 @@ describe("trackAnalyticsEvent", () => {
   // users, and each macro iframe started its own forced recording: 20,888
   // replays in one day against a 20,000/month quota. One forced replay per
   // browser per site per UTC day keeps the evidence and bounds the cost.
-  it("forces license-notice replay once per browser per site per UTC day", async () => {
+  it("forces license-notice replay at most once per browser per site per UTC day", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0);
     const notice = {
       feature_area: "license_notice",
       surface: "viewer",
@@ -1637,6 +1640,8 @@ describe("trackAnalyticsEvent", () => {
   });
 
   it("skips the forced license-notice replay when the browser cannot remember the day", async () => {
+    // Inside the 5% sample, so only the missing record can stop the replay.
+    vi.spyOn(Math, "random").mockReturnValue(0);
     const getItem = vi
       .spyOn(Storage.prototype, "getItem")
       .mockImplementation(() => {
@@ -1660,6 +1665,7 @@ describe("trackAnalyticsEvent", () => {
   });
 
   it("still tracks a shown license notice when replay startup throws", async () => {
+    vi.spyOn(Math, "random").mockReturnValueOnce(0);
     vi.mocked(getSessionReplayConfig).mockResolvedValue({
       percent: 0,
       source: "off",
@@ -1682,6 +1688,117 @@ describe("trackAnalyticsEvent", () => {
     );
     const [, properties] = vi.mocked(mixpanel.track).mock.calls[0];
     expect(properties).not.toHaveProperty("session_replay_source", "license_notice");
+  });
+
+  describe("license-notice replay records 5% of browser-site-days", () => {
+    const notice = {
+      feature_area: "license_notice",
+      surface: "viewer",
+      macro_type: "sequence",
+    } as const;
+    // Every macro iframe has its own Mixpanel instance and module state.
+    const showNoticeInNewIframe = async () => {
+      _resetForTesting();
+      await _awaitableTrackAnalyticsEvent("license_notice_shown", notice);
+    };
+    const noticeEvents = () =>
+      vi
+        .mocked(mixpanel.track)
+        .mock.calls.filter(([name]) => name === "license_notice_shown")
+        .map(([, props]) => props as Record<string, unknown>);
+    const outcomes = () =>
+      noticeEvents().map((props) => props.session_replay_start_call_outcome);
+
+    it.each([
+      [0, "returned", 1],
+      [0.0499, "returned", 1],
+      [0.05, "skipped_sampled", 0],
+      [0.99, "skipped_sampled", 0],
+    ])("draw %s gives %s", async (draw, outcome, starts) => {
+      vi.spyOn(Math, "random").mockReturnValue(draw);
+
+      await showNoticeInNewIframe();
+
+      expect(outcomes()).toEqual([outcome]);
+      expect(mixpanel.start_session_recording).toHaveBeenCalledTimes(starts);
+    });
+
+    it("gives later iframes no new chance on a day that lost the draw", async () => {
+      vi.spyOn(Math, "random").mockReturnValueOnce(0.5).mockReturnValue(0);
+
+      for (let i = 0; i < 20; i++) await showNoticeInNewIframe();
+
+      expect(mixpanel.start_session_recording).not.toHaveBeenCalled();
+      // The event itself is still sent every time.
+      expect(outcomes()).toEqual(["skipped_sampled", ...Array(19).fill("skipped_daily_cap")]);
+    });
+
+    it("draws again on the next UTC day", async () => {
+      vi.spyOn(Math, "random").mockReturnValueOnce(0.5).mockReturnValue(0);
+      vi.mocked(Date.now).mockReturnValue(Date.parse("2026-12-26T23:59:59Z"));
+      await showNoticeInNewIframe();
+      await showNoticeInNewIframe();
+      vi.mocked(Date.now).mockReturnValue(Date.parse("2026-12-27T00:00:00Z"));
+      await showNoticeInNewIframe();
+
+      expect(outcomes()).toEqual(["skipped_sampled", "skipped_daily_cap", "returned"]);
+      expect(mixpanel.start_session_recording).toHaveBeenCalledOnce();
+    });
+
+    it("draws separately for each site in the same browser", async () => {
+      vi.spyOn(Math, "random").mockReturnValueOnce(0.5).mockReturnValue(0);
+      await showNoticeInNewIframe();
+      vi.mocked(getClientDomain).mockReturnValue("other.atlassian.net");
+      await showNoticeInNewIframe();
+      vi.mocked(getClientDomain).mockReturnValue("example.atlassian.net");
+      await showNoticeInNewIframe();
+
+      expect(outcomes()).toEqual(["skipped_sampled", "returned", "skipped_daily_cap"]);
+      expect(mixpanel.start_session_recording).toHaveBeenCalledOnce();
+    });
+
+    it("leaves a recording from another source running under its own label", async () => {
+      vi.spyOn(Math, "random").mockReturnValue(0.5);
+      vi.mocked(getSessionReplayConfig).mockResolvedValue({ percent: 100, source: "targeted" });
+
+      await showNoticeInNewIframe();
+
+      expect(vi.mocked(mixpanel.init).mock.calls[0][1]).toMatchObject({ record_sessions_percent: 100 });
+      expect(mixpanel.register).toHaveBeenCalledWith({
+        session_replay_percent: 100,
+        session_replay_source: "targeted",
+      });
+      expect(mixpanel.register).not.toHaveBeenCalledWith(
+        expect.objectContaining({ session_replay_source: "license_notice" })
+      );
+      expect(mixpanel.stop_session_recording).not.toHaveBeenCalled();
+      const [props] = noticeEvents();
+      expect(props.session_replay_start_call_outcome).toBe("skipped_sampled");
+      // No event-level override: the registered `targeted` label applies.
+      expect(props).not.toHaveProperty("session_replay_source");
+      expect(props).not.toHaveProperty("session_replay_percent");
+    });
+
+    it("still records feedback in the same iframe after a lost draw", async () => {
+      vi.spyOn(Math, "random").mockReturnValue(0.99);
+      await showNoticeInNewIframe();
+      expect(mixpanel.start_session_recording).not.toHaveBeenCalled();
+
+      await _awaitableTrackAnalyticsEvent("feedback_report_opened", {
+        feature_area: "feedback",
+        surface: "viewer",
+        macro_type: "sequence",
+      });
+
+      expect(mixpanel.start_session_recording).toHaveBeenCalledOnce();
+      expect(mixpanel.track).toHaveBeenLastCalledWith(
+        "feedback_report_opened",
+        expect.objectContaining({
+          session_replay_source: "feedback",
+          session_replay_start_call_outcome: "returned",
+        })
+      );
+    });
   });
 
   // item 236: the Lite licence-inactive macro notice reuses license_notice_shown
@@ -2292,5 +2409,46 @@ describe("trackAnalyticsEvent — Clarity replay super-properties", () => {
       expect(mixpanel.register).toHaveBeenCalledWith({ clarity_replay_outcome: "started", clarity_session_id: "s3" }, { persistent: false }),
     );
     expect(startClarityReplay).toHaveBeenCalledWith({ surface: "insert_hint" });
+  });
+});
+
+// Test builds ship the production Mixpanel token, so outside production the
+// browser stays silent unless a test run opts in (browserAnalyticsGate.ts).
+describe("trackAnalyticsEvent — non-production Forge environments", () => {
+  const original = forgeGlobal.forgeContext;
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    _resetForTesting();
+    // @ts-ignore
+    window.globals = mockGlobals;
+    vi.mocked(getSessionReplayConfig).mockResolvedValue({ percent: 0, source: "off" } as never);
+    vi.mocked(getCurrentPageMarkers).mockResolvedValue({ demo: false, sample: false } as never);
+  });
+  afterEach(() => { (forgeGlobal as any).forgeContext = original; localStorage.clear(); });
+
+  const inEnvironment = (environmentType: string | undefined) => {
+    (forgeGlobal as any).forgeContext = { localId: "macro-abc", environmentType };
+  };
+
+  it.each(["STAGING", "DEVELOPMENT"])("neither initializes nor sends in %s", async (environmentType) => {
+    inEnvironment(environmentType);
+    await _awaitableTrackAnalyticsEvent("macro_viewed", viewerEventProperties);
+    await registerAnalyticsSuperProperties({ feedback_token: "t" });
+    expect(mixpanel.init).not.toHaveBeenCalled();
+    expect(mixpanel.track).not.toHaveBeenCalled();
+  });
+
+  it.each(["PRODUCTION", undefined])("sends when the environment is %s", async (environmentType) => {
+    inEnvironment(environmentType);
+    await _awaitableTrackAnalyticsEvent("macro_viewed", viewerEventProperties);
+    expect(mixpanel.track).toHaveBeenCalledWith("macro_viewed", expect.any(Object));
+  });
+
+  it("sends in staging when a test run opted in", async () => {
+    inEnvironment("STAGING");
+    localStorage.setItem("zenuml.analyticsInNonProduction", "on");
+    await _awaitableTrackAnalyticsEvent("macro_viewed", viewerEventProperties);
+    expect(mixpanel.track).toHaveBeenCalledWith("macro_viewed", expect.any(Object));
   });
 });

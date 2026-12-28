@@ -102,7 +102,7 @@ jobs:
         with:
           cmd: sh manifest-edits.sh
       - name: Upload final manifest
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: manifest-${{ env.VARIANT }}-whimet4
           path: manifest.yml

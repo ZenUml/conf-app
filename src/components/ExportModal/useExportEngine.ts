@@ -15,6 +15,7 @@ import {
 } from './overlayGeometry';
 import type { Annotation } from './useAnnotations';
 import { cropCanvasToBox, measureCaptureCrop } from './captureCrop';
+import { withRestView } from '@/utils/viewport/captureRestView';
 
 export type CaptureFailureReason = 'no_capture_node' | 'blob_null' | 'plantuml_fetch_failed';
 export type RenderResult = { ok: true; blob: Blob } | { ok: false; reason: CaptureFailureReason };
@@ -508,7 +509,17 @@ async function acquireBaseBlob(
   return { ok: true, blob, cropNode: captureNode };
 }
 
-async function renderPngBlob(
+/** The raster and the crop both read the live layout, so both see the opening view. */
+function renderPngBlob(
+  options: ExportOptions,
+  node: HTMLElement | null | undefined,
+  context?: ExportContext,
+): Promise<RenderResult> {
+  const captureNode = node ?? document.querySelector<HTMLElement>('.screen-capture-content');
+  return withRestView(captureNode, () => composePngBlob(options, node, context));
+}
+
+async function composePngBlob(
   options: ExportOptions,
   node: HTMLElement | null | undefined,
   context?: ExportContext,

@@ -50,15 +50,19 @@ export const stubResponses: {
    * Plan and usage "Where diagrams are used" list) with realistic data.
    */
   confluence: Array<{ match: string; status?: number; body: any; delayMs?: number }>
-} = { users: {}, remote: [], confluence: [] }
+  /** Every requestConfluence() URL since the last reset, so a story can count requests. */
+  seen: string[]
+} = { users: {}, remote: [], confluence: [], seen: [] }
 
 export function resetStubResponses(): void {
   stubResponses.users = {}
   stubResponses.remote = []
   stubResponses.confluence = []
+  stubResponses.seen = []
 }
 
 export const requestConfluence = async (url: string, opts?: any) => {
+  stubResponses.seen.push(url)
   const stubbed = stubResponses.confluence.find((r) => url.includes(r.match))
   if (stubbed) {
     if (stubbed.delayMs) await new Promise((resolve) => setTimeout(resolve, stubbed.delayMs))
@@ -83,8 +87,14 @@ export const invokeRemote = async (opts: { path: string; method?: string; body?:
 
 export const invoke = async (_name: string, _payload?: any) => ({})
 
+/** Options of every Modal a story's component opened, newest last. A story
+ *  calls `onClose` on one to stand in for the modal closing. */
+export const openedModals: any[] = []
+
 export class Modal {
-  constructor(_opts: any) {}
+  constructor(opts: any) {
+    openedModals.push(opts)
+  }
   async open() {}
   async close() {}
 }

@@ -7,11 +7,11 @@
 # endpoint works everywhere and, unlike `releases/tags/{tag}`, also returns
 # drafts, which have no git tag yet. Source this file; it expects $repo.
 
-# All releases, newest first (the API's order), drafts included, as one JSON
+# All releases, drafts included, as one validated JSON
 # array. Fetched once per process.
 rest_releases() {
   if [[ -z "${_REST_RELEASES_JSON:-}" ]]; then
-    _REST_RELEASES_JSON="$(gh api --paginate "repos/$repo/releases?per_page=100" | jq -s 'add // []')" || return 1
+    _REST_RELEASES_JSON="$(node "$(dirname "${BASH_SOURCE[0]}")/../../../../scripts/ci/release-history.mjs" "$repo")" || return 1
   fi
   printf '%s\n' "$_REST_RELEASES_JSON"
 }
@@ -31,12 +31,12 @@ rest_release_by_tag() {
 rest_latest_published_tag() {
   local variant="$1"
   rest_releases | jq -r --arg s "-$variant" \
-    '[.[] | select(.draft == false and (.tag_name | endswith($s)))][0].tag_name // empty'
+    '[.[] | select(.draft == false and (.tag_name | endswith($s)))] | max_by(.published_at) | .tag_name // empty'
 }
 
 # Published releases as tab-separated "tag<TAB>published_at", newest first.
 rest_published_tsv() {
-  rest_releases | jq -r '.[] | select(.draft == false) | [.tag_name, .published_at] | @tsv'
+  rest_releases | jq -r 'sort_by(.published_at) | reverse[] | select(.draft == false) | [.tag_name, .published_at] | @tsv'
 }
 
 # A release's body (notes), raw text.

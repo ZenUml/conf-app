@@ -230,7 +230,7 @@ def render_md(result, tenants):
     unconf = [s for t in tenants for s in t["unconfirmed_spaces"]]
     if unconf:
         L.append("")
-        L.append(f"**Unconfirmed candidates** (read failed but <{OVERLIMIT} distinct macros viewed — verify true size via D1 `CustomContent GROUP BY spaceId` before acting; spaceId↔space_key join needed): "
+        L.append(f"**Unconfirmed candidates** (read failed but <{OVERLIMIT} distinct macros viewed — verify true size with `scripts/site-proof/site_proof.py count-by-space` before acting; spaceId↔space_key join needed): "
                  + ", ".join(f"{t['domain']}/{s}" for t in tenants for s in t["unconfirmed_spaces"]))
     if not tenants:
         L.append("")

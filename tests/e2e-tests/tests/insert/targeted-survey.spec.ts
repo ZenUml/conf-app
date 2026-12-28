@@ -7,6 +7,10 @@ const local = process.env.E2E_LITE_WELCOME_LOCAL_ORIGIN;
 test.use({ serviceWorkers: 'block' });
 if (local) test.use({ storageState: { cookies: [], origins: [] } });
 
+// The scheduled production smoke runs the whole insert suite. The hostname check
+// in the test still stops every other site that is not an isolated test site.
+test.skip(!local && testConfig.isProd, 'Requires an isolated test site');
+
 test('Survey keeps priority, supports multiple choices and retries a rejected submission', { tag: [
   '@test:page-actions', '@feedback', '@variant:lite', '@variant:full', '@page-banner',
   '@feature:targeted-survey', '@interface:page-banner', '@scenario:targeted-survey:page-banner',

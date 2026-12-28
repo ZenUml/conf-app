@@ -125,6 +125,23 @@ State in `private/operations/last-hours-watch/state.json` (untracked): `interval
 - `status: finding` — a signature not in `known_errors.json` (`new_unknown`) or a known signature newly above 3x baseline (`new_spiking`). Investigate each read-only (code, events-catalog, IMPACT-MAP), classify A/B/C as in `private/operations/last-hours-watch/reports/2026-12-04-classification.md`, add new signatures to `known_errors.json` with class and cause, and report in Chinese: what is new, sites/users/versions, likely cause (guesses marked), proposed next step. Never change product code or settings from this run.
 `--force` runs a check regardless of the interval.
 
+## Paid sites: no Lite limit prompts
+
+`scripts/paid_prompts.py` takes the paid and trial Full sites from the live Marketplace export (not
+from the list the app reads). It reports sites that saw a Lite limit prompt more than 24 h after the
+licence started (`sites`), sites licensed for 48 h but not in `paywall:full-marketplace:v1`
+(`missing_from_snapshot`), and a stale or unreadable list (`problems`). For 7 days after PR #1663
+went live, old open pages are listed in `stale_page_sites` and are not a finding. Read-only; output
+names tenants.
+
+A separate cloud scheduled task runs it every 8 h and reports only what is new since its last run.
+`watch.py` does not call it: do not add it there while that task exists.
+
+```bash
+python3 $S/paid_prompts.py                                    # last 48 h
+python3 $S/paid_prompts.py --from 2026-12-01 --to 2026-12-22  # history
+```
+
 ## Night-duty boundary (owner, 2026-12-06)
 
 A scheduled run is unattended. It may:

@@ -114,6 +114,13 @@ class PayloadTest(unittest.TestCase):
         self.assertEqual((data["rows"][2]["product"], data["rows"][2]["seats"], data["rows"][2]["steps"]),
                          (None, None, [None]))
 
+    def test_sites_keeps_the_exact_zeros_of_a_week_with_no_new_site(self):
+        funnel = {"now": [0] * 5, "before": [1, 1, 1, 0, 0]}
+        statuses = {"now": [None, "exact", "exact", "exact", None], "before": [None] * 5}
+        Store(self.out / "cache").save("sites", {**SITES, "funnel": funnel, "funnel_status": statuses}, NOW)
+        data = self.get("sites")["data"]
+        self.assertEqual((data["funnel"], data["funnel_status"]), (funnel, statuses))
+
     def test_revenue_keeps_amounts_and_hides_names(self):
         answer = self.get("revenue")
         self.assertNoSecrets(answer)

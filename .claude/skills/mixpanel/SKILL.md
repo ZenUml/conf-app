@@ -383,3 +383,6 @@ auth functions retain their existing credential behavior for compatibility. This
 not a fallback for scheduled or read-only CLI work. The project secret is blocked on
 JQL, and [Error Radar](../error-radar/SKILL.md) records a JQL 403 for `SA_Local_Query`.
 Use [the JQL cookbook](references/jql-cookbook.md) to interpret older analyses.
+
+[`scripts/test_jql_dependents.py`](scripts/test_jql_dependents.py) lists every script that
+still calls JQL, including `mp_quota.py` and `mp_schema.py verify`. CI fails on a new one.

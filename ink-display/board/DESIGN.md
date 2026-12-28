@@ -206,7 +206,7 @@ exit 0 within 60 s. Its output is discarded. Without the key, nothing is run and
 | Rule | Value |
 |---|---|
 | Sent after the finding was observed without a break for | 30 min |
-| Break that starts the 30 min again (Mac asleep, server stopped) | over 10 min |
+| Break that starts the 30 min again (Mac asleep, server stopped) | over 10 min; cloud renderer (5-minute cron) over 16 min |
 | Same section and field sent again, also after it cleared | not within 24 h |
 | Next try after a failed or timed-out run (all findings) | 30 min |
 | `tokens.samples` stale, 22:00 to 09:00 local | not sent; the 30 min start at 09:00 |

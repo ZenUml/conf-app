@@ -51,8 +51,8 @@ def _when(value) -> datetime | None:
 
 
 class Notifier:
-    def __init__(self, path: Path, command: list[str], run=run_command):
-        self.path, self.command, self.run = Path(path), command, run
+    def __init__(self, path: Path, command: list[str], run=run_command, gap: timedelta = GAP):
+        self.path, self.command, self.run, self.gap = Path(path), command, run, gap
         self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
 
@@ -80,7 +80,7 @@ class Notifier:
                 key = f"{finding['section']}.{finding['field']}"
                 entry = old.get(key, {})
                 last, first = _when(entry.get("last_seen")), _when(entry.get("first_seen"))
-                if first is None or last is None or now - last > GAP or _quiet(finding, now):
+                if first is None or last is None or now - last > self.gap or _quiet(finding, now):
                     first = now
                 sent = _when(entry.get("notified_at"))
                 entries[key] = {"first_seen": first.isoformat(), "last_seen": now.isoformat(),

@@ -34,8 +34,8 @@ class TokenHistoryTest(unittest.TestCase):
         self.root = Path(tmp.name)
         self.history = self.root / "history" / "token-history.json"
 
-    def fetch(self, now, used):
-        return tokens_cloud.fetch(claude=usage(used), sessions=self.root, now=now, history=self.history)
+    def fetch(self, now, used, cursor=lambda: None):
+        return tokens_cloud.fetch(claude=usage(used), sessions=self.root, now=now, history=self.history, cursor=cursor)
 
     def test_claude_readings_accumulate_into_the_weekly_curve(self):
         self.fetch(START, 0)
@@ -46,7 +46,7 @@ class TokenHistoryTest(unittest.TestCase):
 
     def test_a_new_week_starts_an_empty_curve(self):
         self.fetch(START - dt.timedelta(days=7), 90)
-        data = tokens_cloud.fetch(claude=usage(0), sessions=self.root, now=START, history=self.history)
+        data = self.fetch(START, 0)
         self.assertEqual(points(data, "CLAUDE"), {0: 50})
 
     def test_codex_curve_comes_from_the_session_logs_of_the_current_window(self):
@@ -63,6 +63,28 @@ class TokenHistoryTest(unittest.TestCase):
         codex_log(self.root, START + dt.timedelta(days=3.5), 20, RESET)
         data = self.fetch(START + dt.timedelta(days=4), 0)
         self.assertEqual(points(data, "CODEX"), {0: 45, 24: 40})
+
+    def test_cursor_cell_shows_what_is_left_of_its_billing_cycle(self):
+        start, end = dt.datetime(2026, 12, 10, tzinfo=UTC), dt.datetime(2027, 1, 10, tzinfo=UTC)
+        reply = {"billingCycleStart": str(int(start.timestamp() * 1000)),
+                 "billingCycleEnd": str(int(end.timestamp() * 1000)), "planUsage": {"totalPercentUsed": 30.0}}
+        data = self.fetch(start + (end - start) / 2, 0, cursor=lambda: reply)
+        cursor = data["cells"][-1]
+        self.assertEqual((cursor["name"], cursor["percent"], cursor["countdown"], cursor["reset"]),
+                         ("CURSOR", "70%", "15d 12h", "10 Jan"))
+        self.assertEqual(points(data, "CURSOR"), {24: 35})
+
+    def test_cursor_percent_falls_back_to_spend_over_limit(self):
+        reply = {"billingCycleStart": str(int(START.timestamp() * 1000)),
+                 "billingCycleEnd": str(int(RESET.timestamp() * 1000)),
+                 "planUsage": {"includedSpend": 500, "limit": 2000}}
+        data = self.fetch(START, 0, cursor=lambda: reply)
+        self.assertEqual(data["cells"][-1]["percent"], "75%")
+
+    def test_no_cursor_login_means_no_cell_and_no_error(self):
+        data = self.fetch(START, 0, cursor=lambda: tokens_cloud.read_cursor(self.root / "auth.json"))
+        self.assertNotIn("CURSOR", [c["name"] for c in data["cells"]])
+        self.assertNotIn("cursor", data.get("errors", {}))
 
 
 if __name__ == "__main__":

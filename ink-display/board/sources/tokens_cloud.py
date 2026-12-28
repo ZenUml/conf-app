@@ -1,11 +1,12 @@
-"""Claude week and Codex week for a host without the Mac's quota sender. Read-only, no new credentials.
+"""Claude week, Codex week and Cursor billing cycle for a host without the Mac's quota sender. Read-only, no new credentials.
 
 Claude: the output of `claude -p /usage` (the CLI's own login). Codex: the newest rate_limits record in this
 host's ~/.codex/sessions logs, so it is only as fresh as the last Codex run here (see sampled_at).
 Both describe the accounts logged in on THIS host, which may differ from the accounts on the owner's Mac.
 Each reading is kept in .cloud-out/token-history.json ({name: [[epoch, percent left, reset epoch], ...]}) and drawn as
 the current week's curve; Codex also takes every record in the session logs. Time before the first reading stays empty.
-Cursor has no source here and gets no cell.
+Cursor: the Cursor CLI's login (`agent login`, ~/.config/cursor/auth.json) asked for the current billing cycle, the
+call the CLI itself makes. No login, no cell. Cursor counts by billing cycle, so its curve spans the cycle, not a week.
 Not registered in FETCHERS. Run from ink-display/board: python3 -m sources.tokens_cloud
 """
 from __future__ import annotations
@@ -15,11 +16,14 @@ import json
 import os
 import re
 import subprocess
+import urllib.request
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 LOCAL = ZoneInfo("Australia/Sydney")
 SESSIONS = Path.home() / ".codex/sessions"
+CURSOR_AUTH = Path.home() / ".config/cursor/auth.json"
+CURSOR_USAGE = "https://api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage"
 WEEK_MINUTES = 10080
 WEEK_SECONDS = WEEK_MINUTES * 60
 HISTORY = Path(__file__).resolve().parents[2] / ".cloud-out/token-history.json"
@@ -69,6 +73,34 @@ def codex_records(root: Path = SESSIONS) -> list[tuple[float, dt.datetime, dt.da
     return records
 
 
+def read_cursor(auth: Path = CURSOR_AUTH) -> dict | None:
+    """The current period usage reply, or None when this host has no Cursor login."""
+    if not auth.exists():
+        return None
+    token = json.loads(auth.read_text()).get("accessToken")
+    if not token:
+        return None
+    request = urllib.request.Request(CURSOR_USAGE, data=b"{}", headers={
+        "Authorization": f"Bearer {token}", "Content-Type": "application/json", "Connect-Protocol-Version": "1"})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        return json.load(response)
+
+
+def parse_cursor(reply: dict) -> tuple[float, dt.datetime, float]:
+    """(percent used, cycle end, cycle seconds). Raises ValueError on a reply without these."""
+    try:
+        start, end = (int(reply[key]) / 1000 for key in ("billingCycleStart", "billingCycleEnd"))
+        plan = reply["planUsage"]
+        used = plan.get("totalPercentUsed")
+        if used is None:  # as the CLI does; a zero spend is left out of the reply
+            used = plan.get("includedSpend", 0) / plan["limit"] * 100
+    except (KeyError, TypeError, AttributeError, ZeroDivisionError) as error:
+        raise ValueError(f"unexpected Cursor usage reply: {type(error).__name__}") from None
+    if end <= start:
+        raise ValueError("unexpected Cursor usage reply: empty billing cycle")
+    return float(used), dt.datetime.fromtimestamp(end, dt.timezone.utc), end - start
+
+
 def read_history(path: Path) -> dict:
     try:
         history = json.loads(path.read_text())
@@ -91,42 +123,45 @@ def sample(used: float, reset: dt.datetime, at: dt.datetime) -> list:
     return [at.timestamp(), max(0, 100 - used), reset.timestamp()]
 
 
-def chart(samples: list, reset: dt.datetime) -> list:
-    """Percent left in POINTS slots from the start of the week to its reset; the newest reading in a slot wins."""
+def chart(samples: list, reset: dt.datetime, window: float = WEEK_SECONDS) -> list:
+    """Percent left in POINTS slots from the start of the window to its reset; the newest reading in a slot wins."""
     end = reset.timestamp()
     slots = [None] * POINTS
     for at, left, its_reset in sorted(samples):
-        elapsed = at - (end - WEEK_SECONDS)
-        if abs(its_reset - end) < SAME_WINDOW and 0 <= elapsed <= WEEK_SECONDS:
-            slots[round(elapsed / WEEK_SECONDS * (POINTS - 1))] = left * LEVELS / 100
+        elapsed = at - (end - window)
+        if abs(its_reset - end) < SAME_WINDOW and 0 <= elapsed <= window:
+            slots[round(elapsed / window * (POINTS - 1))] = left * LEVELS / 100
     return slots
 
 
-def cell(name: str, used: float, reset: dt.datetime, sampled: dt.datetime, now: dt.datetime, samples: list) -> dict:
+def cell(name: str, used: float, reset: dt.datetime, sampled: dt.datetime, now: dt.datetime, samples: list,
+         window: float = WEEK_SECONDS) -> dict:
     if reset <= now:  # the window rolled over after the record: the old figure says nothing about the new week
         percent, countdown, label, levels = "--", "--", "--", [None] * POINTS
     else:
         hours, minutes = divmod(int((reset - now).total_seconds() // 60), 60)
         percent = f"{max(0, 100 - used):.0f}%"  # the board shows what is left
         countdown = f"{hours // 24}d {hours % 24}h" if hours >= 24 else f"{hours}h {minutes}m"
-        label = f"{reset.astimezone(LOCAL):%a %H:%M}"
-        levels = chart(samples, reset)
+        local = reset.astimezone(LOCAL)
+        label = f"{local:%a %H:%M}" if hours < 7 * 24 else f"{local.day} {local:%b}"
+        levels = chart(samples, reset, window)
     return {"name": name, "percent": percent, "countdown": countdown, "reset": label, "chart": levels,
             "max": LEVELS, "sampled_at": sampled.timestamp()}
 
 
 def fetch(claude=run_claude, sessions: Path = SESSIONS, now: dt.datetime | None = None,
-          history: Path = HISTORY) -> dict:
+          history: Path = HISTORY, cursor=read_cursor) -> dict:
     now = now or dt.datetime.now(dt.timezone.utc)
     cells, errors = [], {}
     kept = read_history(history)
 
-    def add(name, used, reset, sampled, logged=()):
-        oldest = now.timestamp() - WEEK_SECONDS - SAME_WINDOW
+    def add(name, used, reset, sampled, logged=(), window=WEEK_SECONDS):
+        oldest = now.timestamp() - window - SAME_WINDOW
         samples = {row[0]: row for row in kept.get(name, []) if row[0] >= oldest}
         samples[sampled.timestamp()] = sample(used, reset, sampled)
         kept[name] = sorted(samples.values())
-        cells.append(cell(name, used, reset, sampled, now, kept[name] + [sample(*record) for record in logged]))
+        samples = kept[name] + [sample(*record) for record in logged]
+        cells.append(cell(name, used, reset, sampled, now, samples, window))
 
     try:
         add("CLAUDE", *parse_claude(claude(), now), now)
@@ -137,6 +172,13 @@ def fetch(claude=run_claude, sessions: Path = SESSIONS, now: dt.datetime | None 
         add("CODEX", *max(records, key=lambda record: record[2]), records)
     except (OSError, ValueError) as error:
         errors["codex"] = str(error)[:200]
+    try:
+        reply = cursor()
+        if reply is not None:
+            used, reset, window = parse_cursor(reply)
+            add("CURSOR", used, reset, now, window=window)
+    except (OSError, ValueError) as error:
+        errors["cursor"] = str(error)[:200]
     if not cells:
         raise RuntimeError(f"no quota source: {errors}")
     write_history(history, kept)

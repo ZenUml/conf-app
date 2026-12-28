@@ -8,8 +8,8 @@ import { insertHintAutoKey } from '../../functions/service/insertHintAuto';
 import { liteLicenceInactiveKey } from '../../functions/service/liteLicenceInactive';
 import { runDaily } from './daily.mjs';
 import { deleteSiteData } from './delete.mjs';
-import { currentInstalls, dailyHistory, everything, installHistory, migratedSchema, NEIGHBOUR, NOW, openLocal, seed, TARGET } from './fixture.mjs';
-import { BY_DOMAIN, EXCLUDED, NOT_DELETED, TARGETS } from './targets.mjs';
+import { currentInstalls, dailyHistory, everything, installHistory, migratedSchema, NEIGHBOUR, NOW, openLocal, openMemory, seed, TARGET } from './fixture.mjs';
+import { BY_DOMAIN, EXCLUDED, NOT_DELETED, TARGETS, WITHOUT_SITE } from './targets.mjs';
 
 let local;
 beforeAll(async () => { local = await openLocal(); }, 60_000);
@@ -64,6 +64,14 @@ describe('what the tool covers', () => {
     }
     const { results } = await local.env.DB.prepare(`EXPLAIN QUERY PLAN SELECT ${EXCLUDED}`).bind(TARGET).all();
     expect(results.map(({ detail }) => detail).filter((detail) => /\bSCAN (?!CONSTANT ROW|\()/.test(detail))).toEqual([]);
+  });
+
+  it('counts diagrams without a recorded site from the index alone, and fails instead of reading the table without it', async () => {
+    const plan = async () => (await local.env.DB.prepare(`EXPLAIN QUERY PLAN ${WITHOUT_SITE}`).all()).results.map(({ detail }) => detail);
+    expect(await plan()).toEqual(['SEARCH CustomContent USING COVERING INDEX idx_custom_content_cloud_id (cloudId=?)']);
+    const { DB } = openMemory();
+    await DB.prepare('DROP INDEX idx_custom_content_cloud_id').run();
+    await expect(DB.prepare(WITHOUT_SITE).all()).rejects.toThrow('no such index');
   });
 });
 

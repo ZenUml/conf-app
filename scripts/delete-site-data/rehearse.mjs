@@ -1,7 +1,7 @@
 /** Runs the whole procedure on synthetic sites in a local D1, KV and R2. It has no access to staging or production. */
 import { deepStrictEqual } from 'node:assert/strict';
 import { completedDeletions, runDaily } from './daily.mjs';
-import { deleteSiteData } from './delete.mjs';
+import { countWithoutSite, deleteSiteData } from './delete.mjs';
 import { currentInstalls, dailyHistory, everything, insert, installHistory, NEIGHBOUR, NOW, openLocal, seed, TARGET } from './fixture.mjs';
 import { report, reportDaily } from './report.mjs';
 
@@ -15,7 +15,7 @@ export async function rehearse() {
     });
 
     console.log('1. Default run for the site that is gone: count only');
-    report(await run());
+    report({ ...await run(), withoutSite: await countWithoutSite(env.DB) });
 
     console.log('\n2. --execute for the neighbour, which is still installed');
     report({ ...await run({ cloudId: NEIGHBOUR, execute: true }), counts: {} });

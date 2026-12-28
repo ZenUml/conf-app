@@ -1,5 +1,5 @@
 /** The daily run: finds the sites that all four products left 80 days ago and hands each to deleteSiteData. */
-import { deleteSiteData, siteHash } from './delete.mjs';
+import { countWithoutSite, deleteSiteData, siteHash } from './delete.mjs';
 import { readHistory } from './history.mjs';
 import { DAY, WAIT_DAYS } from './refusals.mjs';
 
@@ -38,6 +38,7 @@ function requireListsOfToday(history, now) {
 
 /**
  * Counts, or with `execute` deletes, every due site. `ok` is true only when a person has nothing left to do.
+ * `withoutSite` counts the diagrams that no run can find; it does not change `ok`.
  * Throws before it touches anything when today's lists are not complete.
  */
 export async function runDaily({ env, readInstalls, history, completed, record, now = Date.now(), execute = false, expected }) {
@@ -55,7 +56,7 @@ export async function runDaily({ env, readInstalls, history, completed, record, 
   const due = waiting.filter(isDue).map(({ cloudId }) => cloudId);
   const later = waiting.filter((site) => !isDue(site));
   const next = later.reduce((first, { goneSince }) => Math.min(first, goneSince ?? Infinity), Infinity);
-  const result = { due, waiting: later.length, nextDue: Number.isFinite(next) ? next + WAIT_DAYS * DAY : null, sites: [] };
+  const result = { due, waiting: later.length, nextDue: Number.isFinite(next) ? next + WAIT_DAYS * DAY : null, withoutSite: await countWithoutSite(env.DB), sites: [] };
 
   if (expected !== undefined && due.length !== expected) return { ...result, ok: false, stopped: `${due.length} sites are due, not the expected ${expected}.` };
   if (expected === undefined && due.length > DAILY_LIMIT) return { ...result, ok: false, stopped: `${due.length} sites are due; the limit is ${DAILY_LIMIT}.` };

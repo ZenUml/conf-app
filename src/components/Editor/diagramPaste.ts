@@ -3,7 +3,7 @@ import type { Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import type { PasteFenceLanguage } from '@/utils/analytics/catalog';
 import { stripMarkdownFence } from '@/model/Diagram/markdownFence';
-import { extractMermaidSource } from '@/model/Diagram/detectForeignDialect';
+import { detectForeignDialect, extractMermaidSource } from '@/model/Diagram/detectForeignDialect';
 import { DiagramType } from '@/model/Diagram/Diagram';
 import { classifyContentState } from '@/utils/analytics/contentState';
 
@@ -32,6 +32,20 @@ const pasteReplacedExample = Annotation.define<boolean>();
 // header line is not a diagram yet.
 const isWholeMermaidDiagram = (text: string) => text.trim().includes('\n') && extractMermaidSource(text) !== null;
 
+// Set when the replaced paste was made inside the body: the pinned-line filter
+// then leaves it out of `plantuml_paste_normalized`, as it did before.
+export const pasteInBody = Annotation.define<boolean>();
+
+// A filter that rewrites a paste again must carry these over.
+export const pasteAnnotations = (tr: Transaction) =>
+  [pasteFence, pasteSeparator, pasteReplacedExample, pasteInBody].flatMap((type: any) => {
+    const value = tr.annotation(type);
+    return value === undefined ? [] : [type.of(value)];
+  });
+
+// An @startuml/@enduml scaffold with nothing in it yet.
+const EMPTY_PLANTUML = /^@startuml\s*@enduml$/;
+
 // The single changed range of a paste, or null when the change has several.
 function singleRange(tr: Transaction) {
   let count = 0;
@@ -58,11 +72,20 @@ export function diagramPasteExtension(
     const stripped = stripMarkdownFence(tr.newDoc.sliceString(fromB, toB));
     // In a new diagram the cursor lands somewhere in the example, so a whole
     // diagram pasted there was glued onto it and failed to parse.
+    const doc = tr.startState.doc;
+    const emptyScaffold = editorType === 'plantuml' && EMPTY_PLANTUML.test(doc.toString());
+    const isWhole =
+      editorType === 'mermaid'
+        ? isWholeMermaidDiagram(stripped.text)
+        : editorType === 'plantuml' && detectForeignDialect(stripped.text) === 'plantuml';
     const replace =
-      editorType === 'mermaid' &&
+      isWhole &&
       isNewDiagram() &&
-      classifyContentState({ mermaidCode: tr.startState.doc.toString() }, DiagramType.Mermaid) === 'default' &&
-      isWholeMermaidDiagram(stripped.text);
+      (emptyScaffold ||
+        classifyContentState(
+          { mermaidCode: doc.toString(), plantUmlCode: doc.toString() },
+          editorType === 'mermaid' ? DiagramType.Mermaid : DiagramType.PlantUml,
+        ) === 'default');
     if (!stripped.fenced && !replace) return tr;
     // A paste that began on a new line must stay on a new line: dropping the
     // fence line must not glue the body onto the preceding text.
@@ -79,7 +102,10 @@ export function diagramPasteExtension(
         Transaction.userEvent.of('input.paste'),
         ...(stripped.fenced ? [pasteFence.of({ language: stripped.language })] : []),
         pasteSeparator.of(separator),
-        pasteReplacedExample.of(replace),
+        pasteReplacedExample.of(replace && !emptyScaffold),
+        pasteInBody.of(
+          replace && doc.lines > 1 && fromA >= doc.line(2).from && toA <= doc.line(doc.lines - 1).to,
+        ),
       ],
       scrollIntoView: true,
     };

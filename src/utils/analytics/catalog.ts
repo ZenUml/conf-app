@@ -2477,8 +2477,8 @@ export type AnalyticsEventName =
   // and later pastes in that editor session are no longer moved.
   | "diagram_paste_handled"
   | "diagram_paste_move_undone"
-  // A whole Mermaid diagram pasted into the untouched example of a new diagram
-  // replaces the example. `diagram_example_replaced` fires once per such paste
+  // A whole Mermaid or PlantUML diagram pasted into the untouched example of a
+  // new diagram replaces the example (`macro_type` says which). `diagram_example_replaced` fires once per such paste
   // (`has_markdown_fence`, `paste_chars`; never the pasted text), and
   // `diagram_example_restored` when the user clicks Undo on the toast that
   // follows. Keyboard undo is not counted.

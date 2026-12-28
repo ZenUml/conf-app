@@ -13,11 +13,13 @@ import sqlite3
 import sys
 import tempfile
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import timeline as t  # noqa: E402
+from export_fake import FakeExport, ms, row  # noqa: E402  (mp_export's test double)
 
 UTC = timezone.utc
 T0 = datetime(2026, 11, 10, 1, 0, 0, tzinfo=UTC)
@@ -530,19 +532,43 @@ class MixpanelCollection(unittest.TestCase):
     W = (datetime(2026, 11, 1, tzinfo=UTC), datetime(2026, 11, 20, tzinfo=UTC))
     TODAY = datetime(2026, 11, 20, tzinfo=UTC).date()
 
-    def test_jql_filters_by_domain_and_keeps_a_property_subset(self):
-        js = t.jql_script(["example-tenant"], datetime(2026, 11, 1).date(), datetime(2026, 11, 3).date())
-        self.assertIn('var DOMAINS = ["example-tenant"]', js)
-        self.assertIn("from_date: '2026-11-01'", js)
-        self.assertIn("to_date: '2026-11-03'", js)
-        for key in ("sample_rate", "session_replay_source", "creation_origin", "macro_type"):
-            self.assertIn(f'"{key}"', js)
-        with self.assertRaises(ValueError):
-            t.jql_script(["x'];alert(1);//"], datetime(2026, 11, 1).date(), datetime(2026, 11, 3).date())
+    def read(self, rows, call):
+        export = FakeExport(rows)
+        with mock.patch.object(t.mp_export, "export_rows", export):
+            return call(), export.calls
 
-    def test_range_is_chunked_inclusively(self):
-        chunks = t.split_range(datetime(2026, 11, 1).date(), datetime(2026, 11, 30).date(), 14)
-        self.assertEqual([(a.day, b.day) for a, b in chunks], [(1, 14), (15, 28), (29, 30)])
+    def test_reads_the_tenant_rows_and_keeps_a_property_subset(self):
+        rows = [row("macro_viewed", "0123456789abcdef", "2026-11-02 01:00", "i1", client_domain="example-tenant",
+                    user_account_id="0123456789abcdef", macro_type="mermaid", sample_rate=0.1, render_ms=120,
+                    fetch_duration=5, secret_text="no", mp_processing_time_ms=1, **{"$mp_api_timestamp_ms": 2}),
+                row("macro_viewed", "x", "2026-11-02", client_domain="other-tenant")]
+        rows.append(rows[0])
+        out, calls = self.read(rows, lambda: t.run_mp_chunk(("example-tenant",), (), date(2026, 11, 1), date(2026, 11, 3)))
+        self.assertEqual(out, [{"n": "macro_viewed", "t": ms("2026-11-02 01:00"), "d": "0123456789abcdef",
+                                "u": "0123456789abcdef", "p": {"macro_type": "mermaid", "sample_rate": 0.1,
+                                                               "render_ms": 120, "fetch_duration": 5}}])
+        self.assertNotIn("event", calls[0])
+        self.assertEqual(calls[0]["where"], 'properties["client_domain"] == "example-tenant"')
+
+    def test_dates_are_project_days(self):
+        # 2026-11-01 starts at 10-31 13:00Z (AEDT).
+        rows = [row("e", "a", "2026-10-31 12:59", client_domain="example-tenant"),
+                row("f", "a", "2026-10-31 13:00", client_domain="example-tenant")]
+        out, _ = self.read(rows, lambda: t.run_mp_chunk(("example-tenant",), (), date(2026, 11, 1), date(2026, 11, 1)))
+        self.assertEqual([r["n"] for r in out], ["f"])
+
+    def test_unsafe_identifiers_are_refused(self):
+        with self.assertRaises(ValueError):
+            t.run_mp_chunk(("x'];alert(1);//",), (), date(2026, 11, 1), date(2026, 11, 3))
+        with self.assertRaises(ValueError):
+            t.run_mp_chunk((), ("x'];1;//",), date(2026, 11, 1), date(2026, 11, 3))
+
+    def test_export_failure_is_an_mp_error(self):
+        def export(params):
+            raise t.mp_export.ToolError("DATA_MISSING [credentials] none")
+            yield
+        with mock.patch.object(t.mp_export, "export_rows", export), self.assertRaisesRegex(t.MPError, "DATA_MISSING"):
+            t.run_mp_chunk(("example-tenant",), (), date(2026, 11, 1), date(2026, 11, 3))
 
     def test_rows_and_anonymous_identity(self):
         recs = [{"n": "macro_viewed", "t": 1794187305007, "d": "abc", "u": "0123456789abcdef01234567", "p": {"macro_type": "mermaid", "render_ms": 120}},
@@ -555,14 +581,14 @@ class MixpanelCollection(unittest.TestCase):
 
     def test_pre_tracking_window_is_not_queried(self):
         rows, cov = t.collect_mixpanel(["example-tenant"], (datetime(2026, 1, 1, tzinfo=UTC), datetime(2026, 3, 1, tzinfo=UTC)),
-                                       lambda s: self.fail("must not run"), self.TODAY)
+                                       lambda *a: self.fail("must not run"), self.TODAY)
         self.assertEqual(cov["status"], "not_queried")
 
     def test_no_subdomain_is_not_queried(self):
-        self.assertEqual(t.collect_mixpanel([], self.W, lambda s: [], self.TODAY)[1]["status"], "not_queried")
+        self.assertEqual(t.collect_mixpanel([], self.W, lambda *a: [], self.TODAY)[1]["status"], "not_queried")
 
     def test_all_chunks_failing_is_unavailable_never_empty(self):
-        def boom(script):
+        def boom(*a):
             raise t.MPError("Cannot find .env.mixpanel")
         rows, cov = t.collect_mixpanel(["example-tenant"], self.W, boom, self.TODAY)
         self.assertEqual((rows, cov["status"]), ([], "unavailable"))
@@ -571,7 +597,7 @@ class MixpanelCollection(unittest.TestCase):
     def test_partial_failure_is_flagged_incomplete(self):
         calls = []
 
-        def flaky(script):
+        def flaky(*a):
             calls.append(1)
             if len(calls) == 2:
                 raise t.MPError("HTTP Error 429")
@@ -582,7 +608,7 @@ class MixpanelCollection(unittest.TestCase):
         self.assertIn("INCOMPLETE: 1 of 3", cov["detail"])
 
     def test_zero_rows_on_success_is_empty(self):
-        self.assertEqual(t.collect_mixpanel(["example-tenant"], self.W, lambda s: [], self.TODAY)[1]["status"], "empty")
+        self.assertEqual(t.collect_mixpanel(["example-tenant"], self.W, lambda *a: [], self.TODAY)[1]["status"], "empty")
 
 
 # ---- Sampling parser ------------------------------------------------------
@@ -901,19 +927,28 @@ class MixpanelByAccount(unittest.TestCase):
                 {"n": "e", "t": 1794187305009, "d": "acct-aaaa1111", "u": None, "p": {}}]
         self.assertEqual(t.known_accounts(t.rows_from_mixpanel(recs)), ["acct-aaaa1111"])
 
-    def test_jql_filters_empty_or_unknown_domain_and_listed_accounts(self):
-        js = t.jql_account_script(["acct-aaaa1111", "712020:abc-def"], datetime(2026, 11, 1).date(), datetime(2026, 11, 3).date())
-        self.assertIn("unknown_atlassian_domain", js)
-        self.assertIn('"712020:abc-def"', js)
-        self.assertIn("from_date: '2026-11-01'", js)
-        with self.assertRaises(ValueError):
-            t.jql_account_script(["x'];1;//"], datetime(2026, 11, 1).date(), datetime(2026, 11, 3).date())
+    def test_account_pass_keeps_empty_or_unknown_domain_events_of_listed_accounts(self):
+        a = "acct-aaaa1111"
+        export = FakeExport([
+            row("no_domain", a, "2026-11-02"),
+            row("empty_domain", a, "2026-11-02", client_domain=""),
+            row("unknown_domain", "device", "2026-11-02", client_domain="unknown_atlassian_domain", user_account_id=a),
+            row("other_site", a, "2026-11-02", client_domain="other-tenant"),
+            row("other_account", "acct-zzzz9999", "2026-11-02")])
+        with mock.patch.object(t.mp_export, "export_rows", export):
+            out = t.run_mp_chunk((), (a, "712020:abc-def"), date(2026, 11, 1), date(2026, 11, 3))
+        self.assertEqual([r["n"] for r in out], ["no_domain", "empty_domain", "unknown_domain"])
+        where = export.calls[0]["where"]
+        for part in ('not defined(properties["client_domain"])', "unknown_atlassian_domain",
+                     'properties["$distinct_id"] == "712020:abc-def"',
+                     'properties["user_account_id"] == "712020:abc-def"'):
+            self.assertIn(part, where)
 
     def test_matched_rows_are_derived_and_carry_the_note(self):
         calls = []
 
-        def runner(script):
-            calls.append(script)
+        def runner(*a):
+            calls.append(a)
             return [{"n": "png_export_state_changed", "t": 1794187305007, "d": "acct-aaaa1111", "u": None, "p": {}}]
         rows, cov = t.collect_mixpanel_by_account(self.pass_one("acct-aaaa1111"), self.W, runner, self.TODAY)
         self.assertEqual(cov["source"], "mixpanel-by-account")
@@ -923,23 +958,23 @@ class MixpanelByAccount(unittest.TestCase):
         self.assertEqual(rows[0]["source"], "mixpanel")
 
     def test_skipped_with_a_coverage_line_when_no_accounts(self):
-        rows, cov = t.collect_mixpanel_by_account([], self.W, lambda s: self.fail("must not run"), self.TODAY)
+        rows, cov = t.collect_mixpanel_by_account([], self.W, lambda *a: self.fail("must not run"), self.TODAY)
         self.assertEqual((rows, cov["status"]), ([], "not_queried"))
         self.assertIn("no accounts", cov["detail"])
 
     def test_skipped_when_more_than_twenty_accounts(self):
         rows, cov = t.collect_mixpanel_by_account(self.pass_one(*[f"acct-{i:08d}" for i in range(21)]), self.W,
-                                                  lambda s: self.fail("must not run"), self.TODAY)
+                                                  lambda *a: self.fail("must not run"), self.TODAY)
         self.assertEqual(cov["status"], "not_queried")
         self.assertIn("21", cov["detail"])
         self.assertIn("20", cov["detail"])
 
     def test_exactly_twenty_runs(self):
-        _, cov = t.collect_mixpanel_by_account(self.pass_one(*[f"acct-{i:08d}" for i in range(20)]), self.W, lambda s: [], self.TODAY)
+        _, cov = t.collect_mixpanel_by_account(self.pass_one(*[f"acct-{i:08d}" for i in range(20)]), self.W, lambda *a: [], self.TODAY)
         self.assertEqual(cov["status"], "empty")
 
     def test_runner_failure_is_unavailable_not_empty(self):
-        def boom(script):
+        def boom(*a):
             raise t.MPError("HTTP Error 429")
         _, cov = t.collect_mixpanel_by_account(self.pass_one("acct-aaaa1111"), self.W, boom, self.TODAY)
         self.assertEqual(cov["status"], "unavailable")

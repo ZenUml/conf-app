@@ -16,19 +16,19 @@ Output: rows `{ts_utc, source, event, certainty (fact | derived), props}` as JSO
 ## Run
 
 ```bash
-python3 .claude/skills/customer-timeline/scripts/timeline.py <identifier> [--from 2026-11-01] [--to 2026-11-17] [--tz America/New_York] [--extra tickets.json] [--out DIR]
-python3 .claude/skills/customer-timeline/scripts/timeline.py <identifier> --plan     # identity and window only, no D1 or Mixpanel query
+/opt/homebrew/bin/python3 .claude/skills/customer-timeline/scripts/timeline.py <identifier> [--from 2026-11-01] [--to 2026-11-17] [--tz America/New_York] [--extra tickets.json] [--out DIR]
+/opt/homebrew/bin/python3 .claude/skills/customer-timeline/scripts/timeline.py <identifier> --plan     # identity and window only, no D1 or Mixpanel query
 python3 .claude/skills/customer-timeline/scripts/test_timeline.py                    # unit tests, no network
 ```
 
-Reads from the primary checkout when run in a worktree: `marketplace.db`, `.env.mixpanel`, `wrangler.toml` and `node_modules` are gitignored. Set `CONF_APP_ROOT` if it lives elsewhere. A missing file or credential becomes a named coverage gap, never a crash. `--skip marketplace,mixpanel,d1` leaves a source out; `--allow-scan` lets it scan large unindexed D1 tables.
+Reads from the primary checkout when run in a worktree: `marketplace.db`, `wrangler.toml` and `node_modules` are gitignored. Set `CONF_APP_ROOT` if it lives elsewhere. A missing file or credential becomes a named coverage gap, never a crash. `--skip marketplace,mixpanel,d1` leaves a source out; `--allow-scan` lets it scan large unindexed D1 tables.
 
 ## What the script reaches
 
 | Source | How | Traps it already handles |
 |---|---|---|
 | Marketplace | `marketplace.db` snapshot (`mp_report.py sync` refreshes it); license dates and transactions, no contacts | Of all checkouts' snapshots the most recently synced is used; its file and sync time are in coverage. An identifier that is not found names that file, its age and the sync command: a stale snapshot is a gap, not "nothing matched". A site with no license (internal sites) falls back to D1 for its cloudId |
-| Mixpanel | `mixpanel/scripts/mp_query.py --file`, `client_domain` = bare subdomain, 14-day chunks, property subset only. A second pass (`mixpanel-by-account`) adds events with no `client_domain` sent by the accounts seen in pass one, as `derived` rows; skipped if there are none or more than 20 | Starts 2026-04-18. An account can belong to several sites, so treat derived rows as leads. Read the `mixpanel` skill before reading identity or sampling from the rows |
+| Mixpanel | Raw Export (`mixpanel/scripts/mp_export.py`), `client_domain` = bare subdomain, 14-day chunks, property subset only, repeats removed. A second pass (`mixpanel-by-account`) adds events with no `client_domain` sent by the accounts seen in pass one, as `derived` rows; skipped if there are none or more than 20 | Starts 2026-04-18. `--from`/`--to` dates select Mixpanel project days (Australia/Sydney), so the last UTC hours of the `--to` date can be missing from this source. Credential: Keychain `SA_Local_Query`, run with `/opt/homebrew/bin/python3`. An account can belong to several sites, so treat derived rows as leads. Read the `mixpanel` skill before reading identity or sampling from the rows |
 | D1 `conf-zenuml-prod` | `wrangler d1 execute ... --remote` as in `new-customers`, one statement per table, tenant column found with `pragma_table_info` at run time | Table gone = `missing`. No usable index = `not queried`. Row cap 2000, `TRUNCATED` is reported. `CustomContent` rows whose cloudId is not proven (`scripts/site-proof/`) are not returned: `WITHHELD` gives their number by reason. Bodies, secrets, ciphertext and emails are never selected. Staging sites (`lite-stg`, `full-stg`) have no prod D1 rows |
 
 ## What needs agent tools, then `--extra`

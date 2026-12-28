@@ -219,7 +219,8 @@ The command is not run while the server is stopped or the Mac is asleep.
 
 On the cloud host there is no server: each `cloud_render.py` run does the same check, writes
 `ink-display/.cloud-out/health.json`, keeps `.cloud-out/health-notify.json` and waits for the command before it
-exits. It expects a token cell for Claude and Codex, and for Cursor only when the Cursor CLI is logged in.
+exits. The Mac's free disk space, sent with its sync, is drawn under the battery and watched by `mac_disk.py`
+(its own once-per-problem notifications, config.json `mac_disk_notify`). The health check expects a token cell for Claude and Codex, and for Cursor only when the Cursor CLI is logged in.
 
 ## Section data (the contract between sources and layout)
 

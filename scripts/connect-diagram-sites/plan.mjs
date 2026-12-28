@@ -29,6 +29,20 @@ function index(pairs) {
 
 const isBefore = (start, created) => DATE.test(start ?? '') && DATE.test(created ?? '') && start.slice(0, 10) < created.slice(0, 10);
 
+/**
+ * Adds the domains in the Forge install lists to `sites`, and the site of each installation that has none on record, by
+ * its installation ID. An ID that the lists give two sites stays without one.
+ */
+export function withListedSites(sites, listed) {
+  const known = listed.filter(({ cloudId, site }) => cloudId && site);
+  const siteOfId = index(known.map(({ id, cloudId }) => [id, cloudId]));
+  const domains = new Map(known.map(({ cloudId, site }) => [`${cloudId} ${site}`, { cloudId, clientDomain: site }]));
+  return [...sites.map((row) => {
+    const found = [...siteOfId(row.installationId)];
+    return row.cloudId || found.length !== 1 ? row : { ...row, cloudId: found[0] };
+  }), ...domains.values()];
+}
+
 /** `licences` are rows of the Marketplace licence export, of any app: each also says which site has a domain. */
 export function makePlan({ collectedAt, installs, tenants, sites, diagrams, views }, licences) {
   for (const { appId } of installs) requireConnectApp(appId);
@@ -37,7 +51,7 @@ export function makePlan({ collectedAt, installs, tenants, sites, diagrams, view
     ...tenants.map(({ clientKey, baseUrl }) => [clientKey, hostOf(baseUrl)]),
   ];
   const names = [...sites, ...licences.filter(({ cloudId }) => cloudId).map(({ cloudId, cloudSiteHostname }) => ({ cloudId, clientDomain: cloudSiteHostname }))]
-    .map(({ cloudId, clientDomain }) => [String(cloudId), normalizeDomain(clientDomain)]);
+    .map(({ cloudId, clientDomain }) => [cloudId ?? null, normalizeDomain(clientDomain)]);
   const hostsOfTenant = index(hosts);
   const tenantsOfHost = index(hosts.map(([key, host]) => [host, key]));
   const sitesOfHost = index(names.map(([cloudId, host]) => [host, cloudId]));
@@ -50,6 +64,7 @@ export function makePlan({ collectedAt, installs, tenants, sites, diagrams, view
     if (tenantsOfHost(host).size > 1) return { reason: 'domain-shared' };
     const found = [...sitesOfHost(host)];
     if (found.length === 0) return { reason: 'no-site' };
+    if (found.includes(null)) return { reason: 'site-not-recorded' };
     if (!found.every((id) => CLOUD_ID.test(id))) return { reason: 'damaged' };
     if (found.length > 1) return { reason: 'two-sites' };
     const [cloudId] = found;

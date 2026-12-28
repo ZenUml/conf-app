@@ -26,15 +26,17 @@ function startedIn(lines) {
   return [...new Map(started.map(({ appId, cloudId, diagrams }) => [`${appId} ${cloudId}`, { appId, cloudId, diagrams }])).values()];
 }
 
-/** Writes at most `maxRows` rows. An installation whose number of diagrams is not the one in the plan stops the run. */
-export async function fill({ db, plan, record, maxRows, execute = false, batchSize = 50, clock = Date.now, sleep }) {
+/** Writes at most `maxRows` rows, of all installations in the plan or of `appIds`. An installation whose number of diagrams is not the one in the plan stops the run. */
+export async function fill({ db, plan, appIds, record, maxRows, execute = false, batchSize = 50, clock = Date.now, sleep }) {
   plan.fills.forEach(requireInstall);
-  if (!execute) return { executed: false, installs: plan.fills.length, rows: plan.fills.reduce((sum, { diagrams }) => sum + diagrams, 0) };
+  const fills = plan.fills.filter(({ appId }) => !appIds || appIds.includes(appId));
+  if (appIds && fills.length !== new Set(appIds).size) throw new Error('An installation is not in the plan.');
+  if (!execute) return { executed: false, installs: fills.length, rows: fills.reduce((sum, { diagrams }) => sum + diagrams, 0) };
   if (!(clock() - Date.parse(plan.collectedAt) <= DAY)) throw new Error('The evidence of the plan is older than a day. Collect it again.');
   const run = careful(db, { pause: PAUSE, clock, sleep });
   const write = (line) => record({ at: new Date(clock()).toISOString(), ...line });
   const result = { executed: true, installs: 0, rows: 0 };
-  for (const { appId, cloudId, diagrams } of plan.fills) {
+  for (const { appId, cloudId, diagrams } of fills) {
     const [{ empty, filled }] = await run(COUNT, [appId, cloudId]);
     if (empty + filled !== diagrams) throw new Error(`Installation ${appId} has ${empty + filled} diagrams, the plan ${diagrams}. Collect the evidence again.`);
     if (empty === 0) continue;

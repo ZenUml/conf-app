@@ -8,7 +8,8 @@ export const QUERIES = {
   installs: { key: 'appId', first: [0], sql: 'SELECT appId, clientKey, clientDomain, addonKey, createdAt FROM AppInstance WHERE appId > ?1 ORDER BY appId LIMIT 200' },
   tenants: { key: 'id', first: [0], sql: 'SELECT id, clientKey, baseUrl FROM ClientInstallation WHERE id > ?1 ORDER BY id LIMIT 200' },
   siteDomains: { key: 'cloudId', first: [''], sql: 'SELECT cloudId, clientDomain FROM AtlassianInstance WHERE cloudId > ?1 ORDER BY cloudId LIMIT 500' },
-  installationDomains: { key: 'installationId', first: [''], sql: 'SELECT installationId, cloudId, clientDomain FROM ForgeInstallation WHERE installationId > ?1 ORDER BY installationId LIMIT 500' },
+  // The cloudId column is empty in old rows. Rows that were added by hand have no site in context either: see withListedSites.
+  installationDomains: { key: 'installationId', first: [''], sql: 'SELECT installationId, context, clientDomain FROM ForgeInstallation WHERE installationId > ?1 ORDER BY installationId LIMIT 500' },
   // Index entries only.
   diagrams: { first: ['[7]'], sql: `SELECT i.value AS appId, (SELECT count(*) FROM ${EMPTY} WHERE c.cloudId IS NULL AND c.appId = i.value) AS diagrams FROM json_each(?1) i` },
   // contentId is stored before the body, so SQLite does not read the body. pageId and createdAt are after it: not used.
@@ -16,6 +17,9 @@ export const QUERIES = {
     CROSS JOIN ${EMPTY} CROSS JOIN DiagramAudience a INDEXED BY idx_diagram_audience_content
     WHERE c.cloudId IS NULL AND c.appId = i.value AND a.customContentId = c.contentId GROUP BY c.appId, a.cloudId ORDER BY c.appId, a.cloudId` },
 };
+
+/** The cloudId in an installation context, or null. */
+export const siteOf = (context) => /^ari:cloud:confluence::site\/([0-9a-f-]{36})$/.exec(context ?? '')?.[1] ?? null;
 
 async function pages(run, { sql, first, key }) {
   const rows = [];
@@ -45,8 +49,8 @@ export async function collect(db, { clock = Date.now, sleep } = {}) {
   const collectedAt = new Date(clock()).toISOString();
   const installs = await pages(run, QUERIES.installs);
   const tenants = (await pages(run, QUERIES.tenants)).map(({ clientKey, baseUrl }) => ({ clientKey, baseUrl }));
-  const sites = [...await pages(run, QUERIES.siteDomains), ...await pages(run, QUERIES.installationDomains)]
-    .filter(({ clientDomain }) => clientDomain).map(({ cloudId, clientDomain }) => ({ cloudId, clientDomain }));
+  const sites = [...await pages(run, QUERIES.siteDomains), ...(await pages(run, QUERIES.installationDomains)).map((row) => ({ ...row, cloudId: siteOf(row.context) }))]
+    .filter(({ clientDomain }) => clientDomain).map(({ installationId, cloudId, clientDomain }) => ({ ...(installationId && { installationId }), cloudId, clientDomain }));
   const diagrams = [];
   for (let i = 0; i < installs.length; i += 50) {
     diagrams.push(...await run(QUERIES.diagrams.sql, [JSON.stringify(installs.slice(i, i + 50).map(({ appId }) => appId))]));

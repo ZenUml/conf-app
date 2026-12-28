@@ -2,10 +2,10 @@
 const MAX_ROWS_READ = 10_000;
 const MAX_MS = 1_000;
 
-/** 23:00 to 23:45 and 00:20 to 01:00 in Melbourne. */
+/** 23:00 to 23:45 and 01:20 to 02:00 in Melbourne. */
 export function inReleaseWindow(at) {
   const time = new Intl.DateTimeFormat('en-GB', { timeZone: 'Australia/Melbourne', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(at);
-  return (time >= '23:00' && time <= '23:45') || (time >= '00:20' && time <= '01:00');
+  return (time >= '23:00' && time <= '23:45') || (time >= '01:20' && time <= '02:00');
 }
 
 /**

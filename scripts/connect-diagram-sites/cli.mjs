@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { collect, QUERIES } from './evidence.mjs';
 import { check, fill, undo } from './fill.mjs';
-import { makePlan } from './plan.mjs';
+import { makePlan, withListedSites } from './plan.mjs';
 
 // These files name sites. They stay on this computer, outside the repository.
 const FOLDER = join(homedir(), '.local/share/zenuml/connect-diagram-sites');
@@ -15,7 +15,7 @@ const RECORD = file('record.jsonl');
 const INSTALL_LISTS = join(homedir(), '.claude/cache/forge-installs');
 const USAGE = `Usage: cli.mjs collect [--read]
        cli.mjs plan --licenses <Marketplace licence export.json>
-       cli.mjs fill [--execute --max-rows <number>]
+       cli.mjs fill [--app-id <number> ...] [--execute --max-rows <number>]
        cli.mjs check
        cli.mjs undo [--app-id <number>] [--execute]`;
 
@@ -45,11 +45,10 @@ function number(value, name) {
   return Number(value);
 }
 
-/** Domains with a cloudId from the saved Forge install lists. */
-async function listedSites() {
+/** The rows of all saved Forge install lists. */
+async function listed() {
   const { readInstallHistory } = await import('../delete-site-data/installs.mjs');
-  const rows = Object.values(readInstallHistory(INSTALL_LISTS)).flat().flatMap((list) => list.rows).filter(({ cloudId, site }) => cloudId && site);
-  return [...new Map(rows.map(({ cloudId, site }) => [`${cloudId} ${site}`, { cloudId, clientDomain: site }])).values()];
+  return Object.values(readInstallHistory(INSTALL_LISTS)).flat().flatMap((list) => list.rows);
 }
 
 const COMMANDS = {
@@ -65,14 +64,14 @@ const COMMANDS = {
   async plan({ licenses }) {
     if (!licenses) throw new Error('--licenses needs a file.');
     const evidence = readJson(file('evidence.json'));
-    const plan = makePlan({ ...evidence, sites: [...evidence.sites, ...await listedSites()] }, readJson(licenses));
+    const plan = makePlan({ ...evidence, sites: withListedSites(evidence.sites, await listed()) }, readJson(licenses));
     save('plan.json', plan);
     console.log(JSON.stringify(plan.totals, null, 2));
   },
-  async fill({ execute, 'max-rows': maxRows }) {
+  async fill({ execute, 'max-rows': maxRows, 'app-id': ids }) {
     const limit = execute ? number(maxRows, '--max-rows') : undefined;
     const plan = readJson(file('plan.json'));
-    console.log(await fill({ plan, record, execute, maxRows: limit, db: execute ? await database({ write: true }) : undefined }));
+    console.log(await fill({ plan, record, appIds: ids?.map((id) => number(id, '--app-id')), execute, maxRows: limit, db: execute ? await database({ write: true }) : undefined }));
     if (!execute) console.log('Nothing was written.');
   },
   async check() {
@@ -80,8 +79,9 @@ const COMMANDS = {
     console.log(JSON.stringify(result, null, 2));
     if (!result.ok) process.exitCode = 1;
   },
-  async undo({ execute, 'app-id': appId }) {
-    const only = appId === undefined ? undefined : number(appId, '--app-id');
+  async undo({ execute, 'app-id': ids = [] }) {
+    if (ids.length > 1) throw new Error('undo takes one --app-id.');
+    const only = ids.length === 0 ? undefined : number(ids[0], '--app-id');
     console.log(await undo({ lines: lines(), record, execute, appId: only, db: execute ? await database({ write: true }) : undefined }));
     if (!execute) console.log('Nothing was written.');
   },
@@ -90,7 +90,7 @@ const COMMANDS = {
 try {
   const { values, positionals: [command, ...rest] } = parseArgs({
     allowPositionals: true,
-    options: { read: { type: 'boolean' }, execute: { type: 'boolean' }, licenses: { type: 'string' }, 'max-rows': { type: 'string' }, 'app-id': { type: 'string' } },
+    options: { read: { type: 'boolean' }, execute: { type: 'boolean' }, licenses: { type: 'string' }, 'max-rows': { type: 'string' }, 'app-id': { type: 'string', multiple: true } },
   });
   if (!Object.hasOwn(COMMANDS, command ?? '') || rest.length > 0) throw new Error(USAGE);
   await COMMANDS[command](values);

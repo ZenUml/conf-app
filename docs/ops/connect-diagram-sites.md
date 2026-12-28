@@ -14,6 +14,8 @@ node scripts/connect-diagram-sites/cli.mjs check                         # reads
 node scripts/connect-diagram-sites/cli.mjs undo [--app-id 7] [--execute] # sets the cloudId back to empty
 ```
 
+`fill` also takes `--app-id`, once for each installation, to write only these.
+
 The evidence, the plan and the record name sites. They are in `~/.local/share/zenuml/connect-diagram-sites/`; keep them out of this repository.
 
 ## What proves a site
@@ -36,6 +38,7 @@ Everything else stays empty, with a reason:
 |---|---|
 | `only-domain` | Conditions 1 to 4 are true, but there is no second record |
 | `no-site` | No record has the domain |
+| `site-not-recorded` | A Forge installation had the domain, and neither its row nor the install lists (by installation ID) say which site it is |
 | `two-sites` | The domain names two sites |
 | `site-had-other-domain`, `tenant-had-other-domain` | A rename is possible; the domain may have changed hands |
 | `domain-shared` | Two clientKeys had the domain |
@@ -66,7 +69,7 @@ Every statement goes through an index or a key; the tests check the query plans.
 | Size | A page of 200 or 500 rows; about 500 diagrams, or one larger installation | 50 rows |
 | Pause | 1 second | 2 seconds |
 
-The run stops, and does not repeat the statement, when one statement reads more than 10,000 rows or takes more than 1 second, when D1 reports an error or no figures, in the release windows (23:00 to 23:45 and 00:20 to 01:00 in Melbourne), and at `--max-rows`. A fill also stops when the evidence is older than a day or when an installation does not have the number of diagrams in the plan.
+The run stops, and does not repeat the statement, when one statement reads more than 10,000 rows or takes more than 1 second, when D1 reports an error or no figures, in the release windows (23:00 to 23:45 and 01:20 to 02:00 in Melbourne), and at `--max-rows`. A fill also stops when the evidence is older than a day or when an installation does not have the number of diagrams in the plan.
 
 A write changes a row that also holds the diagram body, so SQLite writes the body again. That is why a batch is small.
 
@@ -74,7 +77,7 @@ A write changes a row that also holds the diagram body, so SQLite writes the bod
 
 1. `collect --read`, a fresh licence export, `plan`. Look at the totals and the held reasons.
 2. Check a sample of the planned installations by hand before the first write.
-3. `fill --execute --max-rows 200`, then `check`. Look at the database for a day.
+3. `fill --app-id <number> --execute --max-rows 200` for a few installations, our own first (repeat `--app-id`), then `check`. Look at the database for a day.
 4. Repeat with a larger limit. The same command continues where the last run stopped; collect again when the evidence is a day old.
 5. After each run, `check` must report `ok: true` for all installations that are complete. It compares, from the index alone, the number of filled and empty rows with the plan.
 

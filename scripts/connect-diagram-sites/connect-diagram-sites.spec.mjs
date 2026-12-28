@@ -7,7 +7,7 @@ import { deleteSiteData } from '../delete-site-data/delete.mjs';
 import { collect, QUERIES } from './evidence.mjs';
 import { inReleaseWindow } from './careful.mjs';
 import { check, fill, undo } from './fill.mjs';
-import { makePlan } from './plan.mjs';
+import { makePlan, withListedSites } from './plan.mjs';
 
 const LITE = 'com.zenuml.confluence-addon-lite';
 const FULL = 'com.zenuml.confluence-addon';
@@ -63,6 +63,7 @@ describe('an old installation is held back', () => {
     ['the tenant was renamed', 'tenant-had-other-domain', { tenants: [{ clientKey: 'tenant-1', baseUrl: 'https://example-new.atlassian.net/wiki' }] }, [licence()]],
     ['one of its diagrams was viewed at another site', 'viewed-at-other-site', { views: [viewed(A, 9), viewed(B, 1)] }, [licence()]],
     ['the domain is damaged', 'damaged', { installs: [{ ...evidence().installs[0], clientDomain: 'https://' }] }, [licence()]],
+    ['an installation on the domain has no site on record', 'site-not-recorded', { sites: [site(A, 'example-a'), site(null, 'example-a')] }, [licence()]],
     ['a cloudId on record is damaged', 'damaged', { sites: [site('undefined', 'example-a')] }, []],
   ])('when %s', (_name, reason, change, licences) => {
     const { fills, held } = plan(change, licences);
@@ -75,6 +76,21 @@ describe('an old installation is held back', () => {
     const { totals, held } = plan({ installs, diagrams: [{ appId: 7, diagrams: 12 }, { appId: 8, diagrams: 5 }, { appId: 9, diagrams: 0 }] });
     expect(held).toEqual([{ appId: 8, reason: 'no-site', diagrams: 5 }]);
     expect(totals).toEqual({ installs: 2, diagrams: 17, fill: { installs: 1, diagrams: 12 }, held: { 'no-site': { installs: 1, diagrams: 5 } } });
+  });
+
+  it('unless a Forge install list has the site of the installation that has none on record', () => {
+    const sites = [{ cloudId: A, clientDomain: 'example-a' }, { installationId: 'i1', cloudId: null, clientDomain: 'example-a' }];
+    const row = (id, cloudId) => ({ id, cloudId, site: 'example-other.atlassian.net' });
+    const result = (...rows) => {
+      const { fills, held } = plan({ sites: withListedSites(sites, rows).filter(({ clientDomain }) => clientDomain === 'example-a') });
+      return held[0]?.reason ?? fills[0].cloudId;
+    };
+    expect(result(row('i1', A))).toBe(A);
+    expect(result(row('i1', B))).toBe('two-sites');
+    expect(result(row('i2', A))).toBe('site-not-recorded');
+    expect(result(row('i1', A), row('i1', B))).toBe('site-not-recorded');
+    // The lists are also records of the domains themselves.
+    expect(withListedSites([], [row('i1', A), row('i1', A), row('i2', undefined)])).toEqual([{ cloudId: A, clientDomain: 'example-other.atlassian.net' }]);
   });
 
   it('refuses the app ID of a Forge app', () => {
@@ -91,7 +107,9 @@ const ROWS = [
   ['AppInstance', { appId: 8, clientKey: 'tenant-2', clientDomain: 'example-b', addonKey: LITE, createdAt: '2025-06-10 08:00:00', seed: 8 }],
   ['ClientInstallation', { key: LITE, clientKey: 'tenant-1', baseUrl: 'https://example-a.atlassian.net/wiki', sharedSecret: 'top-secret', seed: 1 }],
   ['AtlassianInstance', { cloudId: A, clientDomain: 'example-a.atlassian.net', seed: 1 }],
-  ['ForgeInstallation', { installationId: 'i1', cloudId: A, clientDomain: 'example-a', appId: FORGE, seed: 1 }],
+  ['ForgeInstallation', { installationId: 'i1', cloudId: A, clientDomain: 'example-a', appId: FORGE, context: `ari:cloud:confluence::site/${A}`, seed: 1 }],
+  // An old row: only `context` has the site.
+  ['ForgeInstallation', { installationId: 'i2', cloudId: null, clientDomain: 'example-a', appId: FORGE, context: `ari:cloud:confluence::site/${A}`, seed: 2 }],
   ...Array.from({ length: 12 }, (_, i) => diagram(`${100 + i}`, 7)),
   ...[100, 101, 102, 103].map((id) => view(A, `${id}`)),
   diagram('100', FORGE), diagram('100', 8), diagram('300', FORGE, { cloudId: A, savedCloudId: A }), diagram('301', FORGE, { cloudId: A }),
@@ -136,6 +154,13 @@ describe('collecting the evidence', () => {
     }
   });
 
+  it('takes the site of a Forge installation from its context, and keeps a row that has none', async () => {
+    await insert(db, 'ForgeInstallation', { installationId: 'i3', cloudId: null, clientDomain: 'example-a', appId: FORGE, context: 'damaged', seed: 3 }).run();
+    const found = await collect(measured(db), quick);
+    expect(found.sites.map(({ installationId, cloudId }) => [installationId, cloudId])).toEqual([[undefined, A], ['i1', A], ['i2', A], ['i3', null]]);
+    expect(makePlan(found, []).held).toMatchObject([{ appId: 7, reason: 'site-not-recorded' }, { appId: 8 }]);
+  });
+
   it('reads every page', async () => {
     const more = Array.from({ length: 450 }, (_, i) => insert(db, 'AppInstance', { appId: 1000 + i, clientKey: `t${i}`, clientDomain: `example-${i}`, seed: i }));
     await db.batch(more);
@@ -159,7 +184,7 @@ describe('collecting the evidence', () => {
 
 it.each([
   ['2026-12-28T11:59:00Z', false], ['2026-12-28T12:00:00Z', true], ['2026-12-28T12:45:00Z', true], ['2026-12-28T12:46:00Z', false],
-  ['2026-12-28T13:19:00Z', false], ['2026-12-28T13:20:00Z', true], ['2026-12-28T14:00:00Z', true], ['2026-12-28T14:01:00Z', false], ['2026-07-01T13:10:00Z', true],
+  ['2026-12-28T14:19:00Z', false], ['2026-12-28T14:20:00Z', true], ['2026-12-28T15:00:00Z', true], ['2026-12-28T15:01:00Z', false], ['2026-07-01T13:10:00Z', true],
 ])('%s is in a release window: %s', (at, expected) => expect(inReleaseWindow(Date.parse(at))).toBe(expected));
 
 describe('filling', () => {
@@ -191,6 +216,15 @@ describe('filling', () => {
     expect(await allRows(db)).toEqual(after);
     expect((await run(undo, { lines: records, execute: true })).result).toEqual({ executed: true, installs: 1, rows: 12 });
     expect(await allRows(db)).toEqual(before);
+  });
+
+  it('writes only the installations that are named, and refuses one that is not in the plan', async () => {
+    const plan = await planned();
+    plan.fills.push({ appId: 8, cloudId: B, diagrams: 1, proof: ['views'] });
+    expect((await run(fill, { plan, appIds: [8] })).result).toEqual({ executed: false, installs: 1, rows: 1 });
+    expect((await run(fill, { plan, appIds: [8], execute: true })).result).toEqual({ executed: true, installs: 1, rows: 1 });
+    expect((await db.prepare('SELECT appId, cloudId FROM CustomContent WHERE appId IN (7, 8) AND cloudId IS NOT NULL').all()).results).toEqual([{ appId: 8, cloudId: B }]);
+    await expect(run(fill, { plan, appIds: [8, 9], execute: true })).rejects.toThrow('not in the plan');
   });
 
   it('continues after a stop and does not count rows twice', async () => {

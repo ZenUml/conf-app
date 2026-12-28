@@ -161,7 +161,8 @@ for the site through Forge or Marketplace. AsyncAPI, gaps and failures leave an 
 Observed behavior totals use `≥N` at the existing left number position, with a matching label at the prior
 week's gray bar tip. Both totals measure the number of sites demonstrably reaching the step. A bar can use a
 compact bound such as `≥1B` for unusually large values. A cohort with no positives shows `Not seen` only when
-all its scoped sites were successfully read; otherwise it shows a dash. For a nonzero observed count, the
+all its scoped sites were successfully read; otherwise it shows a dash. A known week with no new site shows `0` in every step (status
+`exact`): there is no site to observe. For a nonzero observed count, the
 current value includes a parenthesized percentage bound against the verified Installed count. Round down
 with integer division. When Installed is unavailable, the percentage uses a dash. Large bounds can use a
 compact count so the full percentage stays legible in its existing cell. The date legend and right-hand
@@ -215,6 +216,10 @@ State is in `~/.local/share/remarkable-board/health-notify.json` and survives re
 night is normal, so only a gap that is still there after 09:30, or that starts in the day, is sent. A missing
 sample time and every other finding count around the clock. `health.json` and the log are the same day and night.
 The command is not run while the server is stopped or the Mac is asleep.
+
+On the cloud host there is no server: each `cloud_render.py` run does the same check, writes
+`ink-display/.cloud-out/health.json`, keeps `.cloud-out/health-notify.json` and waits for the command before it
+exits. It expects a token cell for Claude and Codex, and for Cursor only when the Cursor CLI is logged in.
 
 ## Section data (the contract between sources and layout)
 

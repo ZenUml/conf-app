@@ -100,6 +100,15 @@ class Store:
         age = self._age(name, now)
         return age is None or age > STALE_FACTOR * INTERVALS[name]
 
+    def turns(self) -> dict:
+        """Who was tried when and who still hits a quota, for a caller that starts a new process each run."""
+        return {"attempts": {name: at.isoformat() for name, at in self._attempts.items()},
+                "limited": sorted(self._limited)}
+
+    def restore_turns(self, saved: dict) -> None:
+        self._attempts = {name: datetime.fromisoformat(at) for name, at in (saved.get("attempts") or {}).items()}
+        self._limited = set(saved.get("limited") or [])
+
     def cooldown_until(self, group: str) -> datetime | None:
         cooldown = self._cooldowns.get(group)
         return cooldown[0] if cooldown else None

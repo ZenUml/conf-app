@@ -19,6 +19,8 @@ CACHE = HOME / "macro-feed.json"
 BRIDGE = HOME / "macro-activity-bridge.json"
 GAPS = HOME / "macro-feed-gaps.json"
 KEYCHAIN = HOME / "bin/macro-dashboard-keychain"
+# Hosts without a Keychain: MACRO_DASHBOARD_READ_TOKEN=... in an owner-only file. The helper wins when installed.
+TOKEN_FILE = HOME / "macro-dashboard.env"
 HOST = "conf-lite.zenuml.com"
 PRODUCT_START = {
     "diagramly": "2026-12-21T11:16:59.271Z",
@@ -50,10 +52,20 @@ def midnight(day: dt.date) -> dt.datetime:
     return dt.datetime.combine(day, dt.time(), SYDNEY).astimezone(UTC)
 
 
+def read_token() -> str:
+    if not KEYCHAIN.exists() and TOKEN_FILE.exists():
+        for line in TOKEN_FILE.read_text().splitlines():
+            key, _, value = line.strip().removeprefix("export ").partition("=")
+            if key == "MACRO_DASHBOARD_READ_TOKEN":
+                return value.strip().strip("'\"")
+        return ""
+    result = subprocess.run([str(KEYCHAIN), "read"], capture_output=True, check=True, timeout=6)
+    return result.stdout.decode().strip()
+
+
 def keychain_reader():
     try:
-        result = subprocess.run([str(KEYCHAIN), "read"], capture_output=True, check=True, timeout=6)
-        token = result.stdout.decode().strip()
+        token = read_token()
         if not token or any(c in token for c in "\r\n"):
             raise ValueError("invalid credential")
     except (OSError, ValueError, subprocess.SubprocessError):
@@ -251,8 +263,8 @@ def read_gaps(path=GAPS):
     return gaps
 
 
-def load(history, now, first_day, sites):
-    products, errors = refresh(now, first_day, sites)
+def load(history, now, first_day, sites, path=CACHE):
+    products, errors = refresh(now, first_day, sites, path)
     try:
         gaps = read_gaps()
     except (OSError, ValueError, KeyError, TypeError, AttributeError):

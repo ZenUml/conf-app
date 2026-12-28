@@ -17,7 +17,8 @@ Usage:
     python3 macro_count.py --domain example-tenant --no-d1   # skip the slow source
     python3 macro_count.py --domain example-tenant --days 30
 
-Run from the conf-app project root (so .env.mixpanel and wrangler config resolve).
+Run from the conf-app project root (so the wrangler config resolves). Mixpanel is
+read through Raw Export with mp_events.required_credentials().
 Each source is independent: if one fails or is skipped, the others still print.
 """
 
@@ -27,14 +28,12 @@ import json
 import os
 import subprocess
 import sys
-import tempfile
 import urllib.request
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "mixpanel", "scripts"))
-try:
-    from sampling_boundary import boundary_note  # noqa: E402
-except ImportError:
-    boundary_note = None
+import mp_events  # noqa: E402
+import mp_export  # noqa: E402
+from sampling_boundary import boundary_note  # noqa: E402
 
 # Mixpanel tracking started here — no point asking for data before it.
 TRACKING_START = dt.date(2026, 4, 18)
@@ -198,75 +197,32 @@ def fetch_d1(bare_domain):
 # --------------------------------------------------------------------------- #
 # Source 3: Mixpanel (distinct macro_uuid VIEWED in last N days, space KEY)
 # --------------------------------------------------------------------------- #
-def build_jql(bare_domain, from_date, to_date):
-    # Distinct macro_uuid per confluence_space: group by [space, uuid], then
-    # count the groups per space. Both event names cover the 2026-04 rename
-    # window; the dedupe across names is implicit (same uuid -> one group).
-    return f"""
-function main() {{
-  return Events({{
-    from_date: '{from_date}',
-    to_date: '{to_date}',
-    event_selectors: [{{event: 'macro_viewed'}}, {{event: 'view_macro'}}]
-  }})
-  .filter(e => e.properties.client_domain == '{bare_domain}')
-  .filter(e => e.properties.macro_uuid && e.properties.macro_uuid != 'unknown_macro_uuid')
-  .filter(e => e.properties.confluence_space && e.properties.confluence_space != 'unknown_space' && e.properties.confluence_space != 'no_space_context')
-  .groupBy(['properties.confluence_space', 'properties.macro_uuid'], mixpanel.reducer.count())
-  .groupBy([r => r.key[0]], mixpanel.reducer.count());
-}}
-""".strip()
-
-
-def find_mp_query():
-    here = os.path.dirname(os.path.abspath(__file__))
-    candidates = [
-        os.path.join(here, "..", "..", "mixpanel", "scripts", "mp_query.py"),
-        os.path.expanduser(
-            "~/workspaces/zenuml/conf-app/.claude/skills/mixpanel/scripts/mp_query.py"
-        ),
-    ]
-    for c in candidates:
-        if os.path.exists(c):
-            return os.path.abspath(c)
-    return None
-
-
-def fetch_mixpanel(bare_domain, days):
+def fetch_mixpanel(bare_domain, days, today=None):
+    """Distinct macro_uuid per confluence_space over both view event names, in project days."""
     result = {"spaces": {}, "error": None, "window": None}
-    mp = find_mp_query()
-    if not mp:
-        result["error"] = "mp_query.py not found (mixpanel skill missing)"
-        return result
-    today = dt.date.today()
-    from_date = max(today - dt.timedelta(days=days), TRACKING_START)
-    result["window"] = f"{from_date.isoformat()}..{today.isoformat()}"
-    jql = build_jql(bare_domain, from_date.isoformat(), today.isoformat())
-    tmp = None
+    today = today or mp_export.project_today()
+    first = max(today - dt.timedelta(days=days), TRACKING_START)
+    result["window"] = f"{first.isoformat()}..{today.isoformat()}"
+
+    def fold(rows):
+        spaces = {}
+        for row in rows:
+            p = row["properties"]
+            uuid, space = p.get("macro_uuid"), p.get("confluence_space")
+            if (p.get("client_domain") == bare_domain and uuid and uuid not in UNKNOWN_UUID
+                    and space and space not in UNKNOWN_SPACE):
+                spaces.setdefault(space, set()).add(uuid)
+        return spaces
+
     try:
-        with tempfile.NamedTemporaryFile(
-            "w", suffix=".js", delete=False
-        ) as f:
-            f.write(jql)
-            tmp = f.name
-        proc = subprocess.run(
-            [sys.executable, mp, "--file", tmp],
-            capture_output=True, text=True, timeout=300,
-        )
-        if proc.returncode != 0:
-            raise RuntimeError(proc.stderr.strip() or "mp_query failed")
-        rows = json.loads(proc.stdout)
-        # rows: [{"key": ["ENG"], "value": 42}, ...]
-        for r in rows:
-            key = r["key"][0] if isinstance(r.get("key"), list) else r.get("key")
-            if key in UNKNOWN_SPACE:
-                continue
-            result["spaces"][key] = r["value"]
-    except Exception as e:  # noqa: BLE001
+        seen = {}
+        for chunk in mp_export.fetch_chunks(first, today, fold, events=["macro_viewed", "view_macro"],
+                                            where=mp_events.equality("client_domain", bare_domain)):
+            for space, uuids in chunk.items():
+                seen.setdefault(space, set()).update(uuids)
+        result["spaces"] = {space: len(uuids) for space, uuids in seen.items()}
+    except Exception as e:  # noqa: BLE001 - the other sources still print
         result["error"] = str(e)
-    finally:
-        if tmp and os.path.exists(tmp):
-            os.unlink(tmp)
     return result
 
 
@@ -284,14 +240,13 @@ def print_report(bare, full, kv, kv_errors, d1, mp):
     print("## Per-space (KV inventory + Mixpanel 90d distinct MACROS viewed)\n")
     if mp.get("window"):
         print(f"_Mixpanel window: {mp['window']} (clamped to tracking start)_\n")
-        if boundary_note:
-            _from, _to = mp["window"].split("..")
-            note = boundary_note(["macro_viewed"], _from, _to)
-            if note:
-                print(f"_{note} Distinct macros viewed is a lower bound._\n")
+        _from, _to = mp["window"].split("..")
+        note = boundary_note(["macro_viewed"], _from, _to)
+        if note:
+            print(f"_{note} Distinct macros viewed is a lower bound._\n")
     if all_keys:
-        # NOT a user count: the JQL groups by [space, macro_uuid] and counts the
-        # groups, so this is how many DISTINCT MACROS were viewed in the space.
+        # NOT a user count: this counts distinct macro_uuid
+        # per space, so this is how many DISTINCT MACROS were viewed in the space.
         # A column reading 383 next to 89 actual viewers is normal. For people,
         # query Mixpanel directly: macro_viewed unique, broken down by
         # confluence_space. (Misread as a user count on 2026-08-07, nearly

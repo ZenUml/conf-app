@@ -1,8 +1,7 @@
-"""Which scripts still depend on JQL, which Mixpanel refuses for our service accounts.
+"""No script may use JQL: Mixpanel refuses it for our service accounts.
 
 The refusal (403 jql_identity_not_allowed) was found one consumer at a time, as each
-script failed. This list is every consumer that is left, so a new one fails CI and a
-ported one has to be taken off.
+script failed. All of them now read through Raw Export or the Query API.
 """
 
 import os
@@ -12,24 +11,12 @@ import unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../.."))
 
-# Do not add to this list: use `mp_query.py count` / `raw` (references/read-only-cli.md).
-STILL_ON_JQL = {
-    ".claude/skills/detect-bypassers/scripts/detect_bypassers.py",
-    ".claude/skills/macro-count/scripts/macro_count.py",
-    ".claude/skills/mixpanel/scripts/graph_compressed_swr_cases.py",
-    ".claude/skills/mixpanel/scripts/mp_schema.py",
-    ".claude/skills/mixpanel/scripts/team_share_outcome.py",
-}
-
-# The shared runner itself.
-RUNNER = ".claude/skills/mixpanel/scripts/mp_query.py"
-
 CODE = (".py", ".sh", ".js", ".mjs", ".ts", ".yml", ".yaml")
 TEST_FILE = re.compile(r"(^|/)test_|_test\.|\.(spec|test|node-test)\.")
 
 
 def uses_jql(text):
-    """True when the source calls JQL: the shared runner, the endpoint, or mp_query.py's JQL flags."""
+    """True when the source calls JQL: a run_jql runner, the endpoint, or the old mp_query.py JQL flags."""
     if re.search(r"\brun_jql\s*\(|api/2\.0/jql", text):
         return True
     return "mp_query" in text and bool(re.search(r"""["'\s]--(script|file)\b""", text))
@@ -39,7 +26,7 @@ def jql_dependents():
     tracked = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, text=True, check=True)
     found = set()
     for path in tracked.stdout.split("\0"):
-        if not path.endswith(CODE) or path == RUNNER or TEST_FILE.search(path):
+        if not path.endswith(CODE) or TEST_FILE.search(path):
             continue
         full = os.path.join(ROOT, path)
         if not os.path.isfile(full):
@@ -64,14 +51,9 @@ class JqlDependentsTest(unittest.TestCase):
                        'parser.add_argument("--file")'):
             self.assertFalse(uses_jql(source), source)
 
-    def test_no_new_script_depends_on_jql(self):
-        new = sorted(jql_dependents() - STILL_ON_JQL)
-        self.assertEqual(new, [], "Mixpanel refuses JQL for our service accounts; read through "
-                                  "`mp_query.py count` or `raw` instead.")
-
-    def test_a_ported_script_is_taken_off_the_list(self):
-        stale = sorted(STILL_ON_JQL - jql_dependents())
-        self.assertEqual(stale, [], "These no longer call JQL; remove them from STILL_ON_JQL.")
+    def test_no_script_depends_on_jql(self):
+        self.assertEqual(sorted(jql_dependents()), [], "Mixpanel refuses JQL for our service accounts; "
+                                                       "read through `mp_query.py count` or `raw` instead.")
 
 
 if __name__ == "__main__":

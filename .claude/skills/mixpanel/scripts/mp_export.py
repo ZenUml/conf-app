@@ -20,6 +20,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from zoneinfo import ZoneInfo
 
 import mp_events
 
@@ -96,6 +97,19 @@ def split_days(first, last, size=CHUNK_DAYS):
         out.append((first, stop))
         first = stop + dt.timedelta(days=1)
     return out
+
+
+def project_today(now=None):
+    """Today in the project time zone."""
+    return (now or dt.datetime.now(dt.timezone.utc)).astimezone(ZoneInfo(PROJECT_TZ)).date()
+
+
+def fetch_chunks(first, last, fold, **request):
+    """fetch_days over first..last in CHUNK_DAYS requests: one fold result per chunk.
+
+    A retried request runs its fold again, so a fold builds and returns its own result."""
+    for start, stop in split_days(first, last):
+        yield fetch_days(start, stop, fold, **request)
 
 
 def fetch_days(first, last, fold, events=None, where=None, now=None):

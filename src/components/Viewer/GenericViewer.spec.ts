@@ -3199,11 +3199,47 @@ describe('GenericViewer (chrome-less)', () => {
       expect(wrapper.text()).toContain('Contact support')
     })
 
+    async function mountSignedIn(accountId: string | undefined) {
+      const previous = forgeRuntime.forgeContext
+      forgeRuntime.forgeContext = { ...window.forgeGlobal!.forgeContext, accountId } as any
+      try {
+        const wrapper = mountViewer()
+        await flushPromises()
+        return wrapper
+      } finally {
+        forgeRuntime.forgeContext = previous
+      }
+    }
+
+    it.each([
+      ['signed-in reader', 'reader-1', 'Ask the author of this page to check it.'],
+      ['anonymous reader', undefined, 'Log in to Confluence, then open this page again.'],
+    ])('tells a %s where the diagram may be, with no retry, on a 404', async (_who, accountId, action) => {
+      store.state.viewerLoadState = 'failed_with_source'
+      store.state.loadError = { directFetchStatus: 'not_found', httpStatus: 404 }
+      const wrapper = await mountSignedIn(accountId)
+      expect(wrapper.text()).toContain('This diagram may be stored on another page or site.')
+      expect(wrapper.text()).toContain(action)
+      expect(wrapper.text()).not.toContain('permission')
+      expect(wrapper.find('[data-testid="load-failed-retry"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="load-failed-support-link"]').exists()).toBe(true)
+    })
+
+    it('keeps Try again when the reader is rate limited', async () => {
+      store.state.viewerLoadState = 'failed_with_source'
+      store.state.loadError = { directFetchStatus: 'other_error', httpStatus: 429 }
+      const wrapper = await mountSignedIn('reader-1')
+      expect(wrapper.text()).toContain("Confluence couldn't load this diagram just now.")
+      expect(wrapper.text()).not.toContain('another page or site')
+      expect(wrapper.find('[data-testid="load-failed-retry"]').exists()).toBe(true)
+    })
+
     it('renders only Contact support for failed_without_source', () => {
       store.state.viewerLoadState = 'failed_without_source'
       vi.mocked(getForgeCustomContentId).mockReturnValueOnce(undefined)
       const wrapper = mountViewer()
-      expect(wrapper.text()).toContain('The diagram data is no longer available')
+      expect(wrapper.text()).toContain("This diagram isn't available")
+      expect(wrapper.text()).toContain('This diagram may be stored on another page or site.')
       expect(wrapper.text()).not.toContain('Try again')
       expect(wrapper.find('[data-testid="load-failed-support-link"]').exists()).toBe(true)
     })

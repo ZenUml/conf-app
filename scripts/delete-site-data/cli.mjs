@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { completedDeletions, runDaily } from './daily.mjs';
-import { deleteSiteData } from './delete.mjs';
+import { countWithoutSite, deleteSiteData } from './delete.mjs';
 import { readCurrentInstalls, readInstallHistory } from './installs.mjs';
 import { productionEnv } from './production.mjs';
 import { report, reportDaily } from './report.mjs';
@@ -60,16 +60,17 @@ async function main() {
     await daily(values);
     return;
   }
+  const env = fullAccess();
   const result = await deleteSiteData({
     cloudId: positionals[0],
     execute: values.execute,
     customerRequested: values['customer-requested'],
-    env: fullAccess(),
+    env,
     readInstalls,
     history: readInstallHistory(SNAPSHOTS),
     record,
   });
-  report(result);
+  report({ ...result, withoutSite: await countWithoutSite(env.DB) });
   if (result.remaining) console.log(`  Record: ${RECORD}`);
   else console.log(result.refusals.length > 0 ? '  Nothing was deleted.' : '  Nothing was deleted. Add --execute to delete.');
   if (result.refusals.length > 0) process.exitCode = 1;

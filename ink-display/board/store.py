@@ -5,7 +5,8 @@ A failed fetch keeps the last good file and records the error.
 Sections that share one rate-limited API form a cooldown group. An error whose `cooldown_group` names that
 group (for example sources.mpapi.MixpanelUnavailable on a Mixpanel 429 or 403) stops every section of the
 group for COOLDOWN_SECONDS, doubling up to COOLDOWN_MAX_SECONDS, instead of the per-section 60 s retry.
-A success in the group resets the backoff.
+The backoff resets on a success once no section of the group is still failing that way. Due sections are
+tried least recently tried first, so one that keeps failing cannot starve the rest of its group.
 """
 from __future__ import annotations
 
@@ -30,6 +31,7 @@ class Store:
         self.errors: dict[str, str] = {}
         self._attempts: dict[str, datetime] = {}
         self._cooldowns: dict[str, tuple[datetime, int]] = {}  # group -> (until, last backoff seconds)
+        self._limited: set[str] = set()  # sections whose last try raised their group's cooldown error
 
     def _path(self, name: str) -> Path:
         return self.dir / f"{name}.json"
@@ -114,7 +116,9 @@ class Store:
     def refresh_due(self, fetchers: dict, now: datetime) -> set[str]:
         """Call each due fetcher; return the names whose data changed."""
         changed = set()
-        for name, fetch in fetchers.items():
+        # Least recently tried first: a section that keeps hitting the quota cannot hold its group's only
+        # request after each cooldown.
+        for name, fetch in sorted(fetchers.items(), key=lambda item: self._attempts.get(item[0], datetime.min)):
             if name not in INTERVALS or not self.due(name, now):
                 continue
             last = self._attempts.get(name)
@@ -127,13 +131,18 @@ class Store:
             try:
                 data = fetch()
             except Exception as error:  # keep the last good file
+                self._limited.discard(name)
                 self.errors[name] = f"{type(error).__name__}: {error}"
                 group = getattr(error, "cooldown_group", None)
                 if group and COOLDOWN_GROUPS.get(name) == group:
+                    self._limited.add(name)
                     self._start_cooldown(group, now)
                 continue
             self.errors.pop(name, None)
-            self._cooldowns.pop(COOLDOWN_GROUPS.get(name, ""), None)
+            self._limited.discard(name)
+            group = COOLDOWN_GROUPS.get(name, "")
+            if not any(COOLDOWN_GROUPS[other] == group for other in self._limited):
+                self._cooldowns.pop(group, None)
             self.save(name, data, now)
             if data != before:
                 changed.add(name)

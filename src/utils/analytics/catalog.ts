@@ -1422,6 +1422,9 @@ export type AnalyticsEventName =
   // "Add a diagram" clicked. Splits from byline_editor_deeplinked so an
   // intent-to-create that fails to route is still visible.
   | "byline_create_clicked"
+  // A type picked in the empty panel: it swaps the large example and does not
+  // open the editor. `macro_type` is the previewed type.
+  | "byline_example_previewed"
   // The modal routed the user to the page editor (router.navigate). Phase 1's
   // create path ends here: the macro itself is inserted with the editor's own
   // insert menu. North star = a first-ever macro_create_succeeded by an
@@ -2474,6 +2477,13 @@ export type AnalyticsEventName =
   // and later pastes in that editor session are no longer moved.
   | "diagram_paste_handled"
   | "diagram_paste_move_undone"
+  // A whole Mermaid or PlantUML diagram pasted into the untouched example of a
+  // new diagram replaces the example (`macro_type` says which). `diagram_example_replaced` fires once per such paste
+  // (`has_markdown_fence`, `paste_chars`; never the pasted text), and
+  // `diagram_example_restored` when the user clicks Undo on the toast that
+  // follows. Keyboard undo is not counted.
+  | "diagram_example_replaced"
+  | "diagram_example_restored"
   // Confluence Home page "Create a diagram" card (confluence:homepageFeed —
   // see manifest.yml). The only onboarding surface a non-admin end user
   // encounters without first inserting a macro; the pre-existing

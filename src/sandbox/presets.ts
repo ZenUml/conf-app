@@ -119,6 +119,16 @@ export const SANDBOX_PRESETS: Record<string, SandboxPreset> = {
     diagramType: 'graph',
     customContentId: 'fake-content-id-diagram-graph',
   },
+  // Smaller than its box, so a drag cannot move it (tests/export-modal).
+  'graph-small-fullscreen': {
+    id: 'graph-small-fullscreen',
+    label: 'Graph – Fullscreen viewer, small graph',
+    group: 'Graph',
+    moduleKey: 'zenuml-graph-macro',
+    macroMode: 'fullscreen',
+    diagramType: 'graph',
+    customContentId: 'fake-content-id-diagram-graph-small',
+  },
   'graph-edit': {
     id: 'graph-edit',
     label: 'Graph – Editor',

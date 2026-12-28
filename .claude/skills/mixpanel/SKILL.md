@@ -35,7 +35,7 @@ Section comments in `types.ts` are organisational, not authoritative — `conflu
 | Situation | Path |
 |---|---|
 | **Interactive session** (you, a normal turn) | claude.ai Mixpanel MCP `mcp__claude_ai_Mixpanel__*`. Call **`Get-Business-Context` first** with `project_id=3373228` (it returns the internal-domain list, event semantics, and known traps for free), then `Run-Query` / `Get-Events`. |
-| **Headless on the Mac / scheduled / reproducible** | `scripts/mp_query.py query` for Mixpanel Segmentation totals, `count` for Raw-based splits, `raw` for JSONL reconciliation. All three use only `SA_Local_Query` via noninteractive macOS Keychain. Run them with `/opt/homebrew/bin/python3`: in the 2026-12-21 scheduled run `/usr/bin/python3` could not read the Keychain (`-25293`). Read the [CLI runbook](references/read-only-cli.md) before first use. |
+| **Headless / scheduled / reproducible** | `scripts/mp_query.py query` for Mixpanel Segmentation totals, `count` for Raw-based splits, `raw` for JSONL reconciliation. All three use a service account: on macOS only `SA_Local_Query` via the noninteractive Keychain, elsewhere `MIXPANEL_SA_USER` + `MIXPANEL_SA_SECRET` from the environment or `.env.mixpanel`. On the Mac run them with `/opt/homebrew/bin/python3`: in the 2026-12-21 scheduled run `/usr/bin/python3` could not read the Keychain (`-25293`). Read the [CLI runbook](references/read-only-cli.md) before first use. |
 | Bulk / historical / offline / pre-2026-04 deep dives | the **duckdb-mixpanel** skill (local Parquet), not this. |
 | ~~`mcp__mixpanel__Run-Query`~~ (the older MCP) | **Deprecated.** `growth` still uses it; migrate to the claude.ai MCP. |
 
@@ -73,8 +73,8 @@ python3 .claude/skills/mixpanel/scripts/mp_saved.py custom-events insert  # id |
 
 `Get-Report` returns a saved report's metadata and results, never its query. Before you add a
 report to a board, read a sibling's definition with `report` and mirror its filters, conversion
-window and date range. Read-only; it still uses the legacy JQL runner's credential helpers,
-not the Keychain-only subcommands.
+window and date range. Read-only; it uses `mp_query.request_auth()`,
+not the credential rule of the read-only subcommands.
 
 **A funnel step takes one event.** The funnel schema says no all-events value is accepted there
 (read from the schema, not tested). For "A, then any of X, Y, Z", make X, Y and Z one Mixpanel
@@ -101,16 +101,25 @@ Worked case (2026-12-02): `insert_hint_any_action` (id 2080381) is `insert_hint_
 ## Quota: will the month stay under the event allowance
 
 ```bash
-python3 .claude/skills/mixpanel/scripts/mp_quota.py                                # current UTC month
-python3 .claude/skills/mixpanel/scripts/mp_quota.py --event title_draft_requested  # one event per day, raw and count / sample_rate
+python3 .claude/skills/mixpanel/scripts/mp_quota.py                                # current project month
+python3 .claude/skills/mixpanel/scripts/mp_quota.py --event title_draft_requested  # one event per day, received and count / sample_rate
 ```
 
-One JQL call. It prints billable events per day (names not starting with `$`), the month-end
+It reads the event names, then daily totals in batches of 100 (Query API, not Insights), and
+prints billable events per Australia/Sydney day (names not starting with `$`), the month-end
 projection against the 1,000,000 allowance, the overage cost, and the top events of the last 7
 complete days. The run rate is split by weekday and weekend and comes from the last `--window`
 complete days, so **a projection made right after a volume change still reflects the old rate**:
 re-run it one full weekday later. It is an estimate; the exact counter is Settings > Org > Plan
-Details & Billing > Data Usage. Policy and the replay cap: `docs/ops/mixpanel-quota-check.md`.
+Details & Billing > Data Usage. It buckets by Australia/Sydney day and counts through the Query
+API; whether the billing period boundary and deduplication match is not verified, so only Data
+Usage decides whether the allowance is exceeded. Policy and the replay cap: `docs/ops/mixpanel-quota-check.md`.
+
+Limits: event names cover only the last 31 days, so `--month` for an older month is refused. A
+names list that reaches 10,000, or any failed or incomplete batch, fails the whole run; no total
+comes from part of the data. A run is about 1 + names/100 requests (limits: 60 a minute, 200 an
+hour). `--event` also reads that one event from Raw Export, deduplicated. Credentials follow the
+[read-only CLI](references/read-only-cli.md).
 
 When one event dominates the top list, check whether it fires on a user action or on every
 lookup before proposing a mechanism (2026-11-13: `title_draft_requested` was 19% of billable
@@ -344,13 +353,13 @@ Full catalog + properties → conf-app `docs/analytics/events-catalog.md` + `src
   {"type":"string", "propertyName":"is_internal_client_domain", "propertyType":"string", "resource":"event", "operator":"equals", "value":"false"}
   ```
   This is the single source of truth for customer-wide Mixpanel reports. Do **not** build one `client_domain` filter per internal site. The superficially similar `is_internal_domain` is not the conf-app classifier: on 2026-08-22 it produced no internal (`true`) bucket, while `is_internal_client_domain` separated 4,055 internal `macro_viewed` events in the same seven-day window.
-- **JQL** (computed props unavailable there): before querying, load the customer-specific exclusions from [`private/operations/internal-analytics-domain-exclusions.md`](../../../private/operations/internal-analytics-domain-exclusions.md) and combine them with this public baseline. Keep tenant identifiers in that private reference, never in this skill. Exclude by `contains`/prefix with the baseline:
+- **Exported rows** (Raw Export; computed props are not in them): before querying, load the customer-specific exclusions from [`private/operations/internal-analytics-domain-exclusions.md`](../../../private/operations/internal-analytics-domain-exclusions.md) and combine them with this public baseline. Keep tenant identifiers in that private reference, never in this skill. Exclude by `contains`/prefix with the baseline:
   ```
   ["zenuml", "whimet", "full-stg", "lite-stg", "lite-dev", "lite-prod", "dia-stg", "asyncapi-stg", "diagramly", "danshuitaihejie"]
   ```
   `"zenuml"` as a contains-match already catches `zenuml-connect` and `zenuml-stg`. `danshuitaihejie` is ruixiang's internal dev site — not a customer. `asyncapi-stg` is the AsyncAPI variant's E2E staging site (analogous to `full-stg`/`lite-stg`/`dia-stg`, one per variant) — missing from earlier versions of this list; confirmed 2026-07-16 it was leaking into a new-tenant JQL query (`asyncapi-stg` showed up as a "new customer" with 202 core events). This **supersedes the old `["zenuml","zenuml-stg","dia-stg"]`**, which under-excluded. `lite-prod` (Lite production-environment internal site) added 2026-08-24, in both this baseline and the `is_internal_client_domain` custom property (id `5870902`). `d4c-forge` (internal Forge dev site) and `danshuitaihejie` added to the custom property 2026-11-30; it was counted as a customer before.
 
-  **The two lists are not identical — check both when adding a domain.** As of 2026-08-24 the custom property carries `async-prd` (absent from this JQL baseline) and the JQL baseline carries `danshuitaihejie` (absent from the custom property). Neither gap has been closed; a domain added to one does not propagate to the other.
+  **The two lists are not identical — check both when adding a domain.** As of 2026-08-24 the custom property carries `async-prd` (absent from this exported-rows baseline) and that baseline carries `danshuitaihejie` (absent from the custom property). Neither gap has been closed; a domain added to one does not propagate to the other.
 
 ## Forge vs Connect runtime
 
@@ -363,7 +372,7 @@ There is **no reliable runtime boolean** (`isForge` is dead). To split:
 | Mistake | Reality |
 |---|---|
 | Filter `isForge=true` / `isLite=true` | Returns ~zero — both dead. `product_type` for variant; date/`appId` for runtime. |
-| Per-domain exclusions in MCP reports | They drift. Use the string-encoded `is_internal_client_domain = "false"` filter; only raw JQL needs the canonical/private domain list. |
+| Per-domain exclusions in MCP reports | They drift. Use the string-encoded `is_internal_client_domain = "false"` filter; only code that reads exported rows needs the canonical/private domain list. |
 | `create_macro_end` for May-2026+ data | Renamed → 0. Use `macro_create_succeeded`. |
 | `macro_viewed` for pre-April data | Didn't exist yet. Use `view_macro`. April = both. |
 | Trust a 30/90d window | Tracking starts 2026-04-18. Check earliest date. |
@@ -376,10 +385,8 @@ There is **no reliable runtime boolean** (`isForge` is dead). To split:
 | `viewer_load_failed` counts for `svg element not in render tree` across `v2026.09.220157` | Not comparable: that release carried PR #695, after which a hidden Mermaid macro waits instead of failing and emits nothing until `viewer_render_deferred` / `viewer_render_abandoned` / `macro_viewed.layout_wait_ms` (#706) ship. |
 | `macro_viewed` `surface='viewer'` = a real page view | On builds before 2026-07-19 (conf-app#368) the native macro-config surface was stamped `viewer` too, so historical viewer volumes include ~3% authoring renders — recognizable as no-`custom_content_id` events near `macro_create_started` by the same user, with inflated `duration_ms` (long-lived editor iframes, tab switches re-firing). Fixed in `ApWrapper2.isDisplayMode()`; segment by `app_version` across the fix. |
 
-## JQL details
+## JQL is not available
 
-For older callers only. `mp_query.py --script/--file` and older tools that import its
-auth functions retain their existing credential behavior for compatibility. This is
-not a fallback for scheduled or read-only CLI work. The project secret is blocked on
-JQL, and [Error Radar](../error-radar/SKILL.md) records a JQL 403 for `SA_Local_Query`.
-Use [the JQL cookbook](references/jql-cookbook.md) to interpret older analyses.
+Mixpanel refuses JQL for our service accounts (403 `jql_identity_not_allowed`), and no script
+uses it. Read through `mp_query.py query`, `count` or `raw`, or `scripts/mp_export.py` in a
+script. [`scripts/test_jql_dependents.py`](scripts/test_jql_dependents.py) fails on a new use.

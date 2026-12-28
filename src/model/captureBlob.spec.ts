@@ -320,10 +320,10 @@ describe('prepareSequenceCaptureSvg keeps what the page paints', () => {
     expect(rules).toContain('.zenuml, .zenuml * { scrollbar-width: none !important; }');
   });
 
-  it('keeps the REF box and its label opaque while the canvas and frame turn transparent', async () => {
-    const clone = await paintedClone('<div class="bg-skin-canvas"><div class="frame bg-skin-frame"><div class="fragment-ref bg-skin-frame"><div class="polygon-content bg-skin-frame">Ref</div></div></div></div>');
+  it('keeps the REF box opaque while the canvas and frame turn transparent', async () => {
+    // Core 4.17 markup: the REF header is a `.frame-tab` that paints itself from a theme variable.
+    const clone = await paintedClone('<div class="bg-skin-canvas"><div class="frame bg-skin-frame"><div class="fragment-ref bg-skin-frame"><div class="header"><div class="frame-tab"><div class="name">Ref</div></div></div></div></div></div>');
     const background = (selector: string) => clone.querySelector<HTMLElement>(selector)!.style.backgroundColor;
-    expect(background('.polygon-content')).toBe(WHITE);
     expect(background('.fragment-ref')).toBe(WHITE);
     expect(background('.frame')).toBe('transparent');
     expect(background('.bg-skin-canvas')).toBe('transparent');

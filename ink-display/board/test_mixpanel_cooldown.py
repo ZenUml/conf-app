@@ -27,12 +27,12 @@ class SharedCooldownTest(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.store = Store(Path(self.tmp.name) / "cache")
         self.calls: list[str] = []
-        self.fail = True
+        self.quota_down = True
 
     def fetcher(self, name):
         def fetch():
             self.calls.append(name)
-            if self.fail and name in MIXPANEL_SOURCES:
+            if self.quota_down and name in MIXPANEL_SOURCES:
                 raise MixpanelUnavailable("Mixpanel JQL HTTP 429: query_api.request.resource_exhausted")
             return {"name": name, "at": len(self.calls)}
         return fetch
@@ -68,10 +68,10 @@ class SharedCooldownTest(unittest.TestCase):
             waits.append((until - now).total_seconds() / 60)
             now = until
         self.assertEqual(waits, [15, 30, 60, 60, 60])
-        self.fail = False
+        self.quota_down = False
         self.store.refresh_due(self.fetchers(MIXPANEL_SOURCES), now)
         self.assertIsNone(self.store.cooldown_until("mixpanel"))
-        self.fail = True
+        self.quota_down = True
         later = now + timedelta(hours=2)
         self.store.refresh_due(self.fetchers(MIXPANEL_SOURCES), later)
         self.assertEqual((self.store.cooldown_until("mixpanel") - later).total_seconds(), 15 * 60)
@@ -103,6 +103,39 @@ class SharedCooldownTest(unittest.TestCase):
         self.assertIsNone(self.store.cooldown_until("mixpanel"))
         self.store.refresh_due({"sites": forge_failed}, T0 + timedelta(seconds=60))
         self.assertEqual(self.calls, ["sites", "sites"])
+
+    def run_a_day(self, failing):
+        """One refresh a minute for 24 h; the sections in `failing` always answer 429."""
+        attempts = []  # (minute, name)
+        minute = 0
+
+        def fetcher(name):
+            def fetch():
+                attempts.append((minute, name))
+                if name in failing:
+                    raise MixpanelUnavailable("Mixpanel JQL HTTP 429")
+                return {"minute": minute}
+            return fetch
+
+        fetchers = {name: fetcher(name) for name in ("figmamcp", "diagramly", "mixpanel")}
+        for minute in range(24 * 60):
+            self.store.refresh_due(fetchers, T0 + timedelta(minutes=minute))
+        return {name: [m for m, n in attempts if n == name] for name in fetchers}
+
+    def test_one_section_that_always_hits_the_quota_does_not_starve_the_others(self):
+        calls = self.run_a_day({"diagramly"})
+        for name in ("figmamcp", "mixpanel"):
+            gaps = [b - a for a, b in zip(calls[name], calls[name][1:] + [24 * 60])]
+            self.assertTrue(gaps, f"{name} was never called")
+            self.assertLessEqual(max(gaps), 3 * 60, f"{name} turns stale")
+        # the others succeeding must not put the failing section back on the short backoff
+        self.assertLessEqual(len(calls["diagramly"]), 26)
+
+    def test_when_every_section_hits_the_quota_they_take_turns_at_the_same_request_rate(self):
+        calls = self.run_a_day(set(MIXPANEL_SOURCES))
+        counts = [len(calls[name]) for name in MIXPANEL_SOURCES]
+        self.assertEqual(sum(counts), 26)  # one request per cooldown, as before
+        self.assertGreaterEqual(min(counts), 8)
 
     def test_the_cooldown_group_comes_from_the_store(self):
         self.assertEqual({n for n, g in store_module.COOLDOWN_GROUPS.items() if g == "mixpanel"},

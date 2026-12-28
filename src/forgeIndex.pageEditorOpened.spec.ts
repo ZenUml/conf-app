@@ -47,6 +47,12 @@ vi.mock('@/features/liteWelcome/modalEntry', () => ({ mountWelcome: h.modal }));
 vi.mock('@/features/liteWelcome/skipTelemetry', () => ({
   welcomeSkipTelemetry: () => ({ report: h.report, remember: h.remember, forget: h.forget, flush: vi.fn() }),
 }));
+// No test here reaches these, and their import graphs (React, the paywall UI, the
+// save path) were more than half of the file's cold import. The first test to run
+// pays that import inside its 5 s timeout.
+vi.mock('./routes/aiAide', () => ({ handleAiAideRoute: vi.fn() }));
+vi.mock('@/utils/paywall/mountPaywallGate', () => ({ tryFullscreenViewerPaywall: vi.fn(), tryPageEditorPaywall: vi.fn() }));
+vi.mock('@/model/ContentProvider/Persistence', () => ({ saveToPlatform: vi.fn() }));
 vi.mock('@forge/bridge', () => ({ view: { close: vi.fn(async () => {}) } }));
 vi.mock('@/mount-root', () => ({ mountRoot: vi.fn() }));
 vi.mock('@/features/feedback/mountFeedback', () => ({ installFeedbackHost: vi.fn() }));

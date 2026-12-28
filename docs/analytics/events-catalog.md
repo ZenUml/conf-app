@@ -85,12 +85,12 @@ Each rate multiplies the rate the event already had. Every kept event carries it
 
 **Rules for reports and scripts that span the boundary:**
 
-- Totals: weight each event by `1 / sample_rate` (JQL: `mixpanel.reducer.sum(function(e){var r=Number(e.properties.sample_rate);return r>0&&r<=1?1/r:1;})`; helper `sampling_boundary.py`). Raw row counts drop about 10x (or 100x for the 0.01 rows) at the boundary.
+- Totals: weight each event by `1 / sample_rate` (helper `sampling_boundary.weight()`). Raw row counts drop about 10x (or 100x for the 0.01 rows) at the boundary.
 - Exact user counts and per-macro coverage after the boundary are **not comparable** with before. For `macro_viewed` and `page_editor_opened` only 10% of users report, so distinct users, distinct macros viewed, "first view" dates and per-site activity are lower bounds; a small site can show zero viewers. Multiply cohort user counts by 10 only as an estimate.
 - Experiment arms (insert hint): both arms use the same cohort, so they share one denominator. Restrict any unsampled event joined with `page_editor_opened` or `macro_viewed` (for example `insert_hint_*`, `macro_create_succeeded`) to cohort users with `user_cohort.in_cohort(user_account_id)`.
 - Tell new data from old by date plus `sample_rate` and `app_version`; `license_notice_shown` also carries `dedupe_version: 2`.
 
-Scripts updated for this boundary: `client-health/health_score.py` (weighted volumes), `client-health/editor_share.py`, `paywall/paywall_queries.py` (`ab-metrics`), `detect-bypassers`, `macro-count` (boundary notes), `customer-timeline/timeline.py` (cohort flag). `mixpanel/mp_quota.py` already weights by `sample_rate`.
+Scripts updated for this boundary: `client-health/health_score.py` (weighted volumes), `client-health/editor_share.py`, `paywall/paywall_queries.py` (`ab-metrics`), `detect-bypassers`, `macro-count` (boundary notes), `customer-timeline/timeline.py` (cohort flag). `mixpanel/mp_quota.py` counts received events (what is billed) and shows count / `sample_rate` only for `--event`.
 
 ---
 
@@ -107,7 +107,7 @@ Scripts updated for this boundary: `client-health/health_score.py` (weighted vol
 
 Measured before the change: `searchDiagramsForge` 333 info and 4 error in the 24 h to 2026-12-08. `paywall_gate_evaluated` averaged about 500 rows a day over 2026-11-23..12-07 (Export API, deduplicated on `$insert_id`), 70% routine; expected after: about 185 a day.
 
-**Reports:** count `paywall_gate_evaluated` by `Sum of event_weight` (custom property, `1 / sample_rate`) or the JQL weight above, never by Total Events. Ratios such as "read-failed share of css-on unpaid decisions" also need weighted numerator and denominator. Unique-user counts and per-user funnels anchored on this event cannot be corrected; anchor them on `macro_create_started` / `macro_edit_started` instead. `client-health` (paywall friction) and `detect-bypassers` never read a routine row, so their per-tenant results do not change.
+**Reports:** count `paywall_gate_evaluated` by `Sum of event_weight` (custom property, `1 / sample_rate`) or the weight above, never by Total Events. Ratios such as "read-failed share of css-on unpaid decisions" also need weighted numerator and denominator. Unique-user counts and per-user funnels anchored on this event cannot be corrected; anchor them on `macro_create_started` / `macro_edit_started` instead. `client-health` (paywall friction) and `detect-bypassers` never read a routine row, so their per-tenant results do not change.
 
 ---
 

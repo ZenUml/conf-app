@@ -41,6 +41,7 @@ import type { MacroTypeValue, Surface } from '@/utils/analytics/catalog';
 import { readExportSession, writeExportSession } from './exportSession';
 import { isPlantUmlSource } from '@/utils/plantuml/fetchPng';
 import { cropCanvasToBox, measureCaptureCrop } from './captureCrop';
+import { withRestView } from '@/utils/viewport/captureRestView';
 import { waitForCaptureAssets } from './captureReady';
 import { captureBlob, keepsDarkSurface } from '@/model/captureBlob';
 import FeedbackHost from '@/features/feedback/FeedbackHost.vue';
@@ -307,29 +308,32 @@ export default defineComponent({
           return;
         }
 
-        await waitForCaptureAssets(node!);
-        // The preview is allowed to fit a small source up to the available
-        // canvas. Capture at 2x so that display-only enlargement stays sharp;
-        // the export path captures the source independently at native pixels.
-        const opaque = state.background.value !== 'transparent';
-        const previewBlob = await captureBlob(node!, {
-          skipFonts: true,
-          pixelRatio: 2,
-          // Keep the cached base transparent. ExportWorkspace paints the
-          // selected background behind it, so changing background never
-          // leaves the preview baked to the color from initial capture.
-          // A dark diagram is the exception: its own surface stays only on an
-          // opaque background, so it is captured with the one selected and the
-          // watch below captures it again when the selection changes.
-          backgroundColor: opaque && keepsDarkSurface(node!) ? state.resolvedBgColor.value : undefined,
+        // A zoomed or panned viewport is captured in its opening view.
+        const { dataUrl, cropped } = await withRestView(node, async () => {
+          await waitForCaptureAssets(node!);
+          // The preview is allowed to fit a small source up to the available
+          // canvas. Capture at 2x so that display-only enlargement stays sharp;
+          // the export path captures the source independently at native pixels.
+          const opaque = state.background.value !== 'transparent';
+          const previewBlob = await captureBlob(node!, {
+            skipFonts: true,
+            pixelRatio: 2,
+            // Keep the cached base transparent. ExportWorkspace paints the
+            // selected background behind it, so changing background never
+            // leaves the preview baked to the color from initial capture.
+            // A dark diagram is the exception: its own surface stays only on an
+            // opaque background, so it is captured with the one selected and the
+            // watch below captures it again when the selection changes.
+            backgroundColor: opaque && keepsDarkSurface(node!) ? state.resolvedBgColor.value : undefined,
+          });
+          if (!previewBlob) throw new Error('preview capture returned no blob');
+          const dataUrl = await blobDataUrl(previewBlob);
+          // Same crop as the export path, measured from the DOM. In fullscreen
+          // the capture node is the layout column, so an uncropped preview shows
+          // a small diagram stranded in viewport-wide whitespace — and every
+          // annotation placed on it would be normalised against that column.
+          return { dataUrl, cropped: await cropDataUrl(dataUrl, node!) };
         });
-        if (!previewBlob) throw new Error('preview capture returned no blob');
-        const dataUrl = await blobDataUrl(previewBlob);
-        // Same crop as the export path, measured from the DOM. In fullscreen
-        // the capture node is the layout column, so an uncropped preview shows
-        // a small diagram stranded in viewport-wide whitespace — and every
-        // annotation placed on it would be normalised against that column.
-        const cropped = await cropDataUrl(dataUrl, node);
         if (captureGen === gen) setPreviewUrl(cropped ?? dataUrl, false);
       } catch (e) {
         console.warn('[ExportModal] preview capture failed:', e);

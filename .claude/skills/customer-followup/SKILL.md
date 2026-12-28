@@ -28,7 +28,7 @@ When no customer is named and `customer-lifecycle` and `customer-feedback` retur
 
 ```bash
 T=$(mktemp -d)
-python3 .claude/skills/client-health/scripts/health_score.py --json --top 60 > "$T/health.json"
+/opt/homebrew/bin/python3 .claude/skills/client-health/scripts/health_score.py --json --top 60 > "$T/health.json"
 python3 .claude/skills/customer-followup/scripts/behaviour_targets.py --health "$T/health.json" --exclude "$T/exclude.json" --top 10
 python3 .claude/skills/marketplace/scripts/mp_report.py whois <domain> --json   # per candidate, live: --local skips the Lite space-licence (KV) layer
 ```

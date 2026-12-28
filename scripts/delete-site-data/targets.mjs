@@ -18,12 +18,14 @@ const REQUESTS = 'SELECT id FROM FullscreenRecoveryRequest WHERE cloudId = ?1';
 export const UNPROVEN = {
   'audience-differs': 'the view records do not confirm the owner',
   'no-version-dates': 'the diagram was made before its app saved a date for each version, so equal dates prove nothing',
-  'version-date-differs': 'a version does not have the creation date of the diagram',
+  'cloudid-not-saved': 'no save wrote the cloudId of the diagram; it may have been filled in later',
+  'version-site-differs': 'a version was saved by another site',
+  'version-date-differs': 'a version names no site and does not have the creation date of the diagram',
 };
 /**
  * Until #1724 each version got the creation date of its diagram. The backend that Lite, Diagramly and AsyncAPI share has
  * the change since 2026-12-23 19:02 UTC, the Full backend since 2026-12-26 21:03 UTC. By app: the first whole UTC day with
- * it. Migration 0023 filled in cloudIds long before.
+ * it.
  */
 const VERSION_DATES = {
   '8ad26115-211f-4216-971b-0540f606303d': '2026-12-24',
@@ -32,11 +34,17 @@ const VERSION_DATES = {
   [FULL_APP_ID]: '2026-12-27',
 };
 const VERSION_DATES_SINCE = `CASE c.appId ${Object.entries(VERSION_DATES).map(([appId, since]) => `WHEN '${appId}' THEN unixepoch('${since}')`).join(' ')} END`;
-/** The code for a CustomContent row `c`, or NULL when the ownership of the row and all its versions is proven. */
+/**
+ * The code for a CustomContent row `c`, or NULL when the ownership of the row and all its versions is proven. Only a save
+ * writes savedCloudId (migration 0053), so a cloudId that was filled in later does not pass. A version from an older
+ * release has none and needs the creation date.
+ */
 const REASON = `CASE
   WHEN EXISTS (SELECT 1 FROM DiagramAudience a WHERE a.customContentId = c.contentId AND a.forgeAppId = c.appId AND a.cloudId <> c.cloudId) THEN 'audience-differs'
   WHEN (unixepoch(c.createdAt) >= ${VERSION_DATES_SINCE}) IS NOT TRUE THEN 'no-version-dates'
-  WHEN EXISTS (SELECT 1 FROM CustomContentVersion v WHERE v.contentId = c.contentId AND v.appId = c.appId AND v.createdAt <> c.createdAt) THEN 'version-date-differs'
+  WHEN c.savedCloudId IS NOT c.cloudId THEN 'cloudid-not-saved'
+  WHEN EXISTS (SELECT 1 FROM CustomContentVersion v WHERE v.contentId = c.contentId AND v.appId = c.appId AND v.savedCloudId <> c.cloudId) THEN 'version-site-differs'
+  WHEN EXISTS (SELECT 1 FROM CustomContentVersion v WHERE v.contentId = c.contentId AND v.appId = c.appId AND v.savedCloudId IS NULL AND v.createdAt <> c.createdAt) THEN 'version-date-differs'
 END`;
 const proven = (columns) => `(SELECT ${columns} FROM CustomContent c WHERE c.cloudId = ?1 AND ${REASON} IS NULL)`;
 
@@ -47,6 +55,12 @@ export const EXCLUDED = `(SELECT json_group_object(reason, json_object('diagrams
     FROM CustomContent c WHERE c.cloudId = ?1
   ) WHERE reason IS NOT NULL GROUP BY reason
 ))`;
+
+/**
+ * Counts the diagrams of all sites that have no cloudId. It reads their index entries only, about 60,000, and no table
+ * row. INDEXED BY makes the statement fail when the index is missing; without it SQLite would read the whole table.
+ */
+export const WITHOUT_SITE = 'SELECT count(*) AS diagrams FROM CustomContent INDEXED BY idx_custom_content_cloud_id WHERE cloudId IS NULL';
 
 export const TARGETS = [
   objects('r2', 'EVENT_BUCKET', 'page snapshots', (id) => `page-snapshots/${id}/`),

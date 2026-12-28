@@ -185,6 +185,17 @@ describe('Editor', () => {
     wrapper.unmount();
   });
 
+  it('reports no syntax error for a blank Mermaid body', async () => {
+    vi.useFakeTimers();
+    store.commit('updateDiagramType', DiagramType.Mermaid);
+    store.commit('updateMermaidCode', '\n');
+    validationMocks.mermaid.mockResolvedValue({ valid: false, error: 'No diagram type detected', location: null });
+    shallowMount(Editor, { global: { plugins: [store] } });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(validationMocks.mermaid).not.toHaveBeenCalled();
+    expect(store.state.error).toBeNull();
+  });
+
   describe('pasting Mermaid', () => {
     const BODY = `sequenceDiagram
   autonumber
@@ -222,6 +233,23 @@ describe('Editor', () => {
       expect(view.state.doc.toString()).toBe(BODY);
     });
 
+    // At the start, the next keystroke would break the diagram's first line.
+    it('leaves the cursor at the end of the moved diagram, with focus on the code', async () => {
+      store.commit('updateCode2', Example.Sequence);
+      store.commit('updateMermaidCode', Example.Mermaid);
+      const view = (shallowMount(Editor, { global: { plugins: [store] }, attachTo: document.body }).vm as any).cmView;
+
+      view.dispatch({
+        changes: { from: view.state.doc.length, insert: '\n' + FENCED },
+        userEvent: 'input.paste',
+      });
+      await settle();
+
+      expect(view.state.selection.main.head).toBe(BODY.length);
+      expect(document.activeElement).toBe(view.contentDOM);
+      document.body.innerHTML = '';
+    });
+
     it('removes the fence in the Mermaid tab', async () => {
       store.commit('updateDiagramType', DiagramType.Mermaid);
       store.commit('updateMermaidCode', '');
@@ -249,3 +277,75 @@ describe('Editor', () => {
     });
   });
 })
+
+describe('Editor focus for a new diagram', () => {
+  const mountNew = (type: DiagramType, body: string, { isNew = true } = {}) => {
+    store.commit('updateDiagramType', type);
+    store.commit(type === DiagramType.Mermaid ? 'updateMermaidCode' : 'updateCode2', body);
+    Object.assign(store.state.diagram, { isNew, id: isNew ? undefined : '1' });
+    return shallowMount(Editor, { global: { plugins: [store] }, attachTo: document.body });
+  };
+  const focused = () => document.activeElement?.getAttribute('aria-label') === 'Diagram code';
+  afterEach(() => {
+    Object.assign(store.state.diagram, { isNew: false, id: undefined });
+    document.body.innerHTML = '';
+  });
+
+  it.each([
+    ['the untouched Mermaid example', DiagramType.Mermaid, Example.Mermaid, {}, true],
+    ['an empty body', DiagramType.Sequence, '\n', {}, true],
+    ['the Sequence example, where a paste would be glued on', DiagramType.Sequence, Example.Sequence, {}, false],
+    ['code already written', DiagramType.Mermaid, 'flowchart LR\n  A-->B', {}, false],
+    ['a saved diagram', DiagramType.Mermaid, Example.Mermaid, { isNew: false }, false],
+  ])('with %s', (_name, type, body, options, expected) => {
+    const wrapper = mountNew(type, body, options);
+    (wrapper.vm as any).focusIfIdle();
+    expect(focused()).toBe(expected);
+  });
+
+  it('leaves focus where the user is typing', () => {
+    const title = document.body.appendChild(document.createElement('input'));
+    title.focus();
+    const wrapper = mountNew(DiagramType.Mermaid, Example.Mermaid);
+    (wrapper.vm as any).focusIfIdle();
+    expect(document.activeElement).toBe(title);
+  });
+
+  // The toast's Undo button goes away with the click and would leave focus on
+  // the page, where the next paste is lost.
+  it('takes focus back after the toast Undo, without trapping Tab, so a paste replaces the example again', async () => {
+    const pasted = 'flowchart LR\n  A-->B';
+    const wrapper = mountNew(DiagramType.Mermaid, Example.Mermaid);
+    const view = (wrapper.vm as any).cmView;
+    const paste = () => view.dispatch({ changes: { from: 0, insert: pasted }, userEvent: 'input.paste' });
+    paste();
+    await nextTick();
+    const undoButton = document.querySelector('[data-testid="toast-action"]') as HTMLButtonElement;
+    undoButton.focus();
+    undoButton.click();
+    await nextTick();
+    await nextTick();
+
+    expect(focused()).toBe(true);
+    expect(view.state.doc.toString()).toBe(Example.Mermaid);
+    const tab = new KeyboardEvent('keydown', { key: 'Tab', code: 'Tab', keyCode: 9, bubbles: true, cancelable: true });
+    view.contentDOM.dispatchEvent(tab);
+    expect(tab.defaultPrevented).toBe(false);
+    paste();
+    expect(view.state.doc.toString()).toBe(pasted);
+  });
+
+  it('lets Tab move on instead of indenting the example, until the user clicks or types', () => {
+    const wrapper = mountNew(DiagramType.Mermaid, Example.Mermaid);
+    (wrapper.vm as any).focusIfIdle();
+    const content = document.querySelector('.cm-content') as HTMLElement;
+    const tab = () => {
+      const event = new KeyboardEvent('keydown', { key: 'Tab', code: 'Tab', keyCode: 9, bubbles: true, cancelable: true });
+      content.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(tab()).toBe(false);
+    content.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    expect(tab()).toBe(true);
+  });
+});

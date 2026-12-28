@@ -1,8 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { nextTick } from 'vue';
 import store from '@/model/store2/';
 import { DiagramType } from '@/model/Diagram/Diagram';
 import Example from '@/utils/sequence/Example';
 import { createDiagramPasteHandler } from './handleDiagramPaste';
+import EventBus from '@/EventBus';
 import type { DiagramPasteReport } from './diagramPaste';
 
 vi.mock('@/utils/analytics/trackAnalyticsEvent', () => ({
@@ -32,6 +34,7 @@ const report = (over: Partial<DiagramPasteReport> = {}): DiagramPasteReport => {
     pastedText,
     fenceRemoved: true,
     fenceLanguage: 'mermaid',
+    replacedExample: false,
     docBefore,
     docAfter: editorType === 'sequence' ? docBefore + '\n' + pastedText : pastedText,
     ...over,
@@ -200,5 +203,107 @@ describe('createDiagramPasteHandler', () => {
     expect(store.state.diagram.diagramType).toBe(DiagramType.Mermaid);
     expect(store.state.diagram.mermaidCode).toBe(BODY);
     warn.mockRestore();
+  });
+});
+
+describe('createDiagramPasteHandler, Undo of the move', () => {
+  beforeEach(() => {
+    vi.mocked(trackAnalyticsEvent).mockReset();
+    setStore(Example.Sequence, Example.Mermaid);
+  });
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  // Undo writes both bodies back as they were, so it must not outlive an edit.
+  it.each([
+    ['the moved diagram', 'updateMermaidCode', `${BODY}\n  GW->>R: more`],
+    ['the Sequence code', 'updateCode2', 'A.more()'],
+  ])('takes the toast away once %s is edited', (_name, action, edited) => {
+    createDiagramPasteHandler(store)(report());
+    store.dispatch('updateMermaidCode', BODY);
+    expect(actionButton()).not.toBeNull();
+    store.dispatch(action, edited);
+    expect(actionButton()).toBeNull();
+  });
+
+  it('hands focus back to the code area after Undo', async () => {
+    const focusEditor = vi.fn();
+    createDiagramPasteHandler(store, focusEditor)(report());
+    await nextTick();
+    expect(focusEditor).toHaveBeenLastCalledWith({ cursorAtEnd: true });
+    focusEditor.mockClear();
+    actionButton()!.click();
+    await nextTick();
+    expect(focusEditor).toHaveBeenCalledOnce();
+  });
+});
+
+describe('createDiagramPasteHandler, example replaced', () => {
+  const replaced = () =>
+    report({
+      editorType: 'mermaid',
+      pastedText: FLOW,
+      fenceRemoved: false,
+      fenceLanguage: 'none',
+      replacedExample: true,
+      docBefore: Example.Mermaid,
+      docAfter: FLOW,
+    });
+
+  beforeEach(() => {
+    vi.mocked(trackAnalyticsEvent).mockReset();
+    setStore(Example.Sequence, FLOW);
+  });
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  it('says the example was replaced, below the header, and counts it', () => {
+    createDiagramPasteHandler(store)(replaced());
+    const toastEl = document.body.querySelector('[data-testid="toast"]') as HTMLElement;
+    expect(toastEl.textContent).toBe('Your diagram replaced the example.Undo');
+    expect(toastEl.style.top).toBe('64px');
+    expect(vi.mocked(trackAnalyticsEvent).mock.calls).toEqual([
+      ['diagram_example_replaced', {
+        feature_area: 'macro',
+        surface: 'editor',
+        macro_type: 'mermaid',
+        has_markdown_fence: false,
+        paste_chars: FLOW.length,
+      }],
+    ]);
+  });
+
+  // Undo writes the example over the whole body, so it must not outlive an edit.
+  it('takes the toast away once the diagram is edited', () => {
+    createDiagramPasteHandler(store)(replaced());
+    store.dispatch('updateMermaidCode', FLOW);
+    expect(actionButton()).not.toBeNull();
+    store.dispatch('updateMermaidCode', `${FLOW}\n    D --> E`);
+    expect(actionButton()).toBeNull();
+  });
+
+  it('hands focus back to the code area after Undo', async () => {
+    const focusEditor = vi.fn();
+    createDiagramPasteHandler(store, focusEditor)(replaced());
+    actionButton()!.click();
+    await nextTick();
+    expect(focusEditor).toHaveBeenCalledOnce();
+  });
+
+  it('announces the replacement, so the example title can go too', () => {
+    const heard = vi.fn();
+    EventBus.$on('example-replaced', heard);
+    createDiagramPasteHandler(store)(replaced());
+    expect(heard).toHaveBeenCalledWith(Example.Mermaid);
+    EventBus.$off('example-replaced', heard);
+  });
+
+  it('puts the example back on Undo and counts that', () => {
+    createDiagramPasteHandler(store)(replaced());
+    actionButton()!.click();
+    expect(store.state.diagram.mermaidCode).toBe(Example.Mermaid);
+    expect(lastEvent('diagram_example_restored')).toHaveLength(1);
   });
 });

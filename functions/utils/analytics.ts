@@ -113,19 +113,6 @@ function extractCloudIdFromContext(value: unknown): string | null {
   return match ? match[1] : null;
 }
 
-function hostnameFromUrl(value: unknown): string | null {
-  const raw = normalizeString(value);
-  if (!raw) {
-    return null;
-  }
-
-  try {
-    return new URL(raw).hostname;
-  } catch {
-    return raw;
-  }
-}
-
 export function buildAnalyticsR2Key(analyticsEvent: AnalyticsEvent): string {
   const eventDate = analyticsEvent.eventDate.replaceAll('-', '/');
   const hour = analyticsEvent.eventTime.slice(11, 13) || '00';
@@ -465,37 +452,6 @@ export function normalizeForgeInstallAnalyticsEvent(
     addonKey: payload.app.id,
     appVersion: payload.app.version || null,
     eventSource: 'forge_installed',
-    licenseState: null,
-  };
-}
-
-export function normalizeUninstallAnalyticsEvent(
-  payload: Record<string, unknown>,
-): AnalyticsEvent {
-  const eventDateTime = new Date().toISOString();
-
-  return {
-    eventId: crypto.randomUUID(),
-    event: 'uninstalled',
-    action: 'uninstalled',
-    sourceType: 'forge',
-    eventTime: eventDateTime,
-    eventDate: eventDateTime.slice(0, 10),
-    canonicalUserId: null,
-    distinctId: normalizeString(payload.clientKey),
-    userAccountId: null,
-    clientDomain: hostnameFromUrl(payload.baseUrl),
-    confluenceSpace: null,
-    contentId: null,
-    macroUuid: null,
-    diagramType: null,
-    eventCategory: 'lifecycle',
-    eventLabel: normalizeString(payload.key),
-    cloudId: normalizeString(payload.clientKey),
-    isLite: normalizeString(payload.key)?.includes('-lite') ? 1 : 0,
-    addonKey: normalizeString(payload.key),
-    appVersion: null,
-    eventSource: 'connect_uninstalled',
     licenseState: null,
   };
 }

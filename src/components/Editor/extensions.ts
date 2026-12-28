@@ -145,6 +145,8 @@ const baseExtensionsFactory = (
     { key: "Mod-Shift-z", run: redo, preventDefault: true },
   ]),
   EditorView.lineWrapping,
+  // A new diagram opens with focus here; screen readers need to know where.
+  EditorView.contentAttributes.of({ 'aria-label': 'Diagram code' }),
   EditorView.updateListener.of((update) => {
     if (onTransaction) {
       for (const transaction of update.transactions) onTransaction(transaction);
@@ -323,50 +325,89 @@ const plantUmlReadonlyFilter = EditorState.transactionFilter.of((tr) => {
     return tr;
   }
   
-  // Change touches protected areas - need to adjust
-  // Extract what the user is trying to insert
-  let insertText = '';
-  tr.changes.iterChanges((fromA, toA, fromB, toB) => {
-    const inserted = tr.newDoc.sliceString(fromB, toB);
-    insertText += inserted;
+  // A line move, indent or wrap is several edits that only make sense together,
+  // so one that reaches a pinned line is dropped whole.
+  const edits: { fromA: number; toA: number; fromB: number; text: string }[] = [];
+  tr.changes.iterChanges((fromA, toA, fromB, _toB, inserted) => {
+    edits.push({ fromA, toA, fromB, text: inserted.toString() });
   });
-  
+  if (edits.length > 1) return [];
+  const [{ fromA, toA, fromB, text }] = edits;
+
+
+  // Only typed or pasted text moves off a pinned line into the body. A command
+  // aimed at that line (indent, transpose) does nothing.
+  const onPinnedLine = fromA > editableEnd || toA < editableStart;
+  if (onPinnedLine && !(tr.isUserEvent('input') && !tr.isUserEvent('input.indent'))) return [];
+
   // The paste carries its own @startuml/@enduml; strip them so they don't nest
   // inside the pinned scaffold (conf-app#632).
-  const normalized = normalizePastedPlantUml(insertText);
-  insertText = normalized.text;
+  const normalized = normalizePastedPlantUml(text);
+  let insert = normalized.text;
   if (normalized.diagrams > 0) reportPlantUmlPaste(normalized);
-  
-  // If there's no editable space (document is "@startuml\n@enduml")
-  if (editableStart > editableEnd) {
-    // Insert content between the lines
-    if (insertText) {
-      return {
-        changes: {
-          from: first.to + 1,
-          to: first.to + 1,
-          insert: insertText + '\n'
-        },
-        annotations: Transaction.userEvent.of(userEvent),
-      };
+
+  // Only the part of the edit inside the body applies. An empty scaffold
+  // ("@startuml\n@enduml") has no body yet: it starts on the @enduml line.
+  const emptyScaffold = editableStart > editableEnd;
+  const clamp = (pos: number) =>
+    emptyScaffold ? editableStart : Math.min(Math.max(pos, editableStart), editableEnd);
+  const from = clamp(fromA);
+  const to = clamp(toA);
+  if (from === to && !insert) return [];
+
+  // Keep the cursor where the edit put it within the inserted text.
+  let caret = Math.min(Math.max(tr.newSelection.main.head - fromB, 0), insert.length);
+
+  if (emptyScaffold) {
+    if (insert) insert += '\n';
+  } else if (fromA > editableEnd) {
+    // Written on the @enduml line: it goes on its own line below the body.
+    if (doc.lineAt(editableEnd).length && !insert.startsWith('\n')) {
+      insert = '\n' + insert;
+      caret += 1;
     }
-    // If no content to insert (pure deletion), document is already minimal
-    return [];
+  } else if (toA < editableStart) {
+    // Written on the @startuml line: it goes on its own line above the body.
+    caret = Math.min(caret, insert.replace(/\n\s*$/, '').length);
+    if (doc.lineAt(editableStart).length && !insert.endsWith('\n')) insert += '\n';
   }
-  
-  // Clamp the change to the editable range
+
   return {
-    changes: {
-      from: editableStart,
-      to: editableEnd,
-      insert: insertText
-    },
+    changes: { from, to, insert },
+    selection: { anchor: from + caret },
     annotations: Transaction.userEvent.of(userEvent),
+    scrollIntoView: tr.scrollIntoView,
   };
+});
+
+// An input method restarts if its text moves while it composes, leaving the first
+// keystroke behind. So on a pinned line, move to a body line before it starts:
+// its first key arrives as keyCode 229.
+const plantUmlComposeInBody = EditorView.domEventHandlers({
+  keydown(event, view) {
+    if (event.keyCode !== 229 || view.composing) return false;
+    const { doc, selection } = view.state;
+    const { empty, head } = selection.main;
+    if (!empty || doc.lines < 3) return false;
+    const editableStart = doc.line(2).from;
+    const editableEnd = doc.line(doc.lines - 1).to;
+    if (head >= editableStart && head <= editableEnd) return false;
+    const below = head > editableEnd;
+    const at = below ? editableEnd : editableStart;
+    const insert = doc.lineAt(at).length ? '\n' : '';
+    view.dispatch({
+      changes: { from: at, insert },
+      selection: { anchor: below ? at + insert.length : at },
+      userEvent: 'input',
+      scrollIntoView: true,
+    });
+    return false;
+  },
 });
 
 const plantUmlExtensions = [
   plantUmlReadonlyFilter,
+  plantUmlComposeInBody,
   plantUmlReadonlyDecoration,
   plantumlLinter,
 ];

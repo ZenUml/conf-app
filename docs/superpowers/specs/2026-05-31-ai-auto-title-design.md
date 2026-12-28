@@ -78,6 +78,17 @@ interface AutoTitleState {
 5. Content (DSL) non-empty.
 6. `contentHash !== lastGeneratedContentHash` (dedup).
 
+**Exception to guard 2 (2026-12-27):** a new Sequence/Mermaid/PlantUML diagram opens on
+sample code, so auto-title names the sample before the user writes anything. That title is
+replaced once when the code stops being the sample. A title the user typed, asked for with
+the AI button, restored from a draft or published is never replaced.
+
+| Title in the field | Code changes | Title after |
+|---|---|---|
+| Auto-generated from the untouched sample | Sample replaced or edited | New title for the new code |
+| Auto-generated from the user's own code | Edited again | Unchanged |
+| Typed by the user | Any | Unchanged |
+
 Dropped from the issue: confidence threshold; "no write permission" (N/A in editor).
 
 **Content hash:** lightweight FNV-1a / djb2 string hash — no crypto dependency.

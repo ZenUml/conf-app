@@ -167,7 +167,8 @@ async function renewLicense(kv: KVNamespace, invoice: StripeInvoice): Promise<Re
  * Stripe does not accept `~`, so a personal space `~abc` is stamped `_abc`.
  * Confluence space keys never start with `_`, so a leading `_` is that `~`.
  * A personal key with other replaced characters (`.`, `@`) cannot be restored
- * here and still needs manual activation.
+ * here. A server-created session restores it (realSpaceKey); after a Payment
+ * Link purchase it still needs manual activation.
  */
 export function parseClientReference(
   ref: string | null | undefined
@@ -180,6 +181,22 @@ export function parseClientReference(
   if (!spaceKey) return null
   if (!/^[a-z0-9-]+$/.test(domain)) return null
   return { domain, spaceKey }
+}
+
+/**
+ * A server-created Checkout Session (functions/service/bundleCheckoutSession.ts)
+ * also stamps the unsanitised key as `metadata.bundleSpaceKey`, so a personal
+ * space whose key has other replaced characters (`~a.b@c`, stamped as `_a_b_c`)
+ * activates under its real KV key. It is used only when it sanitises to the
+ * same key as client_reference_id. A link without the `space` parameter stamps
+ * the sanitised key here, so a leading `_` is read as `~`, as in
+ * parseClientReference.
+ */
+export function realSpaceKey(refSpaceKey: string, bundleSpaceKey: string | undefined): string {
+  if (!bundleSpaceKey) return refSpaceKey
+  const sanitise = (key: string) => key.replace(/[^A-Za-z0-9_-]/g, '_')
+  const realKey = bundleSpaceKey.replace(/^_/, '~')
+  return sanitise(realKey) === sanitise(refSpaceKey) ? realKey : refSpaceKey
 }
 
 async function resolveCloudId(domain: string): Promise<string | null> {
@@ -246,7 +263,7 @@ export const onRequest: PagesFunction<Env> = async (context) => {
   if (!cloudId || !spaceKey) {
     const parsed = parseClientReference(session.client_reference_id)
     if (parsed) {
-      spaceKey = parsed.spaceKey
+      spaceKey = realSpaceKey(parsed.spaceKey, session.metadata?.bundleSpaceKey)
       const resolved = await resolveCloudId(parsed.domain).catch(() => null)
       if (!resolved) {
         // Transient tenant_info failure must NOT ack the event — a 500 makes

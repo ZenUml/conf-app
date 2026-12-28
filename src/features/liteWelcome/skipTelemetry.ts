@@ -1,3 +1,4 @@
+import { isBrowserAnalyticsMuted } from '@/utils/analytics/browserAnalyticsGate'
 import { decideSample, isStoppedInPreviewBuild } from '@/utils/analytics/eventSampling'
 import { welcomeIdentity } from './navigation'
 import { parseWelcomePilot, WELCOME_EXPERIMENT, type WelcomePilot } from './pilot'
@@ -50,7 +51,7 @@ export function welcomeSkipTelemetry(context: {
       }
 
       const token = import.meta.env.VITE_MIXPANEL_TOKEN
-      if (assignment && token && !isStoppedInPreviewBuild(EVENT) && decideSample(EVENT).keep) {
+      if (assignment && token && !isBrowserAnalyticsMuted(context?.environmentType) && !isStoppedInPreviewBuild(EVENT) && decideSample(EVENT).keep) {
         const domain = /^https:\/\/([a-z0-9-]+)\.atlassian\.net\/?$/i.exec(context?.siteUrl ?? '')?.[1]
         const submit = (rows: Observation[]) => {
           // Track accepts timestamps from the last five days. Keep the first submission

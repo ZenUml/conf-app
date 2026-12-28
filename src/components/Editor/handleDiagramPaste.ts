@@ -1,3 +1,5 @@
+import EventBus from '@/EventBus';
+import { nextTick } from 'vue';
 import type { Store } from 'vuex';
 import { DiagramType } from '@/model/Diagram/Diagram';
 import { detectForeignDialect, extractMermaidSource } from '@/model/Diagram/detectForeignDialect';
@@ -7,11 +9,15 @@ import { toast } from '@/utils/toast';
 import type { DiagramPasteReport } from './diagramPaste';
 
 const MOVE_MESSAGE = 'This looks like Mermaid, so it is now in the Mermaid tab.';
+const REPLACED_MESSAGE = 'Your diagram replaced the example.';
 
 // One handler per mounted editor. `moveDeclined` is that editor session's
 // memory of an Undo click: after it, Mermaid pasted into the Sequence tab
 // stays there.
-export function createDiagramPasteHandler(store: Store<any>): (report: DiagramPasteReport) => void {
+export function createDiagramPasteHandler(
+  store: Store<any>,
+  focusEditor: (options?: { cursorAtEnd: boolean }) => void = () => {},
+): (report: DiagramPasteReport) => void {
   let moveDeclined = false;
 
   const safely = (what: string, fn: () => void) => {
@@ -22,7 +28,56 @@ export function createDiagramPasteHandler(store: Store<any>): (report: DiagramPa
     }
   };
 
+  // Undo writes the bodies back as they were before the paste, so the toast goes
+  // away with the next edit (Ctrl/Cmd+Z still works then). The click would leave
+  // focus on the page, so it returns to the code area.
+  const undoToast = (message: string, unedited: () => boolean, undo: () => void) => {
+    const dismiss = toast({
+      message,
+      duration: 8000,
+      // Below the header: the move message names the Mermaid tab, so the tabs
+      // must stay visible while it shows.
+      top: '64px',
+      action: {
+        label: 'Undo',
+        onClick: () => {
+          stop();
+          undo();
+          nextTick(() => focusEditor());
+        },
+      },
+    });
+    const stop = store.subscribe(({ type }) => {
+      if ((type !== 'updateMermaidCode' && type !== 'updateCode2') || unedited()) return;
+      stop();
+      dismiss();
+    });
+  };
+
+  const announceReplacedExample = (report: DiagramPasteReport) => {
+    const props = { feature_area: 'macro', surface: 'editor', macro_type: 'mermaid' } as const;
+    safely('title', () => EventBus.$emit('example-replaced', report.docBefore));
+    safely('toast', () =>
+      undoToast(
+        REPLACED_MESSAGE,
+        () => store.state.diagram.mermaidCode === report.docAfter,
+        () => {
+          store.dispatch('updateMermaidCode', report.docBefore);
+          safely('tracking', () => trackAnalyticsEvent('diagram_example_restored', props));
+        },
+      ),
+    );
+    safely('tracking', () =>
+      trackAnalyticsEvent('diagram_example_replaced', {
+        ...props,
+        has_markdown_fence: report.fenceRemoved,
+        paste_chars: report.pastedText.length,
+      }),
+    );
+  };
+
   return (report) => {
+    if (report.replacedExample) announceReplacedExample(report);
     const mermaidSource = extractMermaidSource(report.pastedText);
     const dialect = detectForeignDialect(report.pastedText);
     const foreign = dialect !== null && dialect !== report.editorType;
@@ -47,32 +102,29 @@ export function createDiagramPasteHandler(store: Store<any>): (report: DiagramPa
       store.commit('updateDiagramType', DiagramType.Mermaid);
       store.dispatch('updateCode2', report.docBefore);
       store.commit('updateError', null);
+      // The Mermaid tab opens with the cursor at the start, where the next
+      // keystroke would break the diagram.
+      nextTick(() => focusEditor({ cursorAtEnd: true }));
       safely('toast', () =>
-        toast({
-          message: MOVE_MESSAGE,
-          duration: 8000,
-          // Below the header: the message names the Mermaid tab, so the tabs
-          // must stay visible while it shows.
-          top: '64px',
-          action: {
-            label: 'Undo',
-            onClick: () => {
-              moveDeclined = true;
-              store.dispatch('updateMermaidCode', previousMermaidCode);
-              store.commit('updateDiagramType', DiagramType.Sequence);
-              store.dispatch('updateCode2', report.docAfter);
-              store.commit('updateError', null);
-              safely('tracking', () =>
-                trackAnalyticsEvent('diagram_paste_move_undone', {
-                  feature_area: 'macro',
-                  surface: 'editor',
-                  macro_type: 'sequence',
-                  detected_dialect: 'mermaid',
-                }),
-              );
-            },
+        undoToast(
+          MOVE_MESSAGE,
+          () => store.state.diagram.mermaidCode === mermaidSource && store.state.diagram.code === report.docBefore,
+          () => {
+            moveDeclined = true;
+            store.dispatch('updateMermaidCode', previousMermaidCode);
+            store.commit('updateDiagramType', DiagramType.Sequence);
+            store.dispatch('updateCode2', report.docAfter);
+            store.commit('updateError', null);
+            safely('tracking', () =>
+              trackAnalyticsEvent('diagram_paste_move_undone', {
+                feature_area: 'macro',
+                surface: 'editor',
+                macro_type: 'sequence',
+                detected_dialect: 'mermaid',
+              }),
+            );
           },
-        }),
+        ),
       );
     }
 

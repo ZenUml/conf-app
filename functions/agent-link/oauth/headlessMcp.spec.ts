@@ -907,6 +907,19 @@ describe('MCP tracking v1 (headless)', () => {
   beforeEach(() => clearSiteFactsCache());
   afterEach(() => vi.unstubAllGlobals());
 
+  it('sends nothing to Mixpanel from a test backend with MIXPANEL_DISABLED', async () => {
+    const events = captureEvents();
+    const env = await trackedEnv();
+    Object.assign(env.env, { MIXPANEL_DISABLED: 'true', EXPECTED_FORGE_ENVIRONMENT_TYPE: 'STAGING' });
+    const token = await tokenFor(env.store);
+    // Covers every headless emit: initialized, view read, tool call and, because
+    // this initialize cannot name a site, the later session_site_resolved.
+    await send(env, token, 'initialize', { clientInfo: { name: 'claude-code', version: '2.1.3' } });
+    await send(env, token, 'resources/read', { uri: 'ui://zenuml/diagram' });
+    await send(env, token, 'tools/call', { name: 'read_diagram', arguments: { cloudId: 'cloud-1', contentId: 'cc-1' } });
+    expect(events).toEqual([]);
+  });
+
   it('opens a session on initialize and sends agent_link_mcp_initialized once for it', async () => {
     const events = captureEvents();
     const env = await trackedEnv();

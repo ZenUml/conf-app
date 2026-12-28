@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('./utils/authenticate', () => ({ validateContextToken: vi.fn().mockResolvedValue(undefined) }));
+vi.mock('./utils/authenticate', () => ({
+  validateContextToken: vi.fn().mockResolvedValue({
+    cloudId: 'cloud-1',
+    installationId: 'ari:cloud:ecosystem::installation/inst-1',
+    forgeAppId: '8ad26115-211f-4216-971b-0540f606303d',
+  }),
+}));
 vi.mock('./utils/dbUtils', () => ({
   upsertForgeInstallation: vi.fn().mockResolvedValue({ cloudId: 'cloud-1', clientDomain: null }),
 }));

@@ -17,8 +17,9 @@ import store from '@/model/store2'
 import globals from '@/model/globals'
 import forgeGlobal from '@/model/globals/forgeGlobal'
 import { DataSource, DiagramType } from '@/model/Diagram/Diagram'
-import { classifyViewerLoadOutcome, setViewerLoadState } from '@/utils/viewerLoadOutcome'
+import { classifyViewerLoadOutcome, mapCustomContentLoadError, setViewerLoadState } from '@/utils/viewerLoadOutcome'
 import { resetStubResponses, stubResponses } from '@/stubs/forge-bridge'
+import { startHeaderComments } from '@/features/diagramComments/headerCommentsStoryFixture'
 import { __resetMermaidLoaderForTests, loadMermaid } from '@/utils/mermaid/loadMermaid'
 import { __resetEditGateCache } from '@/utils/guardEditClick'
 import { useCustomerSuccessService } from '@/composables/useCustomerSuccessService'
@@ -1498,11 +1499,62 @@ export const LoadFailedWithoutSource: Story = {
   render: (args: Args) => renderViewer(args),
   play: async () => {
     const canvas = within(document.body)
-    await expect(await canvas.findByText('The diagram data is no longer available')).toBeVisible()
+    await expect(await canvas.findByText(/may be stored on another page or site/)).toBeVisible()
     await expect(canvas.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
     await expect(canvas.getByRole('button', { name: 'Contact support' })).toBeVisible()
   },
 }
+
+/**
+ * The request is overridden and the real loader and classifier run on the
+ * answer, so each story shows what that Confluence response produces.
+ */
+function loadFailedStory(name: string, accountId: string, respond: () => unknown, expected: string, retry: boolean): Story {
+  return {
+    name,
+    loaders: [
+      async () => {
+        configureStory({ diagramType: DiagramType.Mermaid, title: 'Login flow', accountId })
+        const apWrapper = globals.apWrapper as any
+        const request = apWrapper.request
+        apWrapper.request = async () => respond()
+        try {
+          const loaded = await apWrapper.loadCustomContentWithOrphanRecovery(undefined, '425987')
+          const outcome = classifyViewerLoadOutcome({
+            customContentId: '425987',
+            loadError: mapCustomContentLoadError(loaded),
+            macroKind: 'mermaid',
+          })
+          setViewerLoadState(outcome.state, outcome.loadError)
+        } finally {
+          apWrapper.request = request
+        }
+        return {}
+      },
+    ],
+    render: (args: Args) => renderViewer(args),
+    play: async () => {
+      const canvas = within(document.body)
+      await waitFor(() => expect(document.querySelector('.viewer-lf-body')?.textContent).toContain(expected))
+      await expect(canvas.queryByRole('button', { name: 'Try again' }) !== null).toBe(retry)
+    },
+  }
+}
+
+const notFound = () => ({ errors: [{ status: 404, code: 'NOT_FOUND' }] })
+
+export const LoadFailedNotFound = loadFailedStory(
+  'Load failed — 404, signed in', 'storybook-user', notFound,
+  'Ask the author of this page to check it.', false)
+export const LoadFailedNotFoundAnonymous = loadFailedStory(
+  'Load failed — 404, not logged in', '', notFound,
+  'Log in to Confluence, then open this page again.', false)
+export const LoadFailedRateLimited = loadFailedStory(
+  'Load failed — 429 rate limited', 'storybook-user', () => ({ errors: [{ status: 429, code: 'TOO_MANY_REQUESTS' }] }),
+  'just now', true)
+export const LoadFailedNetworkError = loadFailedStory(
+  'Load failed — network error', 'storybook-user', () => { throw new TypeError('Failed to fetch') },
+  'just now', true)
 
 /**
  * A macro placed by pasting a typed deeplink (byline paste-to-place) has no
@@ -1753,15 +1805,26 @@ export const StagedHeaderGraphPages: Story = {
  * this branch with main.
  */
 function stagingRowDecorator(options: Parameters<typeof configureStory>[0]) {
-  return () => {
+  return (_story: unknown, context: { args: Args }) => {
     configureStory(options)
+    // Diagram comments (#1575): a commenter may comment but not edit the page,
+    // so the page edit check (#1607) answers no and Edit is hidden.
+    const canEdit = context.args.comments !== 'commenter'
     try {
-      for (const key of Object.keys(localStorage)) if (key.startsWith('zenuml.mcpCanEditPage:')) localStorage.removeItem(key)
+      for (const key of Object.keys(localStorage)) {
+        if (key.startsWith('zenuml.mcpCanEditPage:') || key.startsWith('zenuml.canEditPage')) localStorage.removeItem(key)
+      }
     } catch { /* storage blocked */ }
-    stubResponses.confluence.push({ match: '/permission/check', body: { hasPermission: true } })
+    stubResponses.confluence.push({ match: '/permission/check', body: { hasPermission: canEdit } })
     return { template: '<story />' }
   }
 }
+
+/** Diagram comments in the header (#1575, Figma 07.10): off (flag off, as main), editor or commenter. */
+const COMMENTS_ARG_TYPES = { comments: { control: 'inline-radio', options: ['off', 'editor', 'commenter'] } }
+const COMMENTS_COLUMN_ARG_TYPES = { columnWidth: { control: 'select', options: [99, 197, 261, 400, 760] }, ...COMMENTS_ARG_TYPES }
+const commentsLoader = (macroType: Parameters<typeof startHeaderComments>[1]) =>
+  async ({ args }: { args: Args }) => { await startHeaderComments(args.comments ?? 'off', macroType); return {} }
 
 // The column width is a story arg, not a GenericViewer prop.
 // Inline macros mount with :wide="true" (DiagramPortal autoResize, the Graph
@@ -1852,6 +1915,36 @@ export const StagedHeaderEmbedOpenApi = embedStory('Staged header — embed, Ope
   { diagramType: DiagramType.OpenApi, title: 'Sample API', code: SAMPLE_OPENAPI }, true, EMBED_DIAGRAM(160))
 export const StagedHeaderEmbedMarkdown = embedStory('Staged header — embed, Markdown (100% frame)',
   { diagramType: DiagramType.Markdown, title: 'Release notes', code: '# Release notes' }, true, EMBED_DIAGRAM(160))
+
+/** Comment in the header (#1575): inline Graph with 2 pages, zoom and Connect MCP.
+ *  On a narrow column Comment is the first control to move into More ("Comment (2)"). */
+export const StagedHeaderCommentsInline: Story = {
+  name: 'Staged header — comments, inline Graph, 2 pages',
+  args: { columnWidth: 261, wide: true, comments: 'editor' },
+  argTypes: COMMENTS_COLUMN_ARG_TYPES,
+  loaders: [commentsLoader('graph')],
+  decorators: [stagingRowDecorator({ diagramType: DiagramType.Graph, title: 'Checkout flow' })],
+  render: (args: Args) => {
+    const { comments: _comments, ...rest } = args
+    return renderStagedColumn(rest, `
+      ${STAGED_PLACEHOLDER('Graph (DrawIO) preview')}${STAGED_GRAPH_ZOOM}
+      <template #header-nav><GraphPageNav :current-page="page" :page-count="2" @go="page = $event" /></template>
+    `, { DiagramViewportToolbar })
+  },
+} as unknown as Story
+
+/** Comment in the header (#1575): Embed of a Sequence diagram in a fit-content frame. */
+export const StagedHeaderCommentsEmbed: Story = {
+  name: 'Staged header — comments, embed, Sequence',
+  args: { columnWidth: 261, wide: false, comments: 'editor' },
+  argTypes: COMMENTS_COLUMN_ARG_TYPES,
+  loaders: [commentsLoader('sequence')],
+  decorators: [stagingRowDecorator({ diagramType: DiagramType.Sequence, title: 'Order Service (Demonstration only)', code: SAMPLE_SEQUENCE, moduleKey: 'zenuml-embed-macro' })],
+  render: (args: Args) => {
+    const { comments: _comments, ...rest } = args
+    return renderStagedColumn(rest, `${EMBED_DIAGRAM(464)}${EMBED_ZOOM('sequence', 'Sequence')}`, { DiagramViewportToolbar })
+  },
+} as unknown as Story
 
 /** The More (⋯) menu open: the former bottom-pill actions, then debug info. */
 export const StagedHeaderMoreMenuOpen: Story = {

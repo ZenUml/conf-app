@@ -1,6 +1,10 @@
+import datetime as dt
+import json
 import os
 import sys
+import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import editor_share as es  # noqa: E402
@@ -180,6 +184,129 @@ class ActivityTest(unittest.TestCase):
         self.assertFalse(weeks["2026-11-23"]["partial"])
         self.assertTrue(weeks["2026-11-30"]["partial"])       # ends after until
         self.assertEqual(weeks["2026-11-30"]["viewers"], {"users": 1, "est": 13})
+
+
+def ms(day):
+    return int(dt.datetime.fromisoformat(day + "T12:00:00+00:00").timestamp() * 1000)
+
+
+def row(event, user, day, **props):
+    return {"event": event, "properties": {"distinct_id": user, "time": ms(day), "$insert_id":
+            f"{event}-{user}-{day}", **props}}
+
+
+class FakeExport:
+    """Raw Export double: serves rows by date and event, records each request."""
+
+    def __init__(self, rows):
+        self.rows, self.calls = rows, []
+
+    def __call__(self, params):
+        self.calls.append(dict(params))
+        events = json.loads(params["event"]) if "event" in params else None
+        for r in self.rows:
+            day = dt.datetime.fromtimestamp(r["properties"]["time"] / 1000, dt.timezone.utc).date().isoformat()
+            if params["from_date"] <= day <= params["to_date"] and (not events or r["event"] in events):
+                yield r
+
+
+class RawExportTest(unittest.TestCase):
+    """Mixpanel refuses JQL for our Service Accounts (403
+    jql_identity_not_allowed, 2026-12-21 scheduled run), so every Mixpanel read
+    must work through Raw Export alone."""
+
+    ROWS = [
+        row("macro_create_succeeded", "u1", "2026-12-18", client_domain="example-tenant", product_type="lite"),
+        row("macro_viewed", "u2", "2026-07-02", client_domain="example-tenant", product_type="lite"),
+        row("app_opened", "u3", "2026-12-19", client_domain="example-tenant", product_type="lite"),
+        row("macro_save_succeeded", "u4", "2026-09-09", client_domain="example-tenant", product_type="full"),
+        row("macro_viewed", "outsider", "2026-12-19", client_domain="other", product_type="lite"),
+    ]
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.cache = tmp.name
+        self.export = FakeExport(self.ROWS)
+        refuse = es.ToolError("Mixpanel JQL HTTP 403: jql_identity_not_allowed")
+        for p in (mock.patch.object(es, "export_rows", self.export, create=True),
+                  mock.patch.object(es, "run", side_effect=refuse)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_compute_runs_while_jql_is_refused(self):
+        args = es.argparse.Namespace(until="2026-12-21", days=7, repo=".", cache_dir=self.cache,
+                                     min_editors=1, ever_since="2026-07-01", licence=False)
+        with mock.patch.object(es, "d1_editors", return_value={"example-tenant.atlassian.net": {"u2", "u5"}}):
+            sites, _, _ = es.compute(args)
+        self.assertEqual((sites[0]["editors"], sites[0]["adopters"], sites[0]["loaded"]), (3, 1, 2))
+
+    def test_window_savers(self):
+        ws = es.window_savers("2026-12-14", "2026-12-21")
+        self.assertEqual(dict(ws), {"example-tenant": {"u1"}})
+
+    def test_user_flags_merge_history_and_window(self):
+        ids = {"u1", "u2", "u3", "u4"}
+        f = es.user_flags(self.cache, ids, "2026-07-01", "2026-12-14", "2026-12-21", today="2026-12-21")
+        self.assertEqual(dict(f), {"u1": {"created", "created_w"}, "u2": {"viewed"},
+                                   "u3": {"other"}, "u4": {"saved"}})
+
+    def test_closed_history_days_are_fetched_once(self):
+        args = (self.cache, {"u2"}, "2026-07-01", "2026-12-14", "2026-12-21")
+        first = es.user_flags(*args, today="2026-12-21")
+        n = len(self.export.calls)
+        second = es.user_flags(*args, today="2026-12-21")
+        self.assertEqual(first, second)
+        again = self.export.calls[n:]
+        # days younger than CACHE_AFTER_DAYS may still receive late events
+        self.assertTrue(all(c["from_date"] >= "2026-10-01" for c in again), again)
+        self.assertLess(len(again), n)
+
+    def test_site_activity_dedupes_and_weights(self):
+        dup = row("macro_viewed", "u1", "2026-12-18", client_domain="example-tenant",
+                  product_type="lite", sample_rate=0.1)
+        self.export.rows = [dup, dup, self.ROWS[4]]
+        rows = es.site_activity_rows("example-tenant", "2026-12-07", "2026-12-14", "2026-12-20")
+        self.assertEqual(rows, [{"key": ["macro_viewed", "lite", "cur", "2026-12-14", "u1"],
+                                 "value": [1, 10.0]}])
+
+class RateLimitTest(unittest.TestCase):
+    PARAMS = {"from_date": "2026-12-01", "to_date": "2026-12-02"}
+
+    def test_waits_out_the_hourly_limit(self):
+        # Raw Export allows 60 requests an hour; a first run met it (429) and
+        # the limit stayed for longer than a few minutes.
+        slept = []
+
+        def export(params):
+            if sum(slept) < 45 * 60:
+                raise es.urllib.error.HTTPError("u", 429, "Too Many Requests", {}, None)
+            yield 1
+
+        with mock.patch.object(es, "export_rows", export), \
+                mock.patch.object(es.time, "sleep", slept.append):
+            self.assertEqual(es.fetch(self.PARAMS, list), [1])
+
+    def test_refused_credential_is_not_retried(self):
+        def export(params):
+            raise es.urllib.error.HTTPError("u", 401, "Unauthorized", {}, None)
+            yield
+
+        with mock.patch.object(es, "export_rows", export), \
+                mock.patch.object(es.time, "sleep") as sleep, self.assertRaises(es.ToolError):
+            es.fetch(self.PARAMS, list)
+        sleep.assert_not_called()
+
+
+class D1WindowTest(unittest.TestCase):
+    def test_past_week_is_bounded_at_until(self):
+        # Without an upper bound a backfilled week counts every editor since.
+        out = json.dumps([{"results": [{"d": "example-tenant.atlassian.net", "u": "u1"}]}])
+        with mock.patch.object(es, "run", return_value=out) as run:
+            es.d1_editors(".", "2026-12-13", "2026-12-20")
+        sql = run.call_args[0][0][-1]
+        self.assertIn("eventDate >= '2026-12-13'", sql)
+        self.assertIn("eventDate <= '2026-12-20'", sql)
 
 
 if __name__ == "__main__":

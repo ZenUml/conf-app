@@ -102,7 +102,7 @@ import { setPublishReview } from "@/utils/analytics/editorMutationTelemetry";
 import TemplateGallery from "@/components/TemplateGallery/TemplateGallery.vue";
 import { PUBLISH_BLOCK_MESSAGES } from "@/model/editDupGate";
 import { getTemplatesForType } from "@/model/Diagram/EditorTemplates";
-import { hasAutoOpenedStarterGallery, markStarterGalleryAutoOpened } from "@/utils/starterGallery/autoOpenMarker";
+import { hasAutoOpenedStarterGallery, isStarterMarkedOnlyForSequence, markStarterGalleryAutoOpened } from "@/utils/starterGallery/autoOpenMarker";
 import Example from "@/utils/sequence/Example";
 import { isAiChatEnabled, isLocalFirstSyncEnabled } from '@/apis/aiTitleFeatureFlag';
 
@@ -136,7 +136,7 @@ export default {
       default: false,
     },
   },
-  emits: ["toggle-ai-chat", "template-gallery-visibility", "saving-change"],
+  emits: ["toggle-ai-chat", "template-gallery-visibility", "saving-change", "ready-for-code"],
   components: {
     OpenApiTitle,
     DocumentChanges,
@@ -497,6 +497,8 @@ export default {
     // the way while the starter gallery is open.
     isTemplateGalleryOpen(open) {
       this.$emit("template-gallery-visibility", open);
+      // After the gallery has left the DOM, so focus is no longer inside it.
+      if (!open) this.$nextTick(() => this.$emit("ready-for-code"));
     },
     aiChatAvailable: {
       immediate: true,
@@ -550,20 +552,25 @@ export default {
     // a default must not overrule a choice the user just made: picking Flowchart
     // in the byline opened a Sequence editor for anyone whose last diagram was a
     // sequence, which is most people.
-    const isNewDiagram = this.$store.state.diagram.isNew;
+    // isNew alone is not enough: the byline activation and the title draft store
+    // it in the saved body, and a saved diagram keeps its own type.
+    const isNewDiagram = this.$store.state.diagram.isNew && !this.$store.state.diagram.id;
     const typeWasRequested = !!this.$store.state.diagram.typeRequested;
     if (!this.openApi && isNewDiagram && !typeWasRequested) {
+      // Mermaid unless the user has a remembered type. This is the only place
+      // that decides it: the Sequence type forgeIndex seeds is a placeholder.
+      let type = DiagramType.Mermaid;
       // Storage can throw (blocked site data); an uncaught throw here would
       // reject mounted() before the draft saver and close guard are installed.
-      let savedDiagramType = null;
       try {
-        savedDiagramType = localStorage.getItem('zenuml-preferred-diagram-type');
+        const saved = localStorage.getItem('zenuml-preferred-diagram-type');
+        if (this.diagramOptions.some(option => option.value === saved)) type = saved;
+        // Used the old Sequence default without ever switching tabs.
+        else if (saved === null && isStarterMarkedOnlyForSequence()) type = DiagramType.Sequence;
       } catch (e) {
         console.debug('[Header] could not read preferred diagram type', e);
       }
-      if (savedDiagramType && (savedDiagramType === DiagramType.Sequence || savedDiagramType === DiagramType.Mermaid || savedDiagramType === DiagramType.Markdown)) {
-        this.updateDiagramType(savedDiagramType);
-      }
+      this.updateDiagramType(type);
     }
 
     this._originalDraft = JSON.stringify(this.currentDraft());
@@ -597,6 +604,7 @@ export default {
         this.openTemplateGallery("auto_first_open");
       }
     }
+    if (!this.isTemplateGalleryOpen) this.$emit("ready-for-code");
 
     // New diagrams share one scope per page (not per type) so changing the
     // preferred tab cannot hide an unsaved document; existing content remains

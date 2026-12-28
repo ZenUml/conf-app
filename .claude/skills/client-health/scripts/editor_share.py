@@ -17,6 +17,7 @@ share of the site and its Marketplace licences.
 Mixpanel is read through Raw Export only (JQL answers 403
 jql_identity_not_allowed for our Service Accounts), authenticated by the
 Keychain Service Account `SA_Local_Query`; run with /opt/homebrew/bin/python3.
+Other hosts use mp_events.required_credentials().
 Each user's app events before the window are cached per day under --cache-dir,
 so the first run downloads the whole history (from --ever-since) and later runs
 only the new days.

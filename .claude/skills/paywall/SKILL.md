@@ -133,7 +133,7 @@ Output is a JSON object — `{"zenuml-stg":true,"tenant-a":true,...}` — keys a
 
 ## Step 2: Daily Monitoring Queries
 
-Prefer `scripts/paywall_queries.py` over hand-built Mixpanel payloads. It reads Raw Export (`mixpanel/scripts/mp_export.py`; Mixpanel refuses JQL for our service accounts) and counts locally, printing `{event: {breakdown: count}}` as JSON. Credentials are the Keychain Service Account `SA_Local_Query`: on the Mac run it with `/opt/homebrew/bin/python3` (see the `mixpanel` skill's `references/read-only-cli.md`). `.env.mixpanel` is not read.
+Prefer `scripts/paywall_queries.py` over hand-built Mixpanel payloads. It reads Raw Export (`mixpanel/scripts/mp_export.py`; Mixpanel refuses JQL for our service accounts) and counts locally, printing `{event: {breakdown: count}}` as JSON. Credentials are a service account, by the rule in the `mixpanel` skill's `references/read-only-cli.md`: on the Mac the Keychain item `SA_Local_Query` (run it with `/opt/homebrew/bin/python3`; `.env.mixpanel` is not read there), elsewhere the environment or `.env.mixpanel`.
 
 - Totals are event rows deduplicated by event, `distinct_id`, time and `$insert_id`, not weighted by `sample_rate`. `__unique` values are distinct `distinct_id` over the whole window.
 - Both come from the same rows, so `__unique` can never exceed the total and no bucket is truncated. If either happens, the script is wrong: discard the run and report it.

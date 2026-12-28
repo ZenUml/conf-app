@@ -18,6 +18,7 @@ marketplace/scripts/mp_pricing.py (Full-plan band pricing), and
 mixpanel/scripts/mp_export.py (Raw Export reader) rather than re-implementing
 auth, pagination, or pricing math. Mixpanel is read with the Keychain Service
 Account `SA_Local_Query`; on the Mac run with /opt/homebrew/bin/python3.
+Other hosts use mp_events.required_credentials().
 
 Scope: Lite only, active tenants only (macro_viewed > 0 in the 90-day
 window). See the design doc for why.

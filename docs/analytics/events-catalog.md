@@ -90,7 +90,7 @@ Each rate multiplies the rate the event already had. Every kept event carries it
 - Experiment arms (insert hint): both arms use the same cohort, so they share one denominator. Restrict any unsampled event joined with `page_editor_opened` or `macro_viewed` (for example `insert_hint_*`, `macro_create_succeeded`) to cohort users with `user_cohort.in_cohort(user_account_id)`.
 - Tell new data from old by date plus `sample_rate` and `app_version`; `license_notice_shown` also carries `dedupe_version: 2`.
 
-Scripts updated for this boundary: `client-health/health_score.py` (weighted volumes), `client-health/editor_share.py`, `paywall/paywall_queries.py` (`ab-metrics`), `detect-bypassers`, `macro-count` (boundary notes), `customer-timeline/timeline.py` (cohort flag). `mixpanel/mp_quota.py` already weights by `sample_rate`.
+Scripts updated for this boundary: `client-health/health_score.py` (weighted volumes), `client-health/editor_share.py`, `paywall/paywall_queries.py` (`ab-metrics`), `detect-bypassers`, `macro-count` (boundary notes), `customer-timeline/timeline.py` (cohort flag). `mixpanel/mp_quota.py` counts received events (what is billed) and shows count / `sample_rate` only for `--event`.
 
 ---
 

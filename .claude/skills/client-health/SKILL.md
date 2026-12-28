@@ -78,8 +78,8 @@ $PY $S --json                       # machine-readable output
 
 Credentials: `FORGE_EMAIL`/`FORGE_API_TOKEN` as in the `marketplace` skill
 (auto-discovered from `.env.forge.local`, override with `--env`), and the Mixpanel
-service account `SA_Local_Query` in the macOS Keychain (the `mixpanel` skill's
-`references/read-only-cli.md`; `.env.mixpanel` is not read).
+a Mixpanel service account (the `mixpanel` skill's `references/read-only-cli.md`: on macOS the
+Keychain item `SA_Local_Query`, elsewhere the environment or `.env.mixpanel`).
 
 Mixpanel is read through Raw Export, one request per 14 days of window. Windows
 are project days (Australia/Sydney); the per-day buckets behind recency and

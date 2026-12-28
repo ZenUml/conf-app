@@ -39,31 +39,39 @@ def env_file_paths():
             os.path.expanduser("~/workspaces/zenuml/conf-app/.env.mixpanel")]
 
 
-def _file_value(key):
-    """First KEY=value line across the .env.mixpanel candidates, or None."""
-    for path in env_file_paths():
-        if not os.path.exists(path):
-            continue
+SA_KEYS = ("MIXPANEL_SA_USER", "MIXPANEL_SA_SECRET")
+
+
+def _file_pair(path):
+    """The service account keys that one env file sets (first line of each)."""
+    found = {}
+    if os.path.exists(path):
         with open(path) as f:
             for line in f:
-                if line.startswith(key + "="):
-                    return line.strip().split("=", 1)[1].strip().strip('"').strip("'")
-    return None
-
-
-def _value(key):
-    return os.environ.get(key) or _file_value(key)
+                key, sep, value = line.partition("=")
+                if sep and key in SA_KEYS:
+                    found.setdefault(key, value.strip().strip('"').strip("'"))
+    return found
 
 
 def service_account():
-    """(user, secret) of the Mixpanel service account, or None when none is configured."""
-    user, secret = _value("MIXPANEL_SA_USER"), _value("MIXPANEL_SA_SECRET")
-    if user and secret:
-        return user, secret
-    if user or secret:
-        missing = "MIXPANEL_SA_USER" if not user else "MIXPANEL_SA_SECRET"
-        raise RuntimeError(f"{missing} is not set (the other half of the Mixpanel service account is).")
-    return None
+    """(user, secret, source) of the Mixpanel service account, or None when none is configured.
+
+    A pair comes from one source: the environment first, then each .env.mixpanel candidate.
+    A source that holds only one half is an error; halves of two sources are never combined.
+    """
+    sources = [("environment", {key: os.environ[key] for key in SA_KEYS if key in os.environ})]
+    sources += [(".env.mixpanel", _file_pair(path)) for path in env_file_paths()]
+    account = None
+    for source, values in sources:
+        pair = [values.get(key) for key in SA_KEYS]
+        if all(pair):
+            account = account or (*pair, source)
+        elif any(pair):
+            missing = SA_KEYS[0] if not pair[0] else SA_KEYS[1]
+            raise RuntimeError(f"{missing} is not set in the {source} "
+                               "(the other half of the Mixpanel service account is).")
+    return account
 
 
 def request_auth():

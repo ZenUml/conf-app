@@ -10,7 +10,7 @@
 !/cloud/README.md
 !/cloud/package.json
 !/cloud/worker.js
-!/cloud/worker.test.mjs
+!/cloud/worker.spec.mjs
 !/cloud/wrangler.toml
 /board/*
 !/board/*.py

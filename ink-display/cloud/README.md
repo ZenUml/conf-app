@@ -68,6 +68,6 @@ read token.
 ## Tests
 
 ```sh
-node --test ink-display/cloud/*.test.mjs                 # Node 22, no packages
+pnpm exec vitest --run ink-display/cloud                 # also part of pnpm test:unit and CI
 cd ink-display/board && python -m unittest test_cloud_publish   # needs Pillow
 ```

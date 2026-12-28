@@ -1,6 +1,7 @@
-// node --test ink-display/cloud/   (no dependencies: the Durable Object storage is a Map)
+// @vitest-environment node
+// The Durable Object storage is a Map.
 import assert from "node:assert/strict";
-import { beforeEach, test } from "node:test";
+import { beforeEach, test } from "vitest";
 import worker, { BoardStore } from "./worker.js";
 
 const READ = "read-token-for-tests-0123456789";

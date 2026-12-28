@@ -62,6 +62,26 @@ describe('Mermaid viewer with code that does not render', () => {
     expect(text).not.toMatch(/line \d|error/);
   });
 
+  describe('in fullscreen, which has no Edit button', () => {
+    beforeEach(() => {
+      window.forgeGlobal = { forgeContext: { extension: { modal: { macroMode: 'fullscreen' } } } } as any;
+    });
+    afterEach(() => {
+      window.forgeGlobal = undefined as any;
+    });
+
+    const leave = 'Close this view and select Edit on the page to';
+
+    it.each([
+      ['a syntax error', 'Parse error on line 3:', `Mermaid found an error on line 3. ${leave} fix it`],
+      ['too many links', 'Edge limit exceeded.', `This diagram is too large for Mermaid to draw. ${leave} simplify it`],
+      ['any other failure', 'mermaid boom', `Mermaid couldn't draw this diagram. ${leave} fix it`],
+    ])('tells the reader to close the view first for %s', async (_case, message, expected) => {
+      failWith(message);
+      expect(await noticeText()).toContain(`${expected}, ${askSomeone}`);
+    });
+  });
+
   it('stays out of the editor, which has its own syntax error box', async () => {
     // A store of its own: Vuex caches the shared store's getter across tests.
     const editorStore = createStore({

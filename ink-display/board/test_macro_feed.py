@@ -63,6 +63,13 @@ class MacroFeedTest(unittest.TestCase):
         self.assertEqual(out["funnel_status"]["now"], [None, "not_observed", "not_observed", "not_observed", None])
         self.assertEqual(out["rows"][0]["steps"], [True, False, False, False, False])
 
+    def test_a_week_with_no_new_site_counts_zero_not_not_seen(self):
+        feed = macro_feed.Activity(None, {}, {}, {}, time("2026-12-28T06:00:00Z"))
+        out = sites.build([], {}, dt.date(2026, 12, 28), tracked_since=time("2026-11-01T00:00:00Z"), activity=feed)
+        for window in ("now", "before"):
+            self.assertEqual(out["funnel"][window], [0, 0, 0, 0, 0])
+            self.assertEqual(out["funnel_status"][window], [None, "exact", "exact", "exact", None])
+
     def test_failed_read_and_known_collection_gap_never_mean_not_seen(self):
         target = dt.date(2026, 12, 22)
         now = time("2026-12-21T23:50:00Z")

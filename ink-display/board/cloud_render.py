@@ -76,6 +76,9 @@ def font_for(value, size: int, bold: bool = False):
 
 
 CE_SECONDS = 6 * 3600  # one paid Cost Explorer read (usually 2 requests) per 6 h: at most about 8 requests a day
+# The interval is counted in the scheduler's 5-minute slots. In exact seconds, a read billed some way into its run
+# leaves the run 6 h later a few seconds early, so every read slipped by one run.
+SLOT_SECONDS = 300
 
 
 CALLS: collections.Counter = collections.Counter()
@@ -117,14 +120,15 @@ def fetch_aws(cost_explorer: bool) -> dict:
         except (OSError, ValueError):
             sent = []  # first run
         if allowed is None:  # decided once per run, so the pages of one read go together
-            allowed = not sent or time.time() - sent[-1] >= CE_SECONDS
+            allowed = not sent or time.time() // SLOT_SECONDS - sent[-1] // SLOT_SECONDS >= CE_SECONDS // SLOT_SECONDS
         if not allowed:
             raise subprocess.SubprocessError("Cost Explorer was asked within the last 6 h")
         write_atomic(ledger, json.dumps((sent + [time.time()])[-200:]))  # before the call: a failure counts too
         count("aws cost explorer (billed)")
         return aws.run(*args)
 
-    aws.COST_SECONDS = CE_SECONDS
+    # aws.py times its cache from the start of a fetch: expire it half a slot early, the ledger above decides.
+    aws.COST_SECONDS = CE_SECONDS - SLOT_SECONDS // 2
 
     home = OUT / "aws-home"
     home.mkdir(parents=True, exist_ok=True)

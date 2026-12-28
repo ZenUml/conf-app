@@ -27,6 +27,7 @@ from zoneinfo import ZoneInfo
 from PIL import Image, ImageDraw
 
 import layout
+import runlog
 
 CONFIG = Path.home() / ".local/share/ink-board-cloud/publish.env"
 OUT = Path(__file__).resolve().parents[1] / ".cloud-out"
@@ -138,8 +139,7 @@ def main(argv: list[str] | None = None, now: float | None = None) -> int:
     except Exception as error:  # the type only: a message may hold the URL
         record["outcome"] = f"error: {type(error).__name__}"
     args.log.parent.mkdir(parents=True, exist_ok=True)
-    with os.fdopen(os.open(args.log, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600), "a") as log:
-        log.write(json.dumps(record) + "\n")
+    runlog.append_line(args.log, json.dumps(record))
     print(record["outcome"])
     return 1 if record["outcome"].startswith("error") else 0
 

@@ -92,3 +92,15 @@ test('applies the exact error rule, product_type, internal sites and $insert_id 
   ], OPTS);
   assert.deepStrictEqual(byKey(rows), { '0 || save_failed | - | - | - | - || acme.atlassian.net': { sum: 1, count: 1 } });
 });
+
+test('only the page with the most repeat opens carries `repeat`; different diagrams on it are not repeats', () => {
+  const at = (page, macro, client = 'acme.atlassian.net') => ev('save_failed', { error_message: 'boom 1', page_id: page, macro_uuid: macro, client_domain: client });
+  const rows = aggregate([
+    at('p1', 'd1'), at('p1', 'd1'), at('p1', 'd1'), at('p1', 'd2'),
+    at('p2', 'd3', 'other.atlassian.net'), at('p2', 'd3', 'other.atlassian.net'),
+  ], OPTS);
+  assert.deepStrictEqual(byKey(rows), {
+    [`0 || ${SIG} || acme.atlassian.net`]: { sum: 4, count: 4, repeat: { sum: 2, count: 2 } },
+    [`0 || ${SIG} || other.atlassian.net`]: { sum: 2, count: 2 },
+  });
+});

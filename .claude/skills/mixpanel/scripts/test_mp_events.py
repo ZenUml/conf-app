@@ -4,13 +4,16 @@ from contextlib import redirect_stdout
 from copy import deepcopy
 from io import BytesIO, StringIO
 import json
+import os
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 import mp_event_audit as audit
 import mp_events as mp
+import mp_query
 
 
 STAMP = 1796688000123
@@ -32,7 +35,16 @@ def arguments(command, *extra, start="2026-12-08", end="2026-12-08"):
                                    "--end", end, *extra])
 
 
+def on(platform):
+    return patch.object(mp.sys, "platform", platform)
+
+
 class DatesAndRequests(unittest.TestCase):
+    def setUp(self):
+        mac = on("darwin")
+        mac.start()
+        self.addCleanup(mac.stop)
+
     def test_melbourne_dst_both_transitions(self):
         for local_day, utc_start, utc_stop, hours in (
             ("2026-10-04", "2026-10-03T14:00:00.000Z", "2026-10-04T13:00:00.000Z", 23),
@@ -151,6 +163,74 @@ class DatesAndRequests(unittest.TestCase):
                     self.assertEqual(status, 0)
                     self.assertEqual(json.loads(out.getvalue())["count"], 0)
                     self.assertEqual(sys.stderr.getvalue(), "")
+
+
+FAKE_SA = {"MIXPANEL_SA_USER": "synthetic-user", "MIXPANEL_SA_SECRET": "synthetic-secret"}
+
+
+class CredentialSources(unittest.TestCase):
+    """macOS reads the Keychain only; other hosts the service account of the environment or
+    .env.mixpanel. Fake values only."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.env_file = os.path.join(folder.name, ".env.mixpanel")
+        patcher = patch.object(mp_query, "env_file_paths", lambda: [self.env_file])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def run_cli(self, argv, platform, environ, keychain=None):
+        out, err = StringIO(), StringIO()
+        keychain = keychain or RuntimeError("must not be read")
+        with on(platform), patch.dict("os.environ", environ, clear=True), patch.object(mp, "build_opener") as opener, \
+                patch.object(mp, "credentials", side_effect=[keychain]) as read, \
+                patch.object(sys, "argv", ["mp_query.py", *argv]), patch.object(sys, "stderr", err), redirect_stdout(out):
+            status = mp.main()
+        self.keychain_reads = read.call_count
+        opener.assert_not_called()
+        return status, out.getvalue(), err.getvalue()
+
+    def header(self, platform, environ, keychain=None):
+        with on(platform), patch.dict("os.environ", environ, clear=True), \
+                patch.object(mp, "credentials", return_value=keychain):
+            return mp.auth_header()
+
+    def test_linux_uses_the_environment_account(self):
+        self.assertEqual(self.header("linux", FAKE_SA), "Basic c3ludGhldGljLXVzZXI6c3ludGhldGljLXNlY3JldA==")
+        status, out, _ = self.run_cli(["auth-status"], "linux", FAKE_SA)
+        self.assertEqual((status, self.keychain_reads), (0, 0))
+        self.assertIn("environment", out)
+        self.assertNotIn("synthetic", out)
+
+    def test_linux_reads_the_env_file_and_names_it_as_the_source(self):
+        with open(self.env_file, "w") as f:
+            f.write("MIXPANEL_SA_USER=synthetic-user\nMIXPANEL_SA_SECRET=synthetic-secret\n")
+        status, out, _ = self.run_cli(["auth-status"], "linux", {})
+        self.assertEqual(status, 0)
+        self.assertIn(".env.mixpanel", out)
+        self.assertNotIn("synthetic", out)
+
+    def test_half_an_account_names_the_missing_half(self):
+        status, _, err = self.run_cli(["auth-status"], "linux", {"MIXPANEL_SA_USER": "synthetic-user"})
+        self.assertEqual(status, 1)
+        self.assertTrue(err.startswith("DATA_MISSING [credentials]"), err)
+        self.assertIn("MIXPANEL_SA_SECRET is not set", err)
+
+    def test_no_account_is_data_missing_for_count_and_raw(self):
+        for command in ("count", "raw"):
+            status, out, err = self.run_cli([command, "--event", "e", "--start", "2026-12-08",
+                                             "--end", "2026-12-08"], "linux", {"MIXPANEL_API_SECRET": "fake"})
+            self.assertEqual((status, out), (1, ""))
+            self.assertTrue(err.startswith("DATA_MISSING [credentials]"), err)
+            self.assertIn("MIXPANEL_SA_USER", err)
+
+    def test_macos_ignores_the_environment_and_reads_the_keychain(self):
+        self.assertEqual(self.header("darwin", FAKE_SA, keychain=("k", "s")), "Basic azpz")
+        status, out, _ = self.run_cli(["auth-status"], "darwin", FAKE_SA, keychain=("synthetic-k", "synthetic-s"))
+        self.assertEqual(status, 0)
+        self.assertIn("Keychain", out)
+        self.assertNotIn("synthetic", out)
 
 
 class NormalizationAndAudit(unittest.TestCase):

@@ -35,7 +35,7 @@ Section comments in `types.ts` are organisational, not authoritative — `conflu
 | Situation | Path |
 |---|---|
 | **Interactive session** (you, a normal turn) | claude.ai Mixpanel MCP `mcp__claude_ai_Mixpanel__*`. Call **`Get-Business-Context` first** with `project_id=3373228` (it returns the internal-domain list, event semantics, and known traps for free), then `Run-Query` / `Get-Events`. |
-| **Headless on the Mac / scheduled / reproducible** | `scripts/mp_query.py query` for Mixpanel Segmentation totals, `count` for Raw-based splits, `raw` for JSONL reconciliation. All three use only `SA_Local_Query` via noninteractive macOS Keychain. Run them with `/opt/homebrew/bin/python3`: in the 2026-12-21 scheduled run `/usr/bin/python3` could not read the Keychain (`-25293`). Read the [CLI runbook](references/read-only-cli.md) before first use. |
+| **Headless / scheduled / reproducible** | `scripts/mp_query.py query` for Mixpanel Segmentation totals, `count` for Raw-based splits, `raw` for JSONL reconciliation. All three use a service account: on macOS only `SA_Local_Query` via the noninteractive Keychain, elsewhere `MIXPANEL_SA_USER` + `MIXPANEL_SA_SECRET` from the environment or `.env.mixpanel`. On the Mac run them with `/opt/homebrew/bin/python3`: in the 2026-12-21 scheduled run `/usr/bin/python3` could not read the Keychain (`-25293`). Read the [CLI runbook](references/read-only-cli.md) before first use. |
 | Bulk / historical / offline / pre-2026-04 deep dives | the **duckdb-mixpanel** skill (local Parquet), not this. |
 | ~~`mcp__mixpanel__Run-Query`~~ (the older MCP) | **Deprecated.** `growth` still uses it; migrate to the claude.ai MCP. |
 
@@ -74,7 +74,7 @@ python3 .claude/skills/mixpanel/scripts/mp_saved.py custom-events insert  # id |
 `Get-Report` returns a saved report's metadata and results, never its query. Before you add a
 report to a board, read a sibling's definition with `report` and mirror its filters, conversion
 window and date range. Read-only; it still uses the legacy JQL runner's credential helpers,
-not the Keychain-only subcommands.
+not the credential rule of the read-only subcommands.
 
 **A funnel step takes one event.** The funnel schema says no all-events value is accepted there
 (read from the schema, not tested). For "A, then any of X, Y, Z", make X, Y and Z one Mixpanel
@@ -101,16 +101,23 @@ Worked case (2026-12-02): `insert_hint_any_action` (id 2080381) is `insert_hint_
 ## Quota: will the month stay under the event allowance
 
 ```bash
-python3 .claude/skills/mixpanel/scripts/mp_quota.py                                # current UTC month
-python3 .claude/skills/mixpanel/scripts/mp_quota.py --event title_draft_requested  # one event per day, raw and count / sample_rate
+python3 .claude/skills/mixpanel/scripts/mp_quota.py                                # current project month
+python3 .claude/skills/mixpanel/scripts/mp_quota.py --event title_draft_requested  # one event per day, received and count / sample_rate
 ```
 
-One JQL call. It prints billable events per day (names not starting with `$`), the month-end
+It reads the event names, then daily totals in batches of 100 (Query API, not Insights), and
+prints billable events per Australia/Sydney day (names not starting with `$`), the month-end
 projection against the 1,000,000 allowance, the overage cost, and the top events of the last 7
 complete days. The run rate is split by weekday and weekend and comes from the last `--window`
 complete days, so **a projection made right after a volume change still reflects the old rate**:
 re-run it one full weekday later. It is an estimate; the exact counter is Settings > Org > Plan
 Details & Billing > Data Usage. Policy and the replay cap: `docs/ops/mixpanel-quota-check.md`.
+
+Limits: event names cover only the last 31 days, so `--month` for an older month is refused. A
+names list that reaches 10,000, or any failed or incomplete batch, fails the whole run; no total
+comes from part of the data. A run is about 1 + names/100 requests (limits: 60 a minute, 200 an
+hour). `--event` also reads that one event from Raw Export, deduplicated. Credentials follow the
+[read-only CLI](references/read-only-cli.md).
 
 When one event dominates the top list, check whether it fires on a user action or on every
 lookup before proposing a mechanism (2026-11-13: `title_draft_requested` was 19% of billable
@@ -385,4 +392,4 @@ not a fallback for scheduled or read-only CLI work. The Project Secret is not su
 Use [the JQL cookbook](references/jql-cookbook.md) to interpret older analyses.
 
 [`scripts/test_jql_dependents.py`](scripts/test_jql_dependents.py) lists every script that
-still calls JQL, including `mp_quota.py` and `mp_schema.py verify`. CI fails on a new one.
+still calls JQL, including `mp_schema.py verify`. CI fails on a new one.

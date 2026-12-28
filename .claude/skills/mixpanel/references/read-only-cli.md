@@ -15,9 +15,16 @@ For a PR checkout, set `MP` to the same repo-relative path in that checkout.
 
 ## Verify the identity and schedule before use
 
-The new modes use only the existing Mixpanel service account `SA_Local_Query`
-via macOS Keychain. The CLI never reads the Project Secret, a personal connector,
-environment credentials or `.env`. It sends Basic auth in memory to the selected
+The CLI uses a Mixpanel service account only, never the Project Secret or a personal
+connector:
+
+- **macOS:** `SA_Local_Query` from the Keychain. Environment variables and `.env.mixpanel`
+  are not read, and a failed Keychain read is an error, not a reason to try another identity.
+- **Other hosts:** `MIXPANEL_SA_USER` and `MIXPANEL_SA_SECRET` from the environment, else from
+  `.env.mixpanel`. One without the other is an error.
+
+`auth-status` prints which of these sources it read, never a value. `mp_quota.py` and the
+Raw Export report scripts use the same rule. The CLI sends Basic auth in memory to the selected
 Mixpanel region over HTTPS and never follows redirects. Keychain reads take place
 with interaction disabled. No API calls are made by `auth-status`. Use the Query
 and Export GET endpoints only. A successful GET does not verify the account's

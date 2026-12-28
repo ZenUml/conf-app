@@ -38,7 +38,8 @@ Every command reads Raw Export (mixpanel/scripts/mp_export.py) and counts
 locally: totals are deduplicated event rows (not weighted by sample_rate),
 uniques are distinct_id values over the whole window, and no bucket is
 truncated. Credentials: the Keychain Service Account `SA_Local_Query`; on the
-Mac run with /opt/homebrew/bin/python3.
+Mac run with /opt/homebrew/bin/python3. Other hosts use
+mp_events.required_credentials().
 """
 from __future__ import annotations
 

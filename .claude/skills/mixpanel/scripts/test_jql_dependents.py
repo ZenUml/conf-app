@@ -17,7 +17,6 @@ STILL_ON_JQL = {
     ".claude/skills/detect-bypassers/scripts/detect_bypassers.py",
     ".claude/skills/macro-count/scripts/macro_count.py",
     ".claude/skills/mixpanel/scripts/graph_compressed_swr_cases.py",
-    ".claude/skills/mixpanel/scripts/mp_quota.py",
     ".claude/skills/mixpanel/scripts/mp_schema.py",
     ".claude/skills/mixpanel/scripts/team_share_outcome.py",
 }

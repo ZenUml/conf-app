@@ -6,6 +6,7 @@ from collections import Counter, defaultdict
 from datetime import date, datetime, time, timedelta, timezone
 from http.client import HTTPException
 import json
+import os
 import re
 import sys
 from urllib.error import HTTPError, URLError
@@ -14,6 +15,7 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from mp_keychain import credentials
+import mp_query
 
 PROJECT = 3373228
 REGIONS = {"us": ("data", "mixpanel"), "eu": ("data-eu", "eu.mixpanel"),
@@ -111,14 +113,23 @@ def get(args, mode, params, auth):
 
 
 def required_credentials():
+    """(username, secret, source). macOS reads the Keychain only; other hosts take the service
+    account from the environment or .env.mixpanel. No other identity is tried."""
     try:
-        return credentials()
+        if sys.platform == "darwin":
+            return (*credentials(), "SA_Local_Query Keychain item")
+        account = mp_query.service_account()
+        if not account:
+            raise RuntimeError(mp_query.SA_HINT)
+        sources = {"environment" if os.environ.get(key) else ".env.mixpanel"
+                   for key in ("MIXPANEL_SA_USER", "MIXPANEL_SA_SECRET")}
+        return (*account, "service account from " + " and ".join(sorted(sources)))
     except (RuntimeError, OSError) as exc:
         raise RuntimeError(f"DATA_MISSING [credentials] {exc}") from None
 
 
 def auth_header():
-    username, secret = required_credentials()
+    username, secret, _ = required_credentials()
     return "Basic " + base64.b64encode(f"{username}:{secret}".encode()).decode("ascii")
 
 
@@ -297,7 +308,7 @@ def render(result, args):
 def parser():
     top = argparse.ArgumentParser(description=__doc__)
     commands = top.add_subparsers(dest="command", required=True)
-    commands.add_parser("auth-status", help="check noninteractive Keychain retrieval only")
+    commands.add_parser("auth-status", help="report where the credentials are read from; no API call")
     for command in ("raw", "count", "query", "audit"):
         sub = commands.add_parser(command)
         sub.add_argument("--project-id", type=int, default=PROJECT)
@@ -329,8 +340,8 @@ def main():
     args = parser().parse_args()
     try:
         if args.command == "auth-status":
-            required_credentials()
-            print("SA_Local_Query: noninteractive Keychain read OK (role and API unverified).")
+            source = required_credentials()[2]
+            print(f"Mixpanel credentials read from the {source} (role and API unverified).")
             return 0
         if args.command == "query":
             if not 1 <= args.limit <= 10000:

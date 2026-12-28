@@ -75,5 +75,20 @@ class RawExportQueries(unittest.TestCase):
                                     "macro_save_succeeded__unique", "macro_viewed__unique"})
 
 
+class MissingCredentialTest(unittest.TestCase):
+    def test_no_credential_exits_with_one_error_line_and_sends_nothing(self):
+        def refuse():
+            raise RuntimeError("DATA_MISSING [credentials] none configured")
+        for argv in (["daily"], ["per-space", "example-tenant", "--measurement", "unique"]):
+            with mock.patch.object(mp_export.mp_events, "auth_header", refuse), \
+                    mock.patch.object(mp_export.urllib.request, "build_opener") as opener, \
+                    self.assertRaises(SystemExit) as ctx:
+                pq.main(argv)
+            message = str(ctx.exception)
+            self.assertTrue(message.startswith("error: DATA_MISSING"), message)
+            self.assertNotIn("\n", message)
+            opener.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

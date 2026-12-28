@@ -114,14 +114,14 @@ Open the browser developer console and verify no new errors originating from Zen
 If the change affects event tracking, verify events in Mixpanel:
 
 ```bash
-# Query Mixpanel Export API for today's events
-source <(grep -v '^#' .env.mixpanel | sed 's/^/export /') && \
-curl -s "https://data.mixpanel.com/api/2.0/export?from_date=$(date +%Y-%m-%d)&to_date=$(date +%Y-%m-%d)&event=%5B%22EVENT_NAME%22%5D" \
-  -u "$API_Secret:" \
-  --header "Accept: application/json"
+# Today's events on staging, read-only, with the Keychain service account
+# (setup: .claude/skills/mixpanel/references/read-only-cli.md)
+/opt/homebrew/bin/python3 .claude/skills/mixpanel/scripts/mp_query.py raw \
+  --event EVENT_NAME --start "$(date +%F)" --end "$(date +%F)" \
+  --filter 'client_domain="zenuml-stg"'
 ```
 
-Filter for `client_domain=zenuml-stg` to isolate staging events from production.
+The `client_domain` filter isolates staging events from production.
 
 ## 6. Merge the PR
 

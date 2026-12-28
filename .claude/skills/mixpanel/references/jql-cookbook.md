@@ -4,7 +4,7 @@ Read this when actually writing a JQL query. For the project ID, event names, th
 
 ## Auth & runner
 
-`scripts/mp_query.py` handles auth and retries. It uses the service account (`MIXPANEL_SA_USER` + `MIXPANEL_SA_SECRET`) from the environment, else from `.env.mixpanel` in **cwd first**, then the repo root, then `~/workspaces/zenuml/conf-app/.env.mixpanel`; the legacy `API_Secret` is read the same way as a fallback. So:
+`scripts/mp_query.py` handles auth and retries. It uses the service account (`MIXPANEL_SA_USER` + `MIXPANEL_SA_SECRET`) from the environment, else from `.env.mixpanel` in **cwd first**, then the repo root, then `~/workspaces/zenuml/conf-app/.env.mixpanel`. So:
 
 - conf-app analytics → run from the conf-app root.
 - Another app's project (e.g. AsyncAPI) → run from that project's dir (so its own `.env.mixpanel` is picked up), pointing at the script by absolute path `~/workspaces/zenuml/conf-app/.claude/skills/mixpanel/scripts/mp_query.py`.
@@ -15,7 +15,7 @@ python3 .claude/skills/mixpanel/scripts/mp_query.py --file /tmp/query.js        
 python3 .claude/skills/mixpanel/scripts/mp_query.py --file /tmp/query.js -o out.json
 ```
 
-Manual auth, if you ever hand-roll it: `Authorization: Basic base64("{MIXPANEL_SA_USER}:{MIXPANEL_SA_SECRET}")`, POST `script=<urlencoded JQL>&project_id=3373228` to `https://mixpanel.com/api/2.0/jql`. `base64("{API_Secret}:")` is refused since 2026-12-02 (`api_secret_auth_blocked`). Never print the secret.
+Manual auth, if you ever hand-roll it: `Authorization: Basic base64("{MIXPANEL_SA_USER}:{MIXPANEL_SA_SECRET}")`, POST `script=<urlencoded JQL>&project_id=3373228` to `https://mixpanel.com/api/2.0/jql`. The Project Secret is not supported. The service account `SA_Local_Query` gets 403 `query_api.request.jql_identity_not_allowed` on JQL (measured 2026-12-25), so read data with `mp_query.py query`, `count` or `raw` instead. Never print the secret.
 
 ## Rate limits
 

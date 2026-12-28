@@ -93,6 +93,10 @@ Handle it by hand from that output. After a deletion, the records that link the 
 
 60,461 `CustomContent` rows on 2026-12-24. Nothing deletes them yet.
 
+Each run prints the current number once: `NOT HANDLED: <number> diagrams have no recorded site`. It is for all sites together, because no column says which site a row is from. It is information only: it does not change what is deleted, the result of the run or the exit code. If the count fails, the run continues and prints `NOT COUNTED, diagrams without a recorded site`.
+
+The count does not read the table or any diagram content. It reads one index entry of `idx_custom_content_cloud_id` for each of these rows, so about 60,000 per run, in one statement. If that index is missing, the statement fails; it does not fall back to a scan of the table.
+
 | Rows | Can the owner be found? |
 |---|---|
 | 16,311 from the Connect era (`appId` is a number) | Often. `AppInstance` gives the domain of each `appId`; 430 of its 487 domains match exactly one cloudId in `AtlassianInstance` |

@@ -56,6 +56,12 @@ export const EXCLUDED = `(SELECT json_group_object(reason, json_object('diagrams
   ) WHERE reason IS NOT NULL GROUP BY reason
 ))`;
 
+/**
+ * Counts the diagrams of all sites that have no cloudId. It reads their index entries only, about 60,000, and no table
+ * row. INDEXED BY makes the statement fail when the index is missing; without it SQLite would read the whole table.
+ */
+export const WITHOUT_SITE = 'SELECT count(*) AS diagrams FROM CustomContent INDEXED BY idx_custom_content_cloud_id WHERE cloudId IS NULL';
+
 export const TARGETS = [
   objects('r2', 'EVENT_BUCKET', 'page snapshots', (id) => `page-snapshots/${id}/`),
   ...PRODUCTS.map((product) => objects('r2', 'MACRO_COUNT_SNAPSHOT_BUCKET', `macro counts (${product})`, (id) => `macro-count/v1/${product}/${id}/`)),

@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it } from 'vitest';
 import { completedDeletions, runDaily } from './daily.mjs';
-import { currentInstalls, dailyHistory, everything, NEIGHBOUR, NOW, openMemory, seed, TARGET } from './fixture.mjs';
+import { currentInstalls, dailyHistory, everything, insert, NEIGHBOUR, NOW, openMemory, seed, TARGET } from './fixture.mjs';
+import { report, reportDaily } from './report.mjs';
 
 // Each test has its own stores and record. The limit tests delete 21 sites; on a local D1 that alone took the 5 s of a test.
 let env;
@@ -160,5 +161,53 @@ describe('the limit of 10 sites', () => {
 
   it('rejects --expected without --execute', async () => {
     await expect(run({ history: history(11), expected: 11 })).rejects.toThrow('--execute');
+  });
+});
+
+describe('diagrams without a recorded site', () => {
+  const printed = (print, result) => { const lines = []; print(result, (line) => lines.push(line)); return lines.join('\n'); };
+  const LINE = 'NOT HANDLED: 2 diagrams have no recorded site';
+  /** The stores, with `onPrepare` called for each count of these diagrams. */
+  const watched = (onPrepare) => ({ ...env, DB: { ...env.DB, prepare: (sql) => {
+    if (/cloudId IS NULL/.test(sql)) onPrepare();
+    return env.DB.prepare(sql);
+  } } });
+  const unrecorded = async () => (await everything(env)).CustomContent.filter(({ cloudId }) => cloudId === null);
+  // The seed has one already.
+  beforeEach(() => insert(env.DB, 'CustomContent', { cloudId: null, contentId: 'unattributed-2', seed: 'unattributed-2' }).run());
+
+  it('are counted once per run, not once per due site, and stay', async () => {
+    const before = await unrecorded();
+    let counts = 0;
+    const result = await run({ execute: true, history: dailyHistory(goneFor(80), bulk(3)), env: watched(() => { counts += 1; }) });
+    expect(result.due).toHaveLength(4);
+    expect(counts).toBe(1);
+    expect(result.withoutSite).toEqual({ diagrams: 2 });
+    expect(printed(reportDaily, result)).toContain(LINE);
+    expect(before).toHaveLength(2);
+    expect(await unrecorded()).toEqual(before);
+  });
+
+  it('are reported when no site is due and when the run stops, and do not change whether a run is OK', async () => {
+    const nothingDue = await run({ history: dailyHistory(goneFor(5)) });
+    expect(nothingDue).toMatchObject({ due: [], ok: true, withoutSite: { diagrams: 2 } });
+    const stopped = await run({ history: dailyHistory(goneFor(5), bulk(11)) });
+    expect(stopped).toMatchObject({ sites: [], ok: false, withoutSite: { diagrams: 2 } });
+    for (const result of [nothingDue, stopped]) expect(printed(reportDaily, result)).toContain(LINE);
+  });
+
+  it('are reported as not counted when the count fails; the deletion is not affected', async () => {
+    const others = await everything(env, TARGET);
+    const result = await run({ execute: true, env: watched(() => { throw new Error('no such index'); }) });
+    expect(result.withoutSite).toEqual({ error: 'no such index' });
+    expect(records.at(-1).event).toBe('completed');
+    expect(await everything(env)).toEqual(others);
+    expect(printed(reportDaily, result)).toContain('NOT COUNTED, diagrams without a recorded site: no such index');
+  });
+
+  it('are in the report of a single site', () => {
+    const site = { refusals: [], counts: {}, deleted: {}, byDomain: {} };
+    expect(printed(report, { ...site, withoutSite: { diagrams: 2 } })).toContain(LINE);
+    expect(printed(report, { ...site, withoutSite: { diagrams: 0 } })).not.toContain('NOT HANDLED');
   });
 });

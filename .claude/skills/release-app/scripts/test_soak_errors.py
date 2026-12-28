@@ -199,26 +199,50 @@ class OnePageReopened(unittest.TestCase):
         # Eight sites, one page each, `n` missing diagrams a week on every one.
         return [e for w in range(5) for s in range(8) for e in page_events(f"b{s}", "1", n, 1, self.T - w * self.WEEK)]
 
-    def test_one_page_opened_again_and_again_passes(self):
-        blocked, summary, findings = self.decide(self.background(), page_events("busy", "9", 32, 14, self.T))
+    def seen_before(self, page="9", days=2, **kw):
+        # One earlier report of the same page, outside every compared window.
+        return page_events("busy", page, 1, 1, self.T - days * 86400, **kw)
+
+    def test_a_known_broken_page_opened_again_and_again_passes(self):
+        blocked, summary, findings = self.decide(self.background(), self.seen_before(), page_events("busy", "9", 32, 14, self.T))
         self.assertFalse(blocked, findings)
         self.assertIn("608 errors in the soak window", summary)
         self.assertIn("counted once: 192 errors in the soak window, baseline median 160", summary)
         self.assertNotIn("busy", summary)
 
+    def test_a_page_that_starts_to_fail_after_the_release_blocks(self):
+        blocked, _, findings = self.decide(self.background(), page_events("busy", "9", 32, 14, self.T))
+        self.assertTrue(blocked)
+        self.assertIn("all errors", findings[0])
+
+    def test_only_the_same_page_and_error_in_the_28_days_before_the_release_count_as_known(self):
+        busy = page_events("busy", "9", 32, 14, self.T)
+        for name, history in (("another page", self.seen_before(page="8")), ("another error", self.seen_before(sig_status=500)),
+                              ("29 days ago", self.seen_before(days=29)), ("another site", page_events("b0", "9", 1, 1, self.T - 86400))):
+            with self.subTest(name):
+                self.assertTrue(self.decide(self.background(), history, busy)[0])
+        self.assertFalse(self.decide(self.background(), self.seen_before(days=27), busy)[0])
+
+    def test_other_errors_on_a_known_page_are_never_set_aside(self):
+        # Known on that page before the release, but not missing content (404).
+        for status in (403, 500):
+            with self.subTest(status):
+                history = page_events("busy", "9", 1, 1, self.T - 2 * 86400, sig_status=status)
+                self.assertTrue(self.decide(self.background(), history, page_events("busy", "9", 32, 14, self.T, sig_status=status))[0])
+
     def test_many_different_diagrams_on_one_page_still_block(self):
-        blocked, _, findings = self.decide(self.background(), page_events("busy", "9", 448, 1, self.T))
+        blocked, _, findings = self.decide(self.background(), self.seen_before(), page_events("busy", "9", 448, 1, self.T))
         self.assertTrue(blocked)
         self.assertIn("all errors", findings[0])
 
     def test_two_pages_opened_again_and_again_still_block(self):
         # Only one page is set aside: the same failure on several pages is a pattern.
-        blocked, _, _ = self.decide(self.background(), page_events("busy", "8", 32, 14, self.T), page_events("busy", "9", 32, 14, self.T))
+        blocked, _, _ = self.decide(self.background(), self.seen_before("8"), self.seen_before("9"), page_events("busy", "8", 32, 14, self.T), page_events("busy", "9", 32, 14, self.T))
         self.assertTrue(blocked)
 
     def test_a_spike_on_many_sites_still_blocks_beside_a_busy_page(self):
         wide = [e for s in range(8) for e in page_events(f"b{s}", "2", 40, 1, self.T)]
-        blocked, _, findings = self.decide(self.background(), wide, page_events("busy", "9", 32, 14, self.T))
+        blocked, _, findings = self.decide(self.background(), self.seen_before(), wide, page_events("busy", "9", 32, 14, self.T))
         self.assertTrue(blocked)
         self.assertIn("all errors", findings[0])
 
@@ -229,8 +253,8 @@ class OnePageReopened(unittest.TestCase):
         self.assertIn("new", findings[0])
 
     def test_reports_without_a_page_or_a_real_site_are_never_set_aside(self):
-        self.assertTrue(self.decide(self.background(), page_events("busy", "9", 32, 14, self.T, with_page=False))[0])
-        nameless = page_events("busy", "9", 32, 14, self.T)
+        self.assertTrue(self.decide(self.background(), self.seen_before(with_page=False), page_events("busy", "9", 32, 14, self.T, with_page=False))[0])
+        nameless = self.seen_before() + page_events("busy", "9", 32, 14, self.T)
         for e in nameless:
             del e["properties"]["client_domain"]
         self.assertTrue(self.decide(self.background(), nameless)[0])

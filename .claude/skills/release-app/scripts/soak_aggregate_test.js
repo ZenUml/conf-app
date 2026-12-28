@@ -93,14 +93,22 @@ test('applies the exact error rule, product_type, internal sites and $insert_id 
   assert.deepStrictEqual(byKey(rows), { '0 || save_failed | - | - | - | - || acme.atlassian.net': { sum: 1, count: 1 } });
 });
 
-test('only the page with the most repeat opens carries `repeat`; different diagrams on it are not repeats', () => {
-  const at = (page, macro, client = 'acme.atlassian.net') => ev('save_failed', { error_message: 'boom 1', page_id: page, macro_uuid: macro, client_domain: client });
+test('only a page known to miss content before the release carries `repeat`, and only for that error', () => {
+  const at = (event, page, macro, client, props) => ev(event, { http_status: 404, page_id: page, macro_uuid: macro, client_domain: client, ...props });
+  const MISSING = 'load_custom_content_v2_missing';
+  const before = { time: T - 86400 }; // in no window
   const rows = aggregate([
-    at('p1', 'd1'), at('p1', 'd1'), at('p1', 'd1'), at('p1', 'd2'),
-    at('p2', 'd3', 'other.atlassian.net'), at('p2', 'd3', 'other.atlassian.net'),
+    // p1 is known; four reports of two diagrams after the release.
+    at(MISSING, 'p1', 'd1', 'a.net'), at(MISSING, 'p1', 'd1', 'a.net'), at(MISSING, 'p1', 'd1', 'a.net'), at(MISSING, 'p1', 'd2', 'a.net'),
+    at(MISSING, 'p1', 'd9', 'a.net', before), // history may arrive after the window's events
+    // p2 repeats more, but fails only since the release.
+    ...Array.from({ length: 6 }, () => at(MISSING, 'p2', 'd3', 'b.net')),
+    // p1 also repeats another known error.
+    at('save_failed', 'p1', 'd1', 'a.net', before), at('save_failed', 'p1', 'd1', 'a.net'), at('save_failed', 'p1', 'd1', 'a.net'),
   ], OPTS);
   assert.deepStrictEqual(byKey(rows), {
-    [`0 || ${SIG} || acme.atlassian.net`]: { sum: 4, count: 4, repeat: { sum: 2, count: 2 } },
-    [`0 || ${SIG} || other.atlassian.net`]: { sum: 2, count: 2 },
+    [`0 || ${MISSING} | - | 404 | - | - || a.net`]: { sum: 4, count: 4, repeat: { sum: 2, count: 2 } },
+    [`0 || ${MISSING} | - | 404 | - | - || b.net`]: { sum: 6, count: 6 },
+    '0 || save_failed | - | 404 | - | - || a.net': { sum: 2, count: 2 },
   });
 });

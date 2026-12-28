@@ -6,11 +6,13 @@
 // exact error rule, internal-domain contains-match, $insert_id dedupe (Raw
 // Export can deliver an event twice; the query APIs deduped).
 //
-// Repeat opens: a page with broken diagrams reports each of them again every
-// time it is opened. For the one page (of a real tenant) with the most such
-// repeats in window 0, each row also carries `repeat: {sum, count}`: the part
-// that is the same signature and the same diagram (macro_uuid) as an earlier
-// report from that page in that window. decide() uses it for its second look.
+// Repeat opens: a page with missing diagrams reports each of them again every
+// time it is opened. Only missing content (404) counts here, and only on a page
+// of a real tenant that already reported it in the 28 days before window 0: a
+// page that starts to fail after the release is what the check must catch. For
+// the one such page with the most repeats in window 0, its row also carries
+// `repeat: {sum, count}`: the reports of a diagram (macro_uuid) that page had
+// already reported in that window. decide() uses it for its second look.
 //
 // Usage: node soak_aggregate.js '{"variant":"lite","internal":[...],"noTenant":[...],"windows":[[startMs,endMs],...]}' < export.ndjson
 
@@ -31,10 +33,17 @@ function soakSignature(name, props) {
   return radarSignature(name, Object.assign({}, props, { [field]: msg.replace(ERROR_CLASS_PREFIX, '') }));
 }
 
+const KNOWN_PAGE_MS = 28 * 24 * 3600 * 1000;
+
+function isMissingContent(name, props) {
+  return name === 'load_custom_content_v2_missing' && Number(props.http_status) === 404;
+}
+
 function createAggregator({ variant, internal, windows, noTenant = [] }) {
   const rows = new Map();
   const reported = new Set();
-  const pages = new Map(); // tenant + page -> { now: repeats in window 0, rows: Map(row key -> {sum, count}) }
+  const pages = new Map(); // tenant + page + signature -> { now: repeats in window 0, rows: Map(row key -> {sum, count}) }
+  const knownPages = new Set(); // the same keys, reported in the 28 days before window 0
   const seen = new Set();
   function windowOf(ms) {
     for (let i = 0; i < windows.length; i++) if (ms >= windows[i][0] && ms < windows[i][1]) return i;
@@ -43,8 +52,11 @@ function createAggregator({ variant, internal, windows, noTenant = [] }) {
   function add(e) {
     const p = e.properties || {};
     if (p.product_type !== variant) return;
-    const win = windowOf(Number(p.time) * 1000); // Export `time` is UTC seconds.
-    if (win < 0) return;
+    const ms = Number(p.time) * 1000; // Export `time` is UTC seconds.
+    const win = windowOf(ms);
+    const release = windows[0][0];
+    const beforeRelease = ms >= release - KNOWN_PAGE_MS && ms < release;
+    if (win < 0 && !beforeRelease) return;
     if (!radarIsErrorEvent(e.event, p)) return;
     const domain = p.client_domain || '(none)';
     if (internal.some((d) => domain.indexOf(d) !== -1)) return;
@@ -53,15 +65,19 @@ function createAggregator({ variant, internal, windows, noTenant = [] }) {
       if (seen.has(id)) return;
       seen.add(id);
     }
-    const key = [win, soakSignature(e.event, p), domain];
+    const signature = soakSignature(e.event, p);
+    const onRealPage = p.page_id && domain !== '(none)' && !noTenant.includes(domain);
+    const pageKey = onRealPage && isMissingContent(e.event, p) ? JSON.stringify([domain, String(p.page_id), signature]) : null;
+    if (pageKey && beforeRelease) knownPages.add(pageKey);
+    if (win < 0) return;
+    const key = [win, signature, domain];
     const k = JSON.stringify(key);
     const row = rows.get(k) || { key, value: { sum: 0, count: 0 } };
     const weight = 1 / (Number(p.sample_rate) || 1);
     row.value.sum += weight;
     row.value.count += 1;
     rows.set(k, row);
-    if (p.page_id && p.macro_uuid && domain !== '(none)' && !noTenant.includes(domain)) {
-      const pageKey = JSON.stringify([domain, String(p.page_id)]);
+    if (pageKey && p.macro_uuid) {
       const diagram = JSON.stringify([k, pageKey, p.macro_uuid]);
       if (reported.has(diagram)) addRepeat(pageKey, win, k, weight);
       reported.add(diagram);
@@ -78,7 +94,7 @@ function createAggregator({ variant, internal, windows, noTenant = [] }) {
   }
   function result() {
     let top = { now: 0, rows: new Map() };
-    for (const page of pages.values()) if (page.now > top.now) top = page;
+    for (const [pageKey, page] of pages) if (knownPages.has(pageKey) && page.now > top.now) top = page;
     return [...rows].map(([k, row]) => (top.rows.has(k) ? { key: row.key, value: { ...row.value, repeat: top.rows.get(k) } } : row));
   }
   return { add, result };

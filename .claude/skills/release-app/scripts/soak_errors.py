@@ -17,11 +17,14 @@ BLOCK when either is true:
   - one signature on >= MIN_TENANTS tenants is new, or spikes by the radar's
     ratio and delta.
 
-A BLOCK gets a second look with one page's repeat opens counted once: a page
-with broken diagrams reports all of them again each time it is opened. Only the
-one page of a real tenant with the most repeats is treated so, in every window,
-and each different diagram on it still counts. A growth or spike finding stands
-only if it is still there; a new signature always stands.
+A BLOCK gets a second look with one known page's repeat opens counted once: a
+page with missing diagrams reports all of them again each time it is opened.
+Only missing content (load_custom_content_v2_missing, 404) is treated so, only
+on the one page of a real tenant with the most repeats, and only if that page
+already reported it in the 28 days before the release. Each different diagram on
+it still counts. A growth or spike finding stands only if it is still there; a
+new signature always stands. Known gap: a page that already missed content and
+gets worse with the release can pass.
 
 Prints one line starting `OK:` or `BLOCK:` (no tenant names) and exits 0 / 1.
 Exits 2 when Mixpanel cannot be queried; the caller treats that as BLOCK.
@@ -142,7 +145,7 @@ def over_limit(total, base_totals):
 
 
 def without_repeats(rows):
-    """The same rows with the busiest page's repeat opens counted once."""
+    """The same rows with the known page's repeat opens counted once."""
     out = []
     for row in rows:
         value, repeat = row["value"], row["value"].get("repeat", {"sum": 0, "count": 0})

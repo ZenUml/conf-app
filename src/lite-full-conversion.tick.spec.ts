@@ -261,6 +261,21 @@ describe('unpublished edits', () => {
     expect(lastStats()).toMatchObject({ pagesFailed: 1, pagesSucceeded: 0, macrosConverted: 0 });
   });
 
+  it('does not publish when the draft becomes unreadable while the copies are made, and a retry reuses the copy', async () => {
+    addPublished(published);
+    intercept = (method, _path, when) => {
+      if (method === 'POST' && when === 'after') pages['1'].draft!.adf = 'not json';
+    };
+    await runConversionTick();
+    expect(pages['1']).toMatchObject({ version: 1, adf: JSON.stringify(published) });
+    expect(fullCopies()).toHaveLength(1);
+    expect(lastStats()).toMatchObject({ pagesFailed: 1, pagesSucceeded: 0, macrosConverted: 0 });
+    pages['1'].draft!.adf = pages['1'].adf;
+    await runConversionTick();
+    expect(fullCopies()).toHaveLength(1);
+    expect(referencedIds('1')).toEqual([fullCopies()[0].id]);
+  });
+
   it('publishes when only the key order of the draft changes while the copies are made', async () => {
     addPublished(published);
     intercept = (method, _path, when) => {

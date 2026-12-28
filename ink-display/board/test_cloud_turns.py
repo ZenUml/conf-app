@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 import cloud_render
+import section_runner
 from sources import mpapi
 
 SECTIONS = ("figmamcp", "diagramly", "mixpanel")
@@ -37,11 +38,9 @@ class TurnsAcrossProcessesTest(unittest.TestCase):
             fetchers = {name: fetcher(name) for name in SECTIONS}
             patches = [
                 mock.patch.object(cloud_render, "OUT", out),
-                mock.patch.object(cloud_render, "MIXPANEL_STATE", out / "mixpanel-state.json"),
-                mock.patch.object(cloud_render, "FETCH_STATE", out / "fetch-state.json"),
-                mock.patch.object(cloud_render, "fetchers", lambda cost_explorer: fetchers),
-                mock.patch.object(cloud_render, "use_mixpanel_account"),
-                mock.patch.object(cloud_render.atlassian_cloud, "configure"),
+                mock.patch.object(cloud_render, "fetchers", lambda cost_explorer, out: fetchers),
+                mock.patch.object(section_runner, "use_mixpanel_account"),
+                mock.patch.object(section_runner.atlassian_cloud, "configure"),
                 mock.patch.object(cloud_render.layout, "render_page", return_value=b""),
                 mock.patch.object(cloud_render.time, "time", lambda: clock[0]),
                 mock.patch.object(mpapi, "_spend", mpapi._spend),  # render wraps it; restored afterwards

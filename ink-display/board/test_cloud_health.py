@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 import cloud_render
+import section_runner
 from sources import mpapi, tokens_cloud
 
 START = datetime(2026, 12, 28, 12, 0)
@@ -37,11 +38,9 @@ class CloudHealthTest(unittest.TestCase):
         for patch in (
             mock.patch.object(cloud_render, "OUT", self.out),
             mock.patch.object(cloud_render, "BOARD_HOME", self.out / "board-home"),
-            mock.patch.object(cloud_render, "MIXPANEL_STATE", self.out / "mixpanel-state.json"),
-            mock.patch.object(cloud_render, "FETCH_STATE", self.out / "fetch-state.json"),
-            mock.patch.object(cloud_render, "fetchers", lambda cost_explorer: fetchers),
-            mock.patch.object(cloud_render, "use_mixpanel_account"),
-            mock.patch.object(cloud_render.atlassian_cloud, "configure"),
+            mock.patch.object(cloud_render, "fetchers", lambda cost_explorer, out: fetchers),
+            mock.patch.object(section_runner, "use_mixpanel_account"),
+            mock.patch.object(section_runner.atlassian_cloud, "configure"),
             mock.patch.object(cloud_render.layout, "render_page", return_value=b""),
             mock.patch.object(cloud_render.time, "time", lambda: self.clock),
             mock.patch.object(cloud_render, "datetime", Clock),

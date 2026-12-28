@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 import cloud_render
+import section_runner
 from sources import diagramly, figmamcp, mixpanel, mpapi
 
 
@@ -19,10 +20,9 @@ class RunResultTest(unittest.TestCase):
         def fetch():
             raise error
 
-        with tempfile.TemporaryDirectory() as tmp, \
-                mock.patch.object(cloud_render, "FETCH_STATE", Path(tmp) / "fetch-state.json"):
+        with tempfile.TemporaryDirectory() as tmp:
             with self.assertRaises(type(error)):
-                cloud_render.guarded("diagramly", fetch, {}, 0.0, results)()
+                section_runner.guarded("diagramly", fetch, Path(tmp), {}, 0.0, results)()
         return results["diagramly"]
 
     def test_a_mixpanel_refusal_records_its_status_and_no_error_text(self):
@@ -32,10 +32,10 @@ class RunResultTest(unittest.TestCase):
     def test_the_run_line_carries_the_refusal_detail(self):
         detail = {"status": 429, "api": "export", "retry_after": 42}
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(cloud_render, "OUT", Path(tmp)), \
-                mock.patch.dict(cloud_render.REFUSALS, clear=True):
+                mock.patch.dict(section_runner.REFUSALS, clear=True):
             self.result(mpapi.MixpanelUnavailable("response text", status=429, detail=detail))
             cloud_render.log_run({"outcome": "ok"})
-            cloud_render.REFUSALS.clear()
+            section_runner.REFUSALS.clear()
             cloud_render.log_run({"outcome": "ok"})
             first, second = (Path(tmp) / "runs.jsonl").read_text().splitlines()
         self.assertEqual(json.loads(first), {"outcome": "ok", "mixpanel_refusal": {"diagramly": detail}})
@@ -50,8 +50,8 @@ class RunResultTest(unittest.TestCase):
             ({}, 3600),  # a timeout or another error
         ]
         for refusals, seconds in cases:
-            with self.subTest(refusals=refusals), mock.patch.dict(cloud_render.REFUSALS, refusals, clear=True):
-                self.assertEqual(cloud_render.mixpanel_pause(), seconds)
+            with self.subTest(refusals=refusals), mock.patch.dict(section_runner.REFUSALS, refusals, clear=True):
+                self.assertEqual(section_runner.mixpanel_pause(), seconds)
 
     def test_other_errors_record_their_type_only(self):
         self.assertEqual(self.result(RuntimeError("response text")), "failed:RuntimeError")
@@ -77,18 +77,16 @@ class RepeatedRefusalTest(unittest.TestCase):
                         "mixpanel": lambda: mixpanel.fetch(out_path=out / "burn.json")}
             patches = [
                 mock.patch.object(cloud_render, "OUT", out),
-                mock.patch.object(cloud_render, "MIXPANEL_STATE", out / "mixpanel-state.json"),
-                mock.patch.object(cloud_render, "FETCH_STATE", out / "fetch-state.json"),
-                mock.patch.object(cloud_render, "fetchers", lambda cost_explorer: fetchers),
-                mock.patch.object(cloud_render, "use_mixpanel_account"),
-                mock.patch.object(cloud_render.atlassian_cloud, "configure"),
+                mock.patch.object(cloud_render, "fetchers", lambda cost_explorer, out: fetchers),
+                mock.patch.object(section_runner, "use_mixpanel_account"),
+                mock.patch.object(section_runner.atlassian_cloud, "configure"),
                 mock.patch.object(cloud_render.layout, "render_page", return_value=b""),
                 mock.patch.object(cloud_render.time, "time", lambda: clock[0]),
                 mock.patch.object(mpapi, "_auth", lambda: ("Basic fixture", {})),
                 mock.patch.object(mpapi, "_spend", mpapi._spend),  # render wraps it; restored afterwards
                 mock.patch.object(mpapi, "_calls", []),
                 mock.patch.dict(mpapi._names_cache, clear=True),
-                mock.patch.dict(cloud_render.REFUSALS, clear=True),
+                mock.patch.dict(section_runner.REFUSALS, clear=True),
                 mock.patch("urllib.request.urlopen", side_effect=urlopen),
                 mock.patch("builtins.print"),
             ]
@@ -97,7 +95,6 @@ class RepeatedRefusalTest(unittest.TestCase):
             try:
                 for run in range(hours * 12):
                     clock[0] = start.timestamp() + run * 300
-                    cloud_render.REFUSALS.clear()  # each cron run is a new process
                     cloud_render.render(False, start + timedelta(seconds=run * 300), {})
             finally:
                 for patch in reversed(patches):

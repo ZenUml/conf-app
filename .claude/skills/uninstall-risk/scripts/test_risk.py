@@ -7,13 +7,20 @@ Run from the repo root:
 import datetime as dt
 import io
 import json
+import socket
+import socketserver
 import sqlite3
 import sys
 import tempfile
+import threading
+import time
 import unittest
 import urllib.error
+import urllib.parse
+import urllib.request
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -119,55 +126,126 @@ class Usage(unittest.TestCase):
         self.assertEqual((u["status"], u["viewers_30d"], u["last_view"]), ("ok", 0, None))
 
     def test_where_uses_bare_subdomain(self):
-        self.assertEqual(core.export_where("example-acme.atlassian.net"), 'properties["client_domain"] == "example-acme"')
+        self.assertEqual(core.export_where(["example-acme.atlassian.net"]),
+                         'properties["client_domain"] == "example-acme"')
 
 
-class UnknownNotZero(unittest.TestCase):
-    AUTH = ("Basic x", {})
+AUTH = ("Basic c2VjcmV0", {})
+SITES = [f"example-{n}.atlassian.net" for n in ("alpha", "bravo", "charlie", "delta")]
 
-    def test_truncated_body_is_unknown(self):
-        body = (DATA / "export.ndjson").read_text() + '{"event": "macro_vi'
-        u = risk.site_usage("example-alpha.atlassian.net", "2026-04-18", TODAY, self.AUTH, fetch=lambda *a: body)
-        self.assertEqual(u["status"], "unknown")
-        self.assertNotIn("viewers_30d", u)
 
-    def test_http_error_is_unknown(self):
-        def fail(*a):
-            raise urllib.error.HTTPError("u", 500, "boom", {}, None)
-        u = risk.site_usage("example-alpha.atlassian.net", "2026-04-18", TODAY, self.AUTH, fetch=fail)
-        self.assertEqual(u, {"status": "unknown", "reason": "HTTP 500"})
+def line(sub, time_="2026-12-07 10:00:00", event="macro_viewed", insert_id=None, user="u1", **props):
+    stamp = int(dt.datetime.fromisoformat(time_).replace(tzinfo=dt.timezone.utc).timestamp())
+    p = {"client_domain": sub, "time": stamp, "distinct_id": user, **props}
+    if insert_id:
+        p["$insert_id"] = insert_id
+    return json.dumps({"event": event, "properties": p})
+
+
+class Resp(io.BytesIO):
+    """A complete response, as http.client presents a chunked one."""
+    chunked, length = True, None
+
+
+def usage(sites, opener, sleep=lambda s: None):
+    err = io.StringIO()
+    with redirect_stderr(err):
+        got = risk.fetch_usage(sites, "2026-04-18", TODAY, AUTH, opener=opener, sleep=sleep)
+    return got, err.getvalue()
+
+
+class OneExport(unittest.TestCase):
+    # The same $insert_id on two sites must count on both: dedupe happens after the split.
+    ROWS = [
+        line("example-alpha", insert_id="a", user="u1", custom_content_id="1", confluence_space="S"),
+        line("example-alpha", insert_id="a", user="u1", custom_content_id="1", confluence_space="S"),
+        line("example-bravo", insert_id="a", user="u1", macro_uuid="m"),
+        line("example-alpha", "2026-11-08 00:00:00", "view_macro", "b", "u2"),     # 30 days before
+        line("example-alpha", "2026-11-07 23:59:59", "view_macro", "c", "u3"),     # 31 days before
+        line("example-bravo", event="view_macro", user="u4"),                      # no $insert_id, twice
+        line("example-bravo", event="view_macro", user="u4"),
+        line("example-bravo", insert_id="d", user="u5", product_type="full"),
+        line("example-charlie", "2026-05-01 00:00:00", insert_id="e", user="unknown_user", product_type="lite"),
+    ]
+
+    def test_one_request_and_the_same_figures_as_one_export_per_site(self):
+        urls = []
+
+        def opener(req, timeout):
+            urls.append(req.full_url)
+            return Resp("\n".join(self.ROWS).encode())
+        got, err = usage(SITES, opener)
+        per_site = {h: core.summarize_usage(core.parse_export("\n".join(
+            r for r in self.ROWS if json.loads(r)["properties"]["client_domain"] == core.subdomain(h))), TODAY)
+            for h in SITES}
+        self.assertEqual(got, per_site)
+        self.assertEqual([(u["viewers_30d"], u["viewers_all"], u["events_raw"], u["events_unique"])
+                          for u in got.values()], [(2, 3, 4, 3), (2, 2, 4, 3), (0, 0, 1, 1), (0, 0, 0, 0)])
+        self.assertEqual(len(urls), 1)
+        q = urllib.parse.parse_qs(urllib.parse.urlsplit(urls[0]).query)
+        self.assertEqual(q["where"], [" or ".join(f'properties["client_domain"] == "{core.subdomain(h)}"'
+                                                  for h in SITES)])
+        self.assertEqual((q["from_date"], q["to_date"], json.loads(q["event"][0])),
+                         (["2026-04-18"], ["2026-12-08"], ["macro_viewed", "view_macro"]))
+        self.assertIn("1 export request", err)
+        self.assertNotIn("example-", err)
+        self.assertNotIn("c2VjcmV0", err)
+
+    def test_hosts_with_one_subdomain_share_its_rows(self):
+        got, _ = usage(["example-alpha.atlassian.net", "example-alpha.jira-dev.com"],
+                       lambda req, timeout: Resp(line("example-alpha").encode()))
+        self.assertEqual([u["viewers_30d"] for u in got.values()], [1, 1])
+
+    def test_unusual_characters_stay_inside_the_string(self):
+        self.assertEqual(core.export_where(['a"b\\c.atlassian.net', "d' or x.atlassian.net", "é.atlassian.net"]),
+                         'properties["client_domain"] == "a\\"b\\\\c" or properties["client_domain"] == '
+                         '"d\' or x" or properties["client_domain"] == "é"')
+
+    def test_no_site_means_no_request(self):
+        def opener(req, timeout):
+            self.fail("request sent")
+        self.assertEqual(usage([], opener)[0], {})
 
     def test_no_credentials_is_unknown(self):
-        self.assertEqual(risk.site_usage("example-a.atlassian.net", "2026-04-18", TODAY, None)["status"], "unknown")
+        got = risk.fetch_usage(SITES, "2026-04-18", TODAY, None)
+        self.assertEqual({u["status"] for u in got.values()}, {"unknown"})
 
     def test_429_backs_off_then_succeeds(self):
         calls, sleeps = [], []
 
-        class Resp(io.BytesIO):
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *a):
-                return False
-
         def opener(req, timeout):
-            calls.append(req.full_url)
+            calls.append(1)
             if len(calls) < 3:
                 raise urllib.error.HTTPError(req.full_url, 429, "slow down", {}, None)
             return Resp(b"")
-        body = risk.fetch_export("example-alpha.atlassian.net", "2026-04-18", "2026-12-08", self.AUTH,
-                                 opener=opener, sleep=sleeps.append, backoff=60)
-        self.assertEqual((body, sleeps), ("", [60, 120]))
-        self.assertIn("client_domain", calls[0])
+        got, err = usage(SITES, opener, sleeps.append)
+        self.assertEqual(({u["status"] for u in got.values()}, sleeps), ({"ok"}, [60, 120]))
+        self.assertIn("3 export requests", err)
 
-    def test_429_exhausted_is_unknown(self):
-        def opener(req, timeout):
-            raise urllib.error.HTTPError(req.full_url, 429, "slow down", {}, None)
+    def test_429_exhausted_and_other_http_errors_are_unknown(self):
+        for code, sent, waits in ((429, 4, [60, 120, 180]), (500, 1, []), (400, 1, [])):
+            calls, sleeps = [], []
 
-        def fetch(*a):
-            return risk.fetch_export(*a, opener=opener, sleep=lambda s: None)
-        u = risk.site_usage("example-alpha.atlassian.net", "2026-04-18", TODAY, self.AUTH, fetch=fetch)
-        self.assertEqual(u, {"status": "unknown", "reason": "HTTP 429"})
+            def opener(req, timeout):
+                calls.append(1)
+                raise urllib.error.HTTPError(req.full_url, code, "no", {}, None)
+            got, err = usage(SITES, opener, sleeps.append)
+            self.assertEqual(got, {h: {"status": "unknown", "reason": f"HTTP {code}"} for h in SITES})
+            self.assertEqual((len(calls), sleeps), (sent, waits))
+            self.assertIn(f"{sent} export request", err)
+            self.assertIn(f"HTTP {code}", err)
+            self.assertNotIn("example-", err)
+
+    def test_bad_rows_make_every_site_unknown(self):
+        good = line("example-alpha")
+        for bad in ('{"event": "macro_vi', "[1]", '{"event": "macro_viewed"}',
+                    line("example-zulu"), line("Example-Alpha"), line(None), line(["example-alpha"]),
+                    '{"event": "macro_viewed", "properties": {"client_domain": "example-bravo"}}',
+                    '{"event": "macro_viewed", "properties": {"client_domain": "example-bravo", "time": 1e30}}'):
+            got, err = usage(SITES, lambda req, timeout: Resp(f"{good}\n{bad}".encode()))
+            self.assertEqual({u["status"] for u in got.values()}, {"unknown"}, bad)
+            self.assertFalse(any("viewers_30d" in u for u in got.values()))
+            self.assertNotIn("zulu", err)
 
     def test_follow_up_needs_known_usage_to_say_no(self):
         self.assertEqual(core.follow_up({"seats": 5, "usage": {"status": "unknown"}}), "unknown")
@@ -176,6 +254,73 @@ class UnknownNotZero(unittest.TestCase):
         self.assertEqual(core.follow_up({"seats": 5, "usage": {"status": "ok", "viewers_30d": 10}}), "yes")
         self.assertEqual(core.follow_up({"seats": 101, "usage": {"status": "unknown"}}), "yes")
         self.assertEqual(core.follow_up({"seats": 100, "usage": {"status": "ok", "viewers_30d": 0}}), "no")
+
+
+class Transfer(unittest.TestCase):
+    """Real urllib and http.client against a server on 127.0.0.1 that writes the bytes given."""
+    ROW = (line("example-alpha") + "\n").encode()
+
+    def serve(self, payload, hold=0):
+        class Handler(socketserver.BaseRequestHandler):
+            def handle(self):
+                self.request.recv(65536)
+                time.sleep(hold)
+                try:
+                    self.request.sendall(payload)
+                except OSError:
+                    pass
+        server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Handler)
+        server.daemon_threads = True
+        threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return server.server_address[1]
+
+    def get(self, port, timeout=5):
+        local = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        return usage(SITES[:2], lambda req, **kw: local.open(f"http://127.0.0.1:{port}/", timeout=timeout))[0]
+
+    def response(self, body, *headers):
+        return "\r\n".join(["HTTP/1.1 200 OK", "Connection: close", *headers, "", ""]).encode() + body
+
+    def chunk(self, data):
+        return f"{len(data):x}\r\n".encode() + data + b"\r\n"
+
+    def assert_unknown(self, got):
+        self.assertEqual([u["status"] for u in got.values()], ["unknown", "unknown"], got)
+
+    def test_complete_responses_count_and_an_empty_one_is_zero(self):
+        n = len(self.ROW)
+        for payload, views in (
+                (self.response(self.ROW, f"Content-Length: {n}"), 1),
+                (self.response(self.chunk(self.ROW) + b"0\r\n\r\n", "Transfer-Encoding: chunked"), 1),
+                (self.response(b"", "Content-Length: 0"), 0),
+                (self.response(b"0\r\n\r\n", "Transfer-Encoding: chunked"), 0)):
+            got = self.get(self.serve(payload))
+            self.assertEqual([(u["status"], u["viewers_30d"]) for u in got.values()], [("ok", views), ("ok", 0)])
+
+    def test_cut_transfer_is_unknown(self):
+        n = len(self.ROW)
+        for payload in (
+                self.response(self.ROW, f"Content-Length: {2 * n}"),              # cut at a line end
+                self.response(b"", f"Content-Length: {n}"),
+                self.response(self.chunk(self.ROW), "Transfer-Encoding: chunked"),  # no last chunk
+                self.response(self.chunk(self.ROW)[:20], "Transfer-Encoding: chunked"),
+                self.response(b"", "Transfer-Encoding: chunked"),
+                self.response(self.ROW),                                          # end cannot be known
+                self.response(b""),
+                self.response(self.ROW, "Content-Length: many"),
+                b""):
+            self.assert_unknown(self.get(self.serve(payload)))
+
+    def test_timeout_is_unknown(self):
+        self.assert_unknown(self.get(self.serve(b"", hold=0.5), timeout=0.1))
+
+    def test_connection_error_is_unknown(self):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        self.assert_unknown(self.get(port))
 
 
 def site(host, days_left, end="2026-11-01"):
@@ -280,6 +425,25 @@ class EndToEndOffline(unittest.TestCase):
     def test_no_save_leaves_state_untouched(self):
         self.run_main("--no-save")
         self.assertFalse(self.state.exists())
+
+    def test_one_export_for_all_listed_sites_and_no_site_in_the_log(self):
+        calls = []
+
+        def fetch(hosts, *a, **kw):
+            calls.append(hosts)
+            return ""
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(risk, "fetch_export", fetch), \
+                mock.patch.object(risk, "mixpanel_auth", lambda: (AUTH, None)), \
+                redirect_stdout(out), redirect_stderr(err):
+            code = risk.main(["--snapshot", str(DATA / "snapshot.json"), "--db", str(self.db),
+                              "--today", "2026-12-08", "--state", str(self.state), "--json"])
+        self.assertEqual(code, 0)
+        self.assertEqual([sorted(h.split(".")[0] for h in c) for c in calls],
+                         [["example-alpha", "example-charlie", "example-delta", "example-echo"]])
+        r = json.loads(out.getvalue())
+        self.assertEqual({s["usage"]["viewers_30d"] for s in r["at_risk"] + r["licence_unknown"]}, {0})
+        self.assertNotIn("example-", err.getvalue())
 
     def test_missing_db_fails_without_creating_it(self):
         self.db = self.tmp / "absent.db"

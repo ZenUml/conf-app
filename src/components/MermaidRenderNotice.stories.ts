@@ -27,10 +27,11 @@ const meta: Meta<typeof Mermaid> = {
 
 export default meta
 
-function story(code: string, expected: string): Story {
+function story(code: string, expected: string, macroMode?: 'fullscreen'): Story {
   return {
     decorators: [
       () => {
+        window.forgeGlobal = (macroMode ? { forgeContext: { extension: { modal: { macroMode } } } } : undefined) as any
         store.commit('updateDiagramType', DiagramType.Mermaid)
         store.commit('updateMermaidCode', code)
         return { template: '<div style="width:760px;margin:0 auto"><story /></div>' }
@@ -52,4 +53,10 @@ export const SyntaxError = story('flowchart TD\n  A --> B\n  B --[', 'error on l
 export const TooLarge = story(
   'flowchart TD\n' + Array.from({ length: 501 }, (_, i) => `n${i} --> n${i + 1}`).join('\n'),
   'too large for Mermaid to draw.',
+)
+
+export const FullscreenSyntaxError = story(
+  'flowchart TD\n  A --> B\n  B --[',
+  'Close this view and select Edit on the page to fix it',
+  'fullscreen',
 )

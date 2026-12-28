@@ -16,10 +16,16 @@ import type { RenderFailure } from '@/utils/mermaid/renderFailure';
 
 const props = defineProps<{ kind: RenderFailure['kind']; line?: number }>();
 
+// Fullscreen has no Edit button: the reader has to close it first.
+const isFullscreen = window.forgeGlobal?.forgeContext?.extension?.modal?.macroMode === 'fullscreen';
+const action = (verb: 'fix' | 'simplify') => isFullscreen
+  ? `Close this view and select Edit on the page to ${verb} it`
+  : `Select Edit to ${verb} it`;
+
 const reason = computed(() => {
-  if (props.kind === 'syntax') return `Mermaid found an error on line ${props.line}. Select Edit to fix it`;
-  if (props.kind === 'too_large') return 'This diagram is too large for Mermaid to draw. Select Edit to simplify it';
-  return "Mermaid couldn't draw this diagram. Select Edit to fix it";
+  if (props.kind === 'syntax') return `Mermaid found an error on line ${props.line}. ${action('fix')}`;
+  if (props.kind === 'too_large') return `This diagram is too large for Mermaid to draw. ${action('simplify')}`;
+  return `Mermaid couldn't draw this diagram. ${action('fix')}`;
 });
 </script>
 

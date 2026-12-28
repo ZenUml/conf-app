@@ -7,6 +7,7 @@ import { expectVisibleOrFailOnLogin } from '../helpers/authGuard.js';
 import { registerAnnouncementModalHandler } from '../helpers/announcementModal.js';
 import { suppressMermaidInlineIntro } from '../helpers/mermaidInlineIntro.js';
 import { focusEditorBody } from '../helpers/editorFocus.js';
+import { publishState, watchRequests, withDiagnostics } from '../helpers/failureDiagnostics.js';
 
 // Fixed waits kept where the editor exposes no state to wait on. Each names
 // what it stands for; replace one when such a state appears.
@@ -734,10 +735,15 @@ export class ConfluenceEditorPage {
     // Click the "Publish" button inside the dialog.
     // Use the last visible "Publish" button, since the toolbar one is behind the dialog.
     const publishButtons = this.page.locator('button').filter({ hasText: /^Publish$/ });
+    const requests = watchRequests(this.page);
     await publishButtons.last().click();
 
     // Wait for published page to load
-    await expect(this.page.locator('#title-text')).toBeVisible({ timeout: TIMEOUTS.FRAME_LOAD });
+    await withDiagnostics(
+      'publish-title',
+      () => expect(this.page.locator('#title-text')).toBeVisible({ timeout: TIMEOUTS.FRAME_LOAD }),
+      async () => ({ page: await publishState(this.page), requests: requests() }),
+    );
   }
 
   // ── Macro Editor Frame Helpers ──

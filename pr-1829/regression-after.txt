@@ -1,0 +1,20 @@
+ ✓ src/routes/csatReplyNotice.spec.ts (26 tests) 18948ms
+   ✓ CSAT reply notice on slow pages > GET 0 ms, PUT 0 ms: four visits show and count 1, 2, 3, 3  989ms
+   ✓ CSAT reply notice on slow pages > GET 100 ms, PUT 100 ms: four visits show and count 1, 2, 3, 3  924ms
+   ✓ CSAT reply notice on slow pages > GET 100 ms, PUT 1600 ms: four visits show and count 1, 2, 3, 3  1094ms
+   ✓ CSAT reply notice on slow pages > GET 800 ms, PUT 800 ms: four visits show and count 1, 2, 3, 3  1050ms
+   ✓ CSAT reply notice on slow pages > GET 1600 ms, PUT 100 ms: four visits show and count 1, 2, 3, 3  1157ms
+   ✓ CSAT reply notice on slow pages > GET 1600 ms, PUT 1600 ms: four visits show and count 1, 2, 3, 3  1326ms
+   ✓ CSAT reply notice on slow pages > keeps the slot for a known reply while the component is slow to prepare  458ms
+   ✓ CSAT reply notice on slow pages > keeps the notice and does not retry when the count request fails: answer-lost  401ms
+   ✓ CSAT reply notice on slow pages > keeps the notice and does not retry when the count request fails: not-delivered  457ms
+   ✓ CSAT reply notice on slow pages > waits for the tab to be visible before it counts and reports, once  335ms
+   ✓ CSAT reply notice on slow pages > never counts a notice that was only ever in a background tab  303ms
+   ✓ CSAT reply notice on slow pages > can exceed three showings by one for each extra page opened at the same time  460ms
+   ✓ CSAT reply notice on slow pages > does not count a new reply for a notice that shows the previous one  529ms
+   ✓ CSAT reply notice on slow pages > lets another banner have the slot at 1.5 s, then holds the slot for the reply on the next visit  536ms
+   ✓ CSAT reply notice on slow pages > keeps the marker when the lookup gets no answer in 8 s, and gives the slot to the other banner  348ms
+   ✓ CSAT reply notice on slow pages > closes an empty banner 8 s after a lookup that never answers  398ms
+   ✓ CSAT reply notice on slow pages > does not look up a reply under the paywall banner  324ms
+   ✓ CSAT reply notice on slow pages > does not look up a reply under the team-share banner  328ms
+      Tests  26 passed (26)

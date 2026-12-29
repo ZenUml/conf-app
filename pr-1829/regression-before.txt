@@ -1,0 +1,48 @@
+   ✓ CSAT reply notice on slow pages > GET 0 ms, PUT 0 ms: four visits show and count 1, 2, 3, 3  1645ms
+   ✓ CSAT reply notice on slow pages > GET 100 ms, PUT 100 ms: four visits show and count 1, 2, 3, 3  1366ms
+   × CSAT reply notice on slow pages > GET 100 ms, PUT 1600 ms: four visits show and count 1, 2, 3, 3 1579ms
+     → expected { shown: [ +0, +0, +0, +0 ], …(1) } to deeply equal { shown: [ 1, 2, 3, 3 ], …(1) }
+   × CSAT reply notice on slow pages > GET 800 ms, PUT 800 ms: four visits show and count 1, 2, 3, 3 1518ms
+     → expected { shown: [ +0, +0, +0, +0 ], …(1) } to deeply equal { shown: [ 1, 2, 3, 3 ], …(1) }
+   × CSAT reply notice on slow pages > GET 1600 ms, PUT 100 ms: four visits show and count 1, 2, 3, 3 1473ms
+     → expected { shown: [ +0, +0, +0, +0 ], …(1) } to deeply equal { shown: [ 1, 2, 3, 3 ], …(1) }
+   × CSAT reply notice on slow pages > GET 1600 ms, PUT 1600 ms: four visits show and count 1, 2, 3, 3 1328ms
+     → expected { shown: [ +0, +0, +0, +0 ], …(1) } to deeply equal { shown: [ 1, 2, 3, 3 ], …(1) }
+   × CSAT reply notice on slow pages > counts and reports a showing when the notice appears, not when the lookup answers 529ms
+     → expected false to be true // Object.is equality
+   × CSAT reply notice on slow pages > marks a reply that met the deadline as not late 332ms
+     → expected [] to deeply equal [ [ 'csat_reply_displayed', …(1) ] ]
+   × CSAT reply notice on slow pages > keeps the slot for a known reply while the component is slow to prepare 342ms
+     → expected 'another banner' to be '' // Object.is equality
+   × CSAT reply notice on slow pages > neither counts nor reports a notice whose container left the page 278ms
+     → expected [ { method: 'PUT', body: {} } ] to deeply equal []
+   × CSAT reply notice on slow pages > keeps the notice and does not retry when the count request fails: answer-lost 523ms
+     → expected false to be true // Object.is equality
+   × CSAT reply notice on slow pages > keeps the notice and does not retry when the count request fails: not-delivered 601ms
+     → expected false to be true // Object.is equality
+   × CSAT reply notice on slow pages > waits for the tab to be visible before it counts and reports, once 464ms
+     → expected 1 to be +0 // Object.is equality
+   × CSAT reply notice on slow pages > never counts a notice that was only ever in a background tab 323ms
+     → expected 1 to be +0 // Object.is equality
+   × CSAT reply notice on slow pages > can exceed three showings by one for each extra page opened at the same time 568ms
+     → expected [ true, false ] to deeply equal [ true, true ]
+   ✓ CSAT reply notice on slow pages > shows and counts nothing while the switch is off  318ms
+   × CSAT reply notice on slow pages > does not count a new reply for a notice that shows the previous one 311ms
+     → expected ' The ZenUML team replied to your feed…' to contain 'Synthetic team answer'
+   × CSAT reply notice on slow pages > lets another banner have the slot at 1.5 s, then holds the slot for the reply on the next visit 427ms
+     → expected '{}' to contain 'zenuml.csatReplyWaiting:lite:site-1:v…'
+   × CSAT reply notice on slow pages > clears the marker when the server has no reply, and gives the slot to the other banner 383ms
+     → expected 'another banner' to be '' // Object.is equality
+   × CSAT reply notice on slow pages > keeps the marker when the lookup gets no answer in 8 s, and gives the slot to the other banner 389ms
+     → expected 'another banner' to be '' // Object.is equality
+   × CSAT reply notice on slow pages > closes an empty banner 8 s after a lookup that never answers 393ms
+     → expected "spy" to not be called at all, but actually been called 1 times[90m
+   ✓ CSAT reply notice on slow pages > does not look up a reply under the paywall banner  309ms
+   ✓ CSAT reply notice on slow pages > does not look up a reply under the team-share banner  589ms
+   × CSAT reply notice on slow pages > Dismiss with a 600 ms count request closes the iframe after 600 ms 333ms
+     → Cannot read properties of undefined (reading 'click')
+   × CSAT reply notice on slow pages > Dismiss with a 60000 ms count request closes the iframe after 1500 ms 765ms
+     → Cannot read properties of undefined (reading 'click')
+   × CSAT reply notice on slow pages > closes quietly on a backend that does not send the notice with the lookup yet 306ms
+     → expected [ 'GET', 'PUT' ] to deeply equal [ 'GET' ]
+      Tests  21 failed | 5 passed (26)

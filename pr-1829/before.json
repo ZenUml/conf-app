@@ -1,0 +1,114 @@
+[
+ {
+  "GET": 100,
+  "PUT": 100,
+  "shown": 3,
+  "counted": 3,
+  "visits": [
+   {
+    "shown": true,
+    "showCount": 1,
+    "events": []
+   },
+   {
+    "shown": true,
+    "showCount": 2,
+    "events": []
+   },
+   {
+    "shown": true,
+    "showCount": 3,
+    "events": []
+   },
+   {
+    "shown": false,
+    "showCount": 3,
+    "events": []
+   }
+  ]
+ },
+ {
+  "GET": 100,
+  "PUT": 1600,
+  "shown": 0,
+  "counted": 3,
+  "visits": [
+   {
+    "shown": false,
+    "showCount": 1,
+    "events": []
+   },
+   {
+    "shown": false,
+    "showCount": 2,
+    "events": []
+   },
+   {
+    "shown": false,
+    "showCount": 3,
+    "events": []
+   },
+   {
+    "shown": false,
+    "showCount": 3,
+    "events": []
+   }
+  ]
+ },
+ {
+  "GET": 800,
+  "PUT": 800,
+  "shown": 0,
+  "counted": 3,
+  "visits": [
+   {
+    "shown": false,
+    "showCount": 1,
+    "events": []
+   },
+   {
+    "shown": false,
+    "showCount": 2,
+    "events": []
+   },
+   {
+    "shown": false,
+    "showCount": 3,
+    "events": []
+   },
+   {
+    "shown": false,
+    "showCount": 3,
+    "events": []
+   }
+  ]
+ },
+ {
+  "GET": 1600,
+  "PUT": 1600,
+  "shown": 0,
+  "counted": 0,
+  "visits": [
+   {
+    "shown": false,
+    "showCount": 0,
+    "events": []
+   },
+   {
+    "shown": false,
+    "showCount": 0,
+    "events": []
+   },
+   {
+    "shown": false,
+    "showCount": 0,
+    "events": []
+   },
+   {
+    "shown": false,
+    "showCount": 0,
+    "events": []
+   }
+  ]
+ }
+]

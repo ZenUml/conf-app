@@ -1,0 +1,13 @@
+BEFORE (41bb0368f)
+seed=1 src/components/Viewer/GenericViewer.spec.ts |  Test Files 2 passed (2)  Tests 323 passed (323)  Errors 10 errors  | Modal-errors=10
+seed=2 src/components/Header/Header.spec.ts |  Test Files 1 failed | 1 passed (2)  Tests 1 failed | 81 passed (82)  | Modal-errors=0
+   × Header — release 3 failure notices (Figma 03.09) > refused at Publish: keeps the draft, shows R1, releases Publish, no neutral line 29ms
+ FAIL  src/components/Header/Header.spec.ts > Header — release 3 failure notices (Figma 03.09) > refused at Publish: keeps the draft, shows R1, releases Publish, no neutral line
+seed=4 src/components/Header/Header.spec.ts |  Test Files 1 failed | 1 passed (2)  Tests 1 failed | 81 passed (82)  | Modal-errors=0
+   × Header — release 3 failure notices (Figma 03.09) > typing draft not kept: shows P3b instead of the toast 26ms
+ FAIL  src/components/Header/Header.spec.ts > Header — release 3 failure notices (Figma 03.09) > typing draft not kept: shows P3b instead of the toast
+
+AFTER (dbe6b1c85)
+seed=1 src/components/Viewer/GenericViewer.spec.ts |  Test Files 2 passed (2)  Tests 323 passed (323)  | Modal-errors=0
+seed=2 src/components/Header/Header.spec.ts |  Test Files 2 passed (2)  Tests 82 passed (82)  | Modal-errors=0
+seed=4 src/components/Header/Header.spec.ts |  Test Files 2 passed (2)  Tests 82 passed (82)  | Modal-errors=0

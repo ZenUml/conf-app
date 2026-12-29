@@ -1,7 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils';
 // @ts-ignore tiny-emitter/instance has no type declarations
 import emitter from 'tiny-emitter/instance';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeConfluence, type Content } from '../tests/fakeConfluence';
 
 /**
@@ -192,6 +192,9 @@ const surfaces: [string, (kind: Kind) => string, Record<string, unknown>][] = [
   ['in fullscreen', (kind) => kinds[kind].key, { modal: { macroMode: 'fullscreen' } }],
   ['in an Embed macro on another page', () => 'zenuml-embed-macro', { content: { id: '2', type: 'page' } }],
 ];
+
+// Test files share one worker, and tiny-emitter is not reset between them.
+afterAll(() => { emitter.e = {}; });
 
 beforeEach(() => {
   localStorage.clear();

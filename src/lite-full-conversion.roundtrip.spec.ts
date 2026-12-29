@@ -187,6 +187,18 @@ async function authorLine() {
   return text;
 }
 
+/** The rows of the version history, newest first, as a reader sees them. */
+async function historyRows(id: string) {
+  const { versionHistory } = await import('@/utils/versionHistory');
+  const { default: VersionHistory } = await import('@/components/Viewer/VersionHistory.vue');
+  const panel = mount(VersionHistory, { props: { client: versionHistory(id), surface: 'viewer' }, global: { stubs: { VersionDiagram: true } } });
+  await vi.waitFor(() => expect(panel.find('.name').exists() && !panel.text().includes('Unknown author')).toBe(true));
+  const rows = panel.findAll('.item').map((row) => [row.get('.tag').text(), row.get('.name').text(), ...row.findAll('.comment').map((c) => c.text())]);
+  panel.unmount();
+  return rows;
+}
+const converted = 'Converted from ZenUML Lite. Created by Original Maker.';
+
 const surfaces: [string, (kind: Kind) => string, Record<string, unknown>][] = [
   ['on the page', (kind) => kinds[kind].key, {}],
   ['in fullscreen', (kind) => kinds[kind].key, { modal: { macroMode: 'fullscreen' } }],
@@ -194,6 +206,8 @@ const surfaces: [string, (kind: Kind) => string, Record<string, unknown>][] = [
 ];
 
 beforeEach(() => {
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  HTMLDialogElement.prototype.close = function () { this.open = false; };
   localStorage.clear();
   sessionStorage.clear();
   site = new FakeConfluence();
@@ -203,7 +217,7 @@ beforeEach(() => {
     const body = init.body ? JSON.parse(init.body) : undefined;
     const json = (value: unknown) => ({ ok: true, status: 200, json: async () => value });
     if (path.endsWith('/permission/check')) return json({ hasPermission: true });
-    if (path.includes('/users-bulk')) return json({ results: body.accountIds.map((accountId: string) => ({ accountId, displayName: NAMES[accountId] })) });
+    if (path.includes('/users-bulk')) return json({ results: body.accountIds.map((accountId: string) => ({ accountId, displayName: NAMES[accountId], accountType: accountId === 'app' ? 'app' : 'atlassian' })) });
     return site.answer(init.method, path, body, 'full-editor', '2026-07-08T12:00:00.000Z');
   });
   vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -221,6 +235,11 @@ describe.each(allKinds)('a converted %s diagram', { timeout: 60_000 }, (kind) =>
     expect(shown().authorId).toBe('app');
     await open(key(kind), shown().id, extension);
     expect(await authorLine()).toBe('Created by Original Maker · Last updated by Lite Editor, Mar 4, 2026');
+  });
+
+  it('says in the version history why the app wrote version 1', async () => {
+    await open(kinds[kind].key, shown().id);
+    expect(await historyRows(shown().id)).toEqual([['V1', 'ZenUML app', converted]]);
   });
 
   it('keeps the original maker after an edit and publish on Full', async () => {
@@ -260,6 +279,7 @@ describe('a converted diagram', { timeout: 60_000 }, () => {
     actions.getComponent({ name: 'VersionHistory' }).vm.$emit('close', receipt);
     expect(await authorLine()).toBe('Created by Original Maker · Last updated by Full Editor, Jul 8, 2026');
     actions.unmount();
+    expect(await historyRows(id)).toEqual([['V3', 'Full Editor'], ['V2', 'Full Editor'], ['V1', 'ZenUML app', converted]]);
     // The next visit starts from the entry the restore left in the cache.
     const { getCachedContent } = await import('@/utils/renderCache/contentCacheStore');
     expect(getCachedContent(id)?.attribution).toMatchObject({ version: 3, createdByAccountId: 'maker' });
@@ -277,6 +297,7 @@ describe('a converted diagram', { timeout: 60_000 }, () => {
     expect(shown()).toMatchObject({ id, version: 1 });
     await open(kinds[kind].key, customContentId, onCopy);
     expect(await authorLine()).toBe('Created by Full Editor, Jul 8, 2026');
+    expect(await historyRows(customContentId)).toEqual([['V1', 'Full Editor']]);
   });
 });
 

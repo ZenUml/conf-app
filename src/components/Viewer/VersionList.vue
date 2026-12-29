@@ -20,6 +20,7 @@
             <span class="name" :title="author(row)">{{ author(row) }}</span>
           </span>
           <span v-if="row.message" class="comment">{{ row.message }}</span>
+          <span v-if="row.number === 1 && conversionNote" class="comment">{{ conversionNote }}</span>
         </button>
         <button v-if="!picking && (canLink || (row.number < latest && (canCompare || canEdit)))"
           class="actions" :aria-label="'More actions for V' + row.number" :aria-expanded="menu?.number === row.number"
@@ -46,13 +47,14 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { CheckIcon, EllipsisHorizontalIcon } from '@heroicons/vue/24/outline'
-import type { VersionInfo } from '@/utils/versionHistory'
+import type { VersionAuthor, VersionInfo } from '@/utils/versionHistory'
 import { dateLabel } from './versionLabels'
 import AuthorCircle from './AuthorCircle.vue'
 
 const props = defineProps<{
   rows: VersionInfo[]
-  names: Record<string, string>
+  authors: Record<string, VersionAuthor>
+  conversionNote?: string
   latest: number
   selected: number
   picking?: number[]
@@ -64,7 +66,7 @@ const props = defineProps<{
   moreFailed: boolean
 }>()
 const emit = defineEmits<{ choose: [number], compare: [number], restore: [number], copy: [number], more: [] }>()
-const author = (row: VersionInfo) => props.names[row.authorId] || 'Unknown author'
+const author = (row: VersionInfo) => props.authors[row.authorId]?.name || 'Unknown author'
 const chosen = (n: number) => props.picking ? props.picking.includes(n) : props.selected === n
 const popup = ref<HTMLElement>()
 const menu = ref<{ number: number, top: number, right: number }>()
@@ -126,7 +128,7 @@ h3 { margin: 24px 24px 4px; font-size: 16px; line-height: 24px; font-weight: 600
 .meta, .by { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .by { flex-wrap: nowrap; color: #292a2e; }
 .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.comment { color: var(--secondary); overflow-wrap: anywhere; }
+.comment { color: var(--secondary); white-space: normal; overflow-wrap: anywhere; }
 .row .meta .now { border-color: #85b8ff; background: #deebff; }
 .actions { position: absolute; top: 10px; right: 12px; width: 32px; }
 .actions[aria-expanded=true] { background: #dce1e8; }

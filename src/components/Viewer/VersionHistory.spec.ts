@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { DiagramType } from '@/model/Diagram/Diagram'
 import type { ICustomContentV2 } from '@/model/ICustomContent'
-import { VersionHistoryError, type HistoryClient } from '@/utils/versionHistory'
+import { VersionHistoryError, type HistoryClient, type VersionAuthor, type VersionInfo } from '@/utils/versionHistory'
 import { publishLoadedDiagram } from '@/utils/viewerLoadOutcome'
 import { openModal } from '@/model/globals/forgeGlobal'
 import { writeClipboard } from '@/utils/clipboard'
@@ -35,7 +35,7 @@ function history(): HistoryClient {
   return {
     read: vi.fn(async (number = 4) => record(number)),
     list: vi.fn(async () => ({ versions: [2, 4, 1, 3].map(info) })),
-    authors: vi.fn(async () => ({ alex: 'Alex Morgan' })),
+    authors: vi.fn(async () => ({ alex: { name: 'Alex Morgan', isApp: false } })),
     canRestore: vi.fn(async () => true),
     restore: vi.fn(async (restored, previous) => ({ contentId: '123', restored, previous, version: previous + 1 })),
   }
@@ -359,6 +359,55 @@ describe('Version history', () => {
     expect(w.find('.restore').exists()).toBe(false)
     expect(w.get('.source-meta').text()).toContain('V3 → V4')
     w.unmount()
+  })
+
+  describe('on a diagram converted from Lite', () => {
+    const maker = { name: 'Original Maker', isApp: false }
+    const app = { name: 'ZenUML app', isApp: true }
+    const alex = { name: 'Alex Morgan', isApp: false }
+    const by = (number: number, authorId: string) => ({ ...info(number), authorId })
+    function converted(liteSource: object | undefined, versions: VersionInfo[], people: Record<string, VersionAuthor>) {
+      const client = history()
+      vi.mocked(client.read).mockImplementation(async (number = versions[0].number) => {
+        const latest = record(number)
+        return { ...latest, version: versions.find(v => v.number === number)!, value: { ...latest.value, liteSource } } as ICustomContentV2
+      })
+      vi.mocked(client.list).mockResolvedValue({ versions })
+      vi.mocked(client.authors).mockImplementation(async ids => Object.fromEntries(ids.filter(id => people[id]).map(id => [id, people[id]])))
+      return client
+    }
+    const comments = (w: Awaited<ReturnType<typeof start>>) => w.findAll('.versions .comment').map(c => c.text())
+    const source = { contentId: '9', version: 3, authorId: 'maker' }
+    const edited = [by(2, 'alex'), by(1, 'app')]
+
+    it.each([
+      ['names the maker', source, edited, { app, maker, alex }, ['Converted from ZenUML Lite. Created by Original Maker.']],
+      ['leaves out a maker without a profile', source, edited, { app, alex }, ['Converted from ZenUML Lite.']],
+      ['leaves out a maker that an older conversion did not record', { contentId: '9', version: 3 }, edited, { app, alex }, ['Converted from ZenUML Lite.']],
+      ['says nothing without a Lite source', undefined, edited, { app, maker, alex }, []],
+      ['says nothing when a person wrote version 1, as on a copied page', source, [by(1, 'alex')], { maker, alex }, []],
+      ['says nothing when the writer of version 1 is unknown', source, edited, {}, []],
+    ])('%s', async (_case, liteSource, versions, people, expected) => {
+      const w = await start(converted(liteSource, versions, people))
+      expect(comments(w)).toEqual(expected)
+      if (expected.length) {
+        expect(w.get(row(1)).text()).toContain(expected[0])
+        expect(w.get(row(1) + ' .name').text()).toBe('ZenUML app')
+      }
+      w.unmount()
+    })
+
+    it('waits until version 1 is loaded', async () => {
+      const client = converted(source, edited, { app, maker, alex })
+      vi.mocked(client.list).mockResolvedValueOnce({ versions: [by(2, 'alex')], cursor: 'next' })
+      const w = await start(client)
+      expect(comments(w)).toEqual([])
+      expect(client.authors).toHaveBeenCalledExactlyOnceWith(['alex'])
+      await w.get('.more').trigger('click')
+      await flushPromises()
+      expect(comments(w)).toEqual(['Converted from ZenUML Lite. Created by Original Maker.'])
+      w.unmount()
+    })
   })
 
   it('prevents a second write and requests a fresh baseline on conflict', async () => {

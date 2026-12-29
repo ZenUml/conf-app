@@ -29,7 +29,7 @@ type AttributionCustomContent = {
 };
 
 /** Written by the Lite to Full conversion (src/lite-full-conversion.ts). */
-type LiteSource = {
+export type LiteSource = {
   version?: number;
   authorId?: string;
   createdAt?: string;

@@ -9,7 +9,7 @@ import { liteLicenceInactiveKey } from '../../functions/service/liteLicenceInact
 import { runDaily } from './daily.mjs';
 import { deleteSiteData } from './delete.mjs';
 import { currentInstalls, dailyHistory, everything, installHistory, migratedSchema, NEIGHBOUR, NOW, openLocal, openMemory, seed, TARGET } from './fixture.mjs';
-import { BY_DOMAIN, EXCLUDED, NOT_DELETED, TARGETS, WITHOUT_SITE } from './targets.mjs';
+import { BY_DOMAIN, EXCLUDED, EXCLUDED_BACKFILLED, NOT_DELETED, TARGETS, WITHOUT_SITE } from './targets.mjs';
 
 let local;
 beforeAll(async () => { local = await openLocal(); }, 60_000);
@@ -38,7 +38,7 @@ describe('what the tool covers', () => {
   it('places every table of the migrated schema in one list: deleted, reported by domain, or kept for a stated reason', () => {
     const tables = migratedSchema().filter(({ type }) => type === 'table').map(({ name }) => name);
     const listed = [...[...TARGETS, ...BY_DOMAIN].filter(({ kind }) => kind === 'd1').map(({ name }) => name), ...Object.keys(NOT_DELETED)];
-    expect(listed.toSorted()).toEqual(tables.toSorted());
+    expect([...new Set(listed)].toSorted()).toEqual(tables.toSorted());
   });
 
   it('uses the key formats that the app writes', () => {
@@ -60,15 +60,17 @@ describe('what the tool covers', () => {
   it('finds rows of the large tables through an index', async () => {
     for (const { name, where } of [...TARGETS, ...BY_DOMAIN].filter((t) => /^(?:CustomContent|CustomContentVersion|DiagramAudience|title_draft|ArchitectureTokenOccurrence|DailyBehaviorCounter|MacroIconRequest)$/.test(t.name))) {
       const { results } = await local.env.DB.prepare(`EXPLAIN QUERY PLAN SELECT 1 FROM ${name} WHERE ${where}`).bind(TARGET).all();
-      expect(results.map(({ detail }) => detail).join('\n'), name).not.toMatch(/\bSCAN\b/);
+      expect(results.map(({ detail }) => detail).filter((detail) => /\bSCAN (?!CONSTANT ROW|\(|s$)/.test(detail)), name).toEqual([]);
     }
-    const { results } = await local.env.DB.prepare(`EXPLAIN QUERY PLAN SELECT ${EXCLUDED}`).bind(TARGET).all();
-    expect(results.map(({ detail }) => detail).filter((detail) => /\bSCAN (?!CONSTANT ROW|\()/.test(detail))).toEqual([]);
+    for (const excluded of [EXCLUDED, EXCLUDED_BACKFILLED]) {
+      const { results } = await local.env.DB.prepare(`EXPLAIN QUERY PLAN SELECT ${excluded}`).bind(TARGET).all();
+      expect(results.map(({ detail }) => detail).filter((detail) => /\bSCAN (?!CONSTANT ROW|\(|s$)/.test(detail))).toEqual([]);
+    }
   });
 
   it('counts diagrams without a recorded site from the index alone, and fails instead of reading the table without it', async () => {
     const plan = async () => (await local.env.DB.prepare(`EXPLAIN QUERY PLAN ${WITHOUT_SITE}`).all()).results.map(({ detail }) => detail);
-    expect(await plan()).toEqual(['SEARCH CustomContent USING COVERING INDEX idx_custom_content_cloud_id (cloudId=?)']);
+    expect((await plan()).filter((detail) => detail.includes('CustomContent'))).toEqual(['SEARCH CustomContent USING COVERING INDEX idx_custom_content_cloud_id (cloudId=?)']);
     const { DB } = openMemory();
     await DB.prepare('DROP INDEX idx_custom_content_cloud_id').run();
     await expect(DB.prepare(WITHOUT_SITE).all()).rejects.toThrow('no such index');

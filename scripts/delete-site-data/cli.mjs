@@ -75,7 +75,7 @@ async function main() {
   else console.log(result.refusals.length > 0 ? '  Nothing was deleted.' : '  Nothing was deleted. Add --execute to delete.');
   if (result.refusals.length > 0) process.exitCode = 1;
   if (result.remaining && Object.values(result.remaining).some((n) => n > 0)) {
-    console.log(result.excluded.diagrams > 0 ? '  Excluded diagrams are left. A new run does not delete them.' : '  Some data is left. Run the same command again.');
+    console.log(result.excluded.diagrams + result.excludedBackfilled.diagrams > 0 ? '  Excluded diagrams are left. A new run does not delete them.' : '  Some data is left. Run the same command again.');
     process.exitCode = 1;
   }
 }

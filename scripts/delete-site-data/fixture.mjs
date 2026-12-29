@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getPlatformProxy } from 'wrangler';
+import { RULE } from '../connect-diagram-sites/plan.mjs';
 import { BY_DOMAIN, TARGETS } from './targets.mjs';
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
@@ -130,6 +131,12 @@ function siteRows(env, cloudId, diagrams) {
     add('DiagramAudience', { cloudId, forgeAppId: appId, customContentId: contentId, viewDays: 1 });
   }
   const id = ROW_ID[cloudId];
+  // An old Connect diagram: its row names no site, the proof of its installation does.
+  const old = { appId: 100 + id, contentId: `${site}-connect`, createdAt: '2025-08-01T00:00:00.000Z', body: 'synthetic diagram' };
+  add('CustomContent', { ...old, cloudId: null });
+  add('CustomContentVersion', { ...old, versionNumber: 1 });
+  add('CustomContentVersion', { ...old, versionNumber: 2, createdAt: '2025-09-01T00:00:00.000Z' });
+  add('ConnectSiteProof', { appId: old.appId, cloudId, diagrams: 1, rule: RULE, reviewedAt: new Date().toISOString() });
   add('CsatConversation', { cloudId, id });
   add('CsatMessage', { conversationId: id });
   add('FullscreenRecoveryRequest', { cloudId, id: `request-${id}` });
@@ -138,7 +145,7 @@ function siteRows(env, cloudId, diagrams) {
   add('FullscreenRecoverySupportAction', { requestId: `request-${id}` });
   add('SiteUsageSnapshot', { cloudId, id });
   add('SiteUsageSnapshotSpace', { snapshotId: id });
-  const seeded = new Set(['AtlassianInstance', 'ForgeInstallation', 'CustomContent', 'DiagramAudience', 'CsatConversation', 'FullscreenRecoveryRequest', 'SiteUsageSnapshot']);
+  const seeded = new Set(['ConnectSiteProof', 'AtlassianInstance', 'ForgeInstallation', 'CustomContent', 'DiagramAudience', 'CsatConversation', 'FullscreenRecoveryRequest', 'SiteUsageSnapshot']);
   for (const target of PLACES) {
     const { kind, name, where } = target;
     if (kind !== 'd1' || seeded.has(name)) continue;

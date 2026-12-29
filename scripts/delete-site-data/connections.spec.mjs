@@ -71,6 +71,8 @@ describe('the production connection', () => {
   it('sends a bound query to the production database', async () => {
     const { env, calls } = connect(() => ({ result: [{ success: true, results: [{ n: 2 }] }] }));
     expect(await env.DB.prepare('SELECT ?1').bind('x').all()).toEqual({ results: [{ n: 2 }] });
+    const { env: other } = connect(() => ({ result: [{ results: [], meta: { rows_read: 3, duration: 1 } }] }));
+    expect(await other.DB.prepare('SELECT 1').bind().all()).toEqual({ results: [], meta: { rows_read: 3, duration: 1 } });
     expect(calls[0]).toMatchObject({ method: 'POST', path: '/d1/database/2e34f32e-5ddd-40dc-9e3d-019f9b1d431f/query', body: { sql: 'SELECT ?1', params: ['x'] } });
   });
 

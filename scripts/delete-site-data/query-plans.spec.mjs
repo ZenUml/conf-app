@@ -6,6 +6,7 @@ import { currentInstalls, dailyHistory, NOW, openMemory, seed } from './fixture.
 /** Tables that a statement may read from end to end. A new name here needs a reason why the table stays small. */
 const SMALL = {
   ForgeInstallation: 'one row per installation, a few thousand',
+  ConnectSiteProof: 'one row per old Connect installation and run, a few hundred',
   ClientInstallation: 'Connect installations, no new ones',
   AnalyticsDailyCsat: 'one row per site and day with a rating',
   FeedbackReport: 'reports that users typed',

@@ -30,7 +30,10 @@ export function productionEnv({ accountId, token, onlyD1 = false, fetch = global
     DB: {
       prepare: (sql) => ({
         bind: (...params) => ({
-          all: async () => ({ results: (await call('POST', `/d1/database/${database}/query`, { sql, params })).result[0].results }),
+          all: async () => {
+            const { results, meta } = (await call('POST', `/d1/database/${database}/query`, { sql, params })).result[0];
+            return { results, ...(meta && { meta }) };
+          },
         }),
       }),
     },

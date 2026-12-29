@@ -28,7 +28,7 @@ It runs on the owner's computer after the daily job that saves the [install list
 
 - **Day 80, not 90.** The first list without the site is up to a day later than the uninstall, more when lists are missing. The other 10 days are for that and for failed runs.
 - **No separate state.** Each run works out from the saved lists since when a site is gone from all four products. A new installation starts the time again. A missing or incomplete list neither starts it again nor proves an uninstall. A site can install and uninstall again while lists are missing, so an installation or saved diagram in D1 later than the first list without the site stops the deletion.
-- **The limit.** More than 10 due sites on one day is far above the usual number, so it points to a wrong list. `--execute --expected <number>` passes a larger number once, only when exactly that many are due. The sites that were already gone when the lists began are all due on about 2027-03-13 and need it.
+- **The limit.** More than 10 due sites on one day is far above the usual number, so it points to a wrong list. `--execute --expected <number>` passes a larger number once, only when exactly that many are due. The sites that were already gone when the lists began are all due on about 2027-03-13 and need it. So do more than 10 finished sites that got a [proof for old Connect diagrams](connect-diagram-sites.md#steps-for-a-run) at once: until then no site is deleted.
 - **What a deletion needs:** `CLOUDFLARE_ACCOUNT_ID` and a `CLOUDFLARE_API_TOKEN` that can edit D1, Workers KV and R2. `FORGE_EMAIL` and `FORGE_API_TOKEN` come from the environment or `.env.forge.local`.
 
 ## Production reads
@@ -38,6 +38,7 @@ The daily count with no due site runs these statements:
 | Statement | Reads |
 |---|---|
 | `AtlassianInstance` and `ForgeInstallation`, pages of 500 along the primary key | Every row of both tables, once. Each has a few thousand rows |
+| `ConnectSiteProof` | Every row; a few hundred at most |
 | Count of [diagrams without a cloudId](#diagrams-without-a-cloudid) | About 60,000 index entries, no table row |
 
 Each due site adds its own counts. They use an index on the large tables and read some small tables from end to end; `query-plans.spec.mjs` lists those and fails when a statement reads any other table that way. Do not run heavy ad hoc reads on the production database: one long read stops it for all customers ([#1566](https://github.com/ZenUml/conf-app/pull/1566)).
@@ -52,6 +53,7 @@ Each due site adds its own counts. They use an index on the large tables and rea
 | `site-unknown` | No D1 record or install list has the cloudId | No |
 | `uninstall-date-unknown` | For one of the products, no complete list shows that the site is gone | Yes |
 | `uninstalled-too-recently` | The site is known to be gone for less than 80 days | Yes |
+| `connect-trial-not-converted` | Old Connect diagrams still have the `cloudId` that [the first trial](connect-diagram-sites.md#the-first-trial-wrote-customcontentcloudid) wrote | No |
 | `active-after-uninstall` | D1 has an installation or a saved diagram later than the first list without the site | Yes |
 
 We receive no reliable uninstall event, so the date comes from the lists. Lists saved before 2026-12-24 have no cloudId; a row in them counts for a site when its installation or domain matches.
@@ -60,15 +62,15 @@ We receive no reliable uninstall event, so the date comes from the lists. Lists 
 
 [`targets.mjs`](../../scripts/delete-site-data/targets.mjs) lists each table, KV prefix and R2 prefix, and how the cloudId finds it. It also lists the places that are only reported, and each table that the tool leaves alone, with the reason. A test fails when a migration adds a table to none of these lists.
 
-If a run stops, run the same command again. The two tables that identify the site go last, after a count shows that nothing else is left, so the next run still finds the site. KV can list a deleted key for about a minute; if only KV entries are left, wait and run again.
+If a run stops, run the same command again. The tables that identify the site go last, after a count shows that nothing else is left, so the next run still finds the site. KV can list a deleted key for about a minute; if only KV entries are left, wait and run again.
 
 `license-index` is one shared list. The tool reads it, removes the site's entries and writes it back, like the app does. A license saved in the same second could lose its entry in the list; the license itself is not affected.
 
-Each execution adds lines to `~/.local/share/zenuml/site-deletions.jsonl`: time, SHA-256 of the cloudId, table, row counts, the final count, and how many rows and keys only the domain finds. The daily run also reads this file to leave out sites that are done. To prove a deletion, hash the cloudId that the customer gives.
+Each execution adds lines to `~/.local/share/zenuml/site-deletions.jsonl`: time, SHA-256 of the cloudId, table, row counts, the final count, and how many rows and keys only the domain finds. The daily run also reads this file to leave out sites that are done, except a site that got a [proof for old Connect diagrams](connect-diagram-sites.md) later. To prove a deletion, hash the cloudId that the customer gives.
 
 ## Diagrams it excludes
 
-The tool deletes a diagram, with all its versions, only when its ownership is proven. All of this must be true:
+The tool deletes a diagram, with all its versions, only when its ownership is proven. Old Connect diagrams have [their own proof and conditions](connect-diagram-sites.md#how-the-deletion-tool-uses-a-proof); the tool counts and records them apart, as `(backfilled)`. For all others, all of this must be true:
 
 - The row has the cloudId, and the diagram was made on or after 2026-12-24 in Lite, Diagramly or AsyncAPI, or on or after 2026-12-27 in Full. Before [#1724](https://github.com/ZenUml/conf-app/pull/1724) each version got the creation date of its diagram, so on older diagrams equal dates prove nothing. The backend that the first three apps share has that change since 2026-12-23 19:02 UTC, the Full backend since 2026-12-26 21:03 UTC; the first whole UTC day after that counts. Diagrams of any other app stay. If `conf-full` is rolled back to a version without #1724, remove Full from `VERSION_DATES` in `targets.mjs` before the next deletion, so that all Full diagrams stay; add it again with the new date when the change is back.
 - A save wrote the cloudId: `savedCloudId` of the row (migration 0053) is the same. Only a save writes this column. It is empty when the last save came from a release without the column, or when the cloudId was filled in later; such a diagram stays until it is saved again.
@@ -104,7 +106,7 @@ Handle it by hand from that output. After a deletion, the records that link the 
 
 60,461 `CustomContent` rows on 2026-12-24. Nothing deletes them yet.
 
-Each run prints the current number once: `NOT HANDLED: <number> diagrams have no recorded site`. It is for all sites together, because no column says which site a row is from. It is information only: it does not change what is deleted, the result of the run or the exit code. If the count fails, the run continues and prints `NOT COUNTED, diagrams without a recorded site`.
+Each run prints the current number once: `NOT HANDLED: <number> diagrams have no recorded site`. It is for all sites together, because no column says which site a row is from. Old Connect diagrams with a valid proof are not in it. It is information only: it does not change what is deleted, the result of the run or the exit code. If the count fails, the run continues and prints `NOT COUNTED, diagrams without a recorded site`.
 
 The count does not read the table or any diagram content. It reads one index entry of `idx_custom_content_cloud_id` for each of these rows, so about 60,000 per run, in one statement. If that index is missing, the statement fails; it does not fall back to a scan of the table.
 
@@ -113,7 +115,7 @@ The count does not read the table or any diagram content. It reads one index ent
 | 16,311 from the Connect era (`appId` is a number) | Often. `AppInstance` gives the domain of each `appId`; 430 of its 487 domains match exactly one cloudId in `AtlassianInstance` |
 | 44,150 from Forge | Sometimes. `DiagramAudience` has the cloudId of diagrams that someone viewed: 129 of 1,000 sampled Lite rows and 112 of 1,000 Full rows match exactly one. The others have only content, page and space IDs, which do not name a site |
 
-A later change can fill in `cloudId` from both sources. It must leave `savedCloudId` empty: this tool then excludes the rows it filled in (`cloudid-not-saved`). A diagram gets its cloudId when it is saved again.
+[`scripts/connect-diagram-sites`](connect-diagram-sites.md) can prove the site of Connect installations and record it in `ConnectSiteProof`. The statements of this tool read that table, so it must exist on production before this version of the tool runs there; without it a run fails and deletes nothing. It uses a proof only when a plan confirmed it [in the last 3 days](connect-diagram-sites.md#a-proof-does-not-last). For Forge diagrams there is no such proof yet: view records alone can point to a copy of the site. A diagram also gets its cloudId when it is saved again.
 
 ### AI repair inputs in Diagramly.ai
 

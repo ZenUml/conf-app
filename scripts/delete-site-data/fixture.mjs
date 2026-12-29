@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getPlatformProxy } from 'wrangler';
+import { RULE } from '../connect-diagram-sites/plan.mjs';
 import { BY_DOMAIN, TARGETS } from './targets.mjs';
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
@@ -137,7 +138,7 @@ function siteRows(env, cloudId, diagrams) {
   add('CustomContent', { ...old, cloudId: null });
   add('CustomContentVersion', { ...old, versionNumber: 1 });
   add('CustomContentVersion', { ...old, versionNumber: 2, createdAt: '2025-09-01T00:00:00.000Z' });
-  add('ConnectSiteProof', { appId: old.appId, cloudId, diagrams: 1 });
+  add('ConnectSiteProof', { appId: old.appId, cloudId, diagrams: 1, rule: RULE, reviewedAt: new Date().toISOString() });
   add('CsatConversation', { cloudId, id });
   add('CsatMessage', { conversationId: id });
   add('FullscreenRecoveryRequest', { cloudId, id: `request-${id}` });

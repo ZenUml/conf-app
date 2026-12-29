@@ -49,9 +49,12 @@ export async function runDaily({ env, readInstalls, history, completed, record, 
 
   const records = await siteRecords(env.DB);
   const lists = readHistory(history);
-  const waiting = [...new Set([...records.keys(), ...lists.cloudIds])].filter((cloudId) => !installed.has(cloudId))
+  // The site of old Connect diagrams can be proven after the deletion of all else was completed.
+  const { results: proofs } = await env.DB.prepare('SELECT DISTINCT cloudId FROM ConnectSiteProof WHERE revokedAt IS NULL').bind().all();
+  const proven = new Set(proofs.map(({ cloudId }) => cloudId));
+  const waiting = [...new Set([...records.keys(), ...lists.cloudIds, ...proven])].filter((cloudId) => !installed.has(cloudId))
     .map((cloudId) => ({ cloudId, goneSince: lists.site(cloudId, records.get(cloudId) ?? []).goneSince }))
-    .filter(({ cloudId, goneSince }) => !(completed.get(siteHash(cloudId)) >= goneSince));
+    .filter(({ cloudId, goneSince }) => proven.has(cloudId) || !(completed.get(siteHash(cloudId)) >= goneSince));
   const isDue = ({ goneSince }) => goneSince !== null && Math.floor((now - goneSince) / DAY) >= WAIT_DAYS;
   const due = waiting.filter(isDue).map(({ cloudId }) => cloudId);
   const later = waiting.filter((site) => !isDue(site));

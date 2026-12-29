@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { completedDeletions, runDaily } from './daily.mjs';
 import { currentInstalls, dailyHistory, everything, insert, NEIGHBOUR, NOW, openMemory, seed, TARGET } from './fixture.mjs';
 import { report, reportDaily } from './report.mjs';
+import { WITHOUT_SITE } from './targets.mjs';
 
 // Each test has its own stores and record. The limit tests delete 21 sites; on a local D1 that alone took the 5 s of a test.
 let env;
@@ -54,6 +55,27 @@ describe('when a site is due', () => {
   ])('takes a %s list neither as a return nor as proof of the uninstall', async (_name, history) => {
     expect(await due({ history: history([60, 59, 58]) })).toEqual([TARGET]);
     expect(await due({ history: history([80]) })).toEqual([]);
+  });
+});
+
+describe('a site that was finished before the site of its old Connect diagrams was proven', () => {
+  const proof = 'UPDATE ConnectSiteProof SET revokedAt = ?1 WHERE cloudId = ?2';
+  const setRevoked = (value) => env.DB.prepare(proof).bind(value, TARGET).run();
+  const left = async () => (await env.DB.prepare('SELECT count(*) AS n FROM CustomContent WHERE appId = 101').bind().all()).results[0].n;
+
+  it('is due again while it has a valid proof, and is finished after the next run', async () => {
+    await setRevoked('2026-12-30T00:00:00.000Z');
+    await run({ execute: true });
+    expect(records.at(-1).event).toBe('completed');
+    expect(await due()).toEqual([]);
+    expect(await left()).toBe(1);
+
+    await setRevoked(null);
+    expect(await due()).toEqual([TARGET]);
+    await run({ execute: true });
+    expect(records.at(-1).event).toBe('completed');
+    expect(await left()).toBe(0);
+    expect(await due()).toEqual([]);
   });
 });
 
@@ -169,7 +191,7 @@ describe('diagrams without a recorded site', () => {
   const LINE = 'NOT HANDLED: 2 diagrams have no recorded site';
   /** The stores, with `onPrepare` called for each count of these diagrams. */
   const watched = (onPrepare) => ({ ...env, DB: { ...env.DB, prepare: (sql) => {
-    if (/cloudId IS NULL/.test(sql)) onPrepare();
+    if (sql === WITHOUT_SITE) onPrepare();
     return env.DB.prepare(sql);
   } } });
   const unrecorded = async () => (await everything(env)).CustomContent.filter(({ contentId }) => contentId.startsWith('unattributed'));

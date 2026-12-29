@@ -38,6 +38,7 @@ The daily count with no due site runs these statements:
 | Statement | Reads |
 |---|---|
 | `AtlassianInstance` and `ForgeInstallation`, pages of 500 along the primary key | Every row of both tables, once. Each has a few thousand rows |
+| `ConnectSiteProof` | Every row; a few hundred at most |
 | Count of [diagrams without a cloudId](#diagrams-without-a-cloudid) | About 60,000 index entries, no table row |
 
 Each due site adds its own counts. They use an index on the large tables and read some small tables from end to end; `query-plans.spec.mjs` lists those and fails when a statement reads any other table that way. Do not run heavy ad hoc reads on the production database: one long read stops it for all customers ([#1566](https://github.com/ZenUml/conf-app/pull/1566)).
@@ -52,6 +53,7 @@ Each due site adds its own counts. They use an index on the large tables and rea
 | `site-unknown` | No D1 record or install list has the cloudId | No |
 | `uninstall-date-unknown` | For one of the products, no complete list shows that the site is gone | Yes |
 | `uninstalled-too-recently` | The site is known to be gone for less than 80 days | Yes |
+| `connect-trial-not-converted` | Old Connect diagrams still have the `cloudId` that [the first trial](connect-diagram-sites.md#the-first-trial-wrote-customcontentcloudid) wrote | No |
 | `active-after-uninstall` | D1 has an installation or a saved diagram later than the first list without the site | Yes |
 
 We receive no reliable uninstall event, so the date comes from the lists. Lists saved before 2026-12-24 have no cloudId; a row in them counts for a site when its installation or domain matches.
@@ -64,7 +66,7 @@ If a run stops, run the same command again. The tables that identify the site go
 
 `license-index` is one shared list. The tool reads it, removes the site's entries and writes it back, like the app does. A license saved in the same second could lose its entry in the list; the license itself is not affected.
 
-Each execution adds lines to `~/.local/share/zenuml/site-deletions.jsonl`: time, SHA-256 of the cloudId, table, row counts, the final count, and how many rows and keys only the domain finds. The daily run also reads this file to leave out sites that are done. To prove a deletion, hash the cloudId that the customer gives.
+Each execution adds lines to `~/.local/share/zenuml/site-deletions.jsonl`: time, SHA-256 of the cloudId, table, row counts, the final count, and how many rows and keys only the domain finds. The daily run also reads this file to leave out sites that are done, except a site that got a [proof for old Connect diagrams](connect-diagram-sites.md) later. To prove a deletion, hash the cloudId that the customer gives.
 
 ## Diagrams it excludes
 
@@ -113,7 +115,7 @@ The count does not read the table or any diagram content. It reads one index ent
 | 16,311 from the Connect era (`appId` is a number) | Often. `AppInstance` gives the domain of each `appId`; 430 of its 487 domains match exactly one cloudId in `AtlassianInstance` |
 | 44,150 from Forge | Sometimes. `DiagramAudience` has the cloudId of diagrams that someone viewed: 129 of 1,000 sampled Lite rows and 112 of 1,000 Full rows match exactly one. The others have only content, page and space IDs, which do not name a site |
 
-[`scripts/connect-diagram-sites`](connect-diagram-sites.md) can prove the site of Connect installations and record it in `ConnectSiteProof`. The statements of this tool read that table, so it must exist on production before this version of the tool runs there; without it a run for a site fails and deletes nothing. For Forge diagrams there is no such proof yet: view records alone can point to a copy of the site. A diagram also gets its cloudId when it is saved again.
+[`scripts/connect-diagram-sites`](connect-diagram-sites.md) can prove the site of Connect installations and record it in `ConnectSiteProof`. The statements of this tool read that table, so it must exist on production before this version of the tool runs there; without it a run fails and deletes nothing. It uses a proof only when a plan confirmed it [in the last 3 days](connect-diagram-sites.md#a-proof-does-not-last). For Forge diagrams there is no such proof yet: view records alone can point to a copy of the site. A diagram also gets its cloudId when it is saved again.
 
 ### AI repair inputs in Diagramly.ai
 

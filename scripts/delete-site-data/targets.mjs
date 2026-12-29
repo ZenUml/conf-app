@@ -1,3 +1,5 @@
+import { RULE } from '../connect-diagram-sites/plan.mjs';
+
 /**
  * Where one site's data is, and how its cloudId finds it. Order matters: rows that are found through a parent come
  * before the parent, and the tables that identify the site come last, so an interrupted run can start again.
@@ -23,7 +25,8 @@ export const UNPROVEN = {
   'version-site-differs': 'a version was saved by another site',
   'version-date-differs': 'a version names no site and does not have the creation date of the diagram',
   'backfill-audience-differs': 'the site was proven later, but another site viewed a diagram of the same installation',
-  'backfill-version-site-differs': 'the site was proven later, but another site saved a version',
+  'backfill-version-site-differs': 'the site was proven later, but another site saved a version of a diagram of the same installation',
+  'backfill-not-reviewed': 'the site was proven later, but no plan of the last 3 days with the current rule confirms it; review it again',
   'backfill-saved': 'the site was proven later for old Connect diagrams, but a save wrote this row',
 };
 /**
@@ -56,23 +59,28 @@ const proven = (columns) => `(SELECT ${columns} FROM CustomContent c WHERE c.clo
 export const EXCLUDED = `(SELECT json_group_object(reason, json_object('diagrams', diagrams, 'versions', versions)) FROM (
   SELECT reason, count(*) AS diagrams, sum(versions) AS versions FROM (
     SELECT ${REASON} AS reason, (SELECT count(*) FROM CustomContentVersion v WHERE v.contentId = c.contentId AND v.appId = c.appId) AS versions
-    FROM CustomContent c WHERE c.cloudId = ?1 AND c.appId NOT IN (SELECT appId FROM ConnectSiteProof WHERE cloudId = ?1 AND revokedAt IS NULL)
+    FROM CustomContent c WHERE c.cloudId = ?1
   ) WHERE reason IS NOT NULL GROUP BY reason
 ))`;
 
 /**
  * Old Connect diagrams `c` whose installation has a valid proof `p` for `?1` (scripts/connect-diagram-sites). All diagrams
- * and versions of a numeric appId come from one installation, so VERSION_DATES does not apply. A row that names another
- * site is not in here.
+ * and versions of a numeric appId come from one installation, so VERSION_DATES does not apply. A row that names a site is
+ * not in here: no Connect save wrote one.
  */
-const BACKFILLED = `FROM ConnectSiteProof p CROSS JOIN (SELECT NULL AS cloudId UNION ALL SELECT ?1) s
-  CROSS JOIN CustomContent c INDEXED BY idx_custom_content_cloud_id ON c.cloudId IS s.cloudId AND c.appId = p.appId
+const BACKFILLED = `FROM ConnectSiteProof p CROSS JOIN CustomContent c INDEXED BY idx_custom_content_cloud_id ON c.cloudId IS NULL AND c.appId = p.appId
   WHERE p.cloudId = ?1 AND p.revokedAt IS NULL`;
-/** Evidence against the proof, read again by each statement. One view at another site stops the whole installation. */
+/** The installations with a diagram for which `evidence` is true. */
+const installationsWith = (evidence) => `(SELECT p.appId ${BACKFILLED} AND EXISTS (${evidence}))`;
+/**
+ * Evidence against the proof, read again by each statement. One view at another site, or one version that another site
+ * saved, stops the whole installation. A proof can become wrong, so a plan must have confirmed it in the last 3 days.
+ */
 const BACKFILLED_REASON = `CASE
-  WHEN p.appId IN (SELECT p.appId ${BACKFILLED} AND EXISTS (SELECT 1 FROM DiagramAudience a WHERE a.customContentId = c.contentId AND a.cloudId <> ?1)) THEN 'backfill-audience-differs'
+  WHEN p.appId IN ${installationsWith('SELECT 1 FROM DiagramAudience a WHERE a.customContentId = c.contentId AND a.cloudId <> ?1')} THEN 'backfill-audience-differs'
+  WHEN p.appId IN ${installationsWith('SELECT 1 FROM CustomContentVersion v WHERE v.contentId = c.contentId AND v.appId = c.appId AND v.savedCloudId <> ?1')} THEN 'backfill-version-site-differs'
   WHEN c.savedCloudId IS NOT NULL THEN 'backfill-saved'
-  WHEN EXISTS (SELECT 1 FROM CustomContentVersion v WHERE v.contentId = c.contentId AND v.appId = c.appId AND v.savedCloudId <> ?1) THEN 'backfill-version-site-differs'
+  WHEN (p.rule = '${RULE}' AND unixepoch(p.reviewedAt) >= unixepoch('now', '-3 days')) IS NOT TRUE THEN 'backfill-not-reviewed'
 END`;
 const provenLater = (columns) => `(SELECT ${columns} ${BACKFILLED} AND ${BACKFILLED_REASON} IS NULL)`;
 
@@ -134,8 +142,9 @@ export const TARGETS = [
   table('McpHeadlessSession'),
   table('LiteWelcomeClaim', 'cloudId = ?1', 'experiment, cloudId, accountId'),
 
-  // Stays until its diagrams are gone: without it no later run finds them.
-  { ...table('ConnectSiteProof'), identity: true },
+  // Stays until its diagrams are gone: without it no later run finds them. A revoked row stays for good, so that no later
+  // run records the same site again; it has the appId and the cloudId, and nothing that the customer wrote.
+  { ...table('ConnectSiteProof', 'cloudId = ?1 AND revokedAt IS NULL'), identity: true },
   { ...table('ForgeInstallation'), identity: true },
   { ...table('AtlassianInstance'), identity: true },
 ];

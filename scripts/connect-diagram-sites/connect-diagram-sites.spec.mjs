@@ -5,8 +5,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { insert, migratedSchema, openLocal, openMemory } from '../delete-site-data/fixture.mjs';
 import { collect, QUERIES } from './evidence.mjs';
 import { inReleaseWindow } from './careful.mjs';
-import { check, clearColumn, fill, undo } from './fill.mjs';
-import { makePlan, withListedSites } from './plan.mjs';
+import { check, clearColumn, fill, review, undo } from './fill.mjs';
+import { makePlan, RULE, withListedSites } from './plan.mjs';
 
 const LITE = 'com.zenuml.confluence-addon-lite';
 const FULL = 'com.zenuml.confluence-addon';
@@ -31,10 +31,7 @@ const viewed = (cloudId, diagrams) => ({ appId: 7, cloudId, diagrams });
 
 describe('an old installation gets a site', () => {
   it('when the domain names one site and a licence of that site for the same app is older than the installation', () => {
-    expect(plan()).toMatchObject({ fills: [{ appId: 7, cloudId: A, diagrams: 12, proof: ['license'] }], held: [] });
-  });
-  it('when the domain names one site and three of its diagrams were viewed there', () => {
-    expect(plan({ views: [viewed(A, 3)] }, [])).toMatchObject({ fills: [{ cloudId: A, proof: ['views'] }] });
+    expect(plan()).toMatchObject({ fills: [{ appId: 7, cloudId: A, diagrams: 12, proof: 'license' }], held: [] });
   });
   it('the same for any order of the evidence', () => {
     const sites = [{ cloudId: A, clientDomain: 'example-a' }, { cloudId: A, clientDomain: 'EXAMPLE-A.atlassian.net.' }, { cloudId: B, clientDomain: 'example-b' }];
@@ -48,7 +45,8 @@ describe('an old installation is held back', () => {
   const other = { appId: 8, clientKey: 'tenant-2', clientDomain: 'example-a', addonKey: LITE, createdAt: '2025-07-01 00:00:00' };
   it.each([
     ['only the domain matches', 'only-domain', {}, []],
-    ['two diagrams were viewed there', 'only-domain', { views: [viewed(A, 2)] }, []],
+    // A content ID is unique only inside one site, so a site that took over the domain can have the same IDs.
+    ['only views of its content IDs name the site', 'only-domain', { views: [viewed(A, 12)] }, []],
     ['the licence started on the day of the installation', 'only-domain', {}, [licence(A, { maintenanceStartDate: '2025-06-10' })]],
     ['the licence has no date', 'only-domain', {}, [licence(A, { maintenanceStartDate: undefined })]],
     ['the licence is for another app', 'only-domain', {}, [licence(A, { addonKey: LITE })]],
@@ -134,14 +132,14 @@ function measured(db, figures = {}) {
 let db;
 beforeEach(async () => { db = openMemory().DB; await seed(db); });
 const quick = { sleep: async () => {}, clock: () => NOW };
-const planned = async () => makePlan(await collect(measured(db), quick), []);
+const planned = async (options) => makePlan(await collect(measured(db), { ...quick, ...options }), [licence(A, { addonKey: LITE })]);
 
 describe('collecting the evidence', () => {
   it('reads what the plan needs, and no secret, title or body', async () => {
     const found = await collect(measured(db), quick);
     expect(found).toMatchObject({ collectedAt: new Date(NOW).toISOString(), diagrams: [{ appId: 7, diagrams: 12 }, { appId: 8, diagrams: 1 }], views: [{ appId: 7, cloudId: A, diagrams: 4 }, { appId: 8, cloudId: A, diagrams: 1 }] });
     expect(JSON.stringify(found)).not.toMatch(/top-secret|title|body/);
-    expect((await planned()).fills).toEqual([{ appId: 7, cloudId: A, diagrams: 12, proof: ['views'] }]);
+    expect((await planned()).fills).toEqual([{ appId: 7, cloudId: A, diagrams: 12, proof: 'license' }]);
   });
 
   it('uses only SELECT, by key or index: no scan of a table', async () => {
@@ -188,7 +186,7 @@ it.each([
 
 const run = async (action, options = {}, watched = measured(db)) => {
   const records = options.records ?? [];
-  const result = await action({ db: watched, record: (line) => records.push(line), maxDiagrams: 1000, batchSize: 5, ...quick, ...options });
+  const result = await action({ db: watched, record: (line) => records.push(line), backup: () => {}, maxDiagrams: 1000, batchSize: 5, ...quick, ...options });
   return { result, records, calls: watched.calls };
 };
 const writes = ({ calls }) => calls.filter((sql) => /^(INSERT|UPDATE|DELETE)/.test(sql));
@@ -206,10 +204,10 @@ describe('recording the proof', () => {
   it('adds one row for each installation and changes no other table; undo only marks it as revoked', async () => {
     const before = await allRows(db);
     const { result } = await run(fill, { plan: await planned(), execute: true });
-    expect(result).toEqual({ executed: true, batch: BATCH, installs: 1, diagrams: 12 });
-    const row = { appId: 7, cloudId: A, diagrams: 12, rule: 'connect-1', proof: 'views', evidenceAt: BATCH, batch: BATCH, revokedAt: null };
+    expect(result).toEqual({ executed: true, batch: BATCH, installs: 1, diagrams: 12, revokedBefore: [] });
+    const row = { appId: 7, cloudId: A, diagrams: 12, rule: RULE, proof: 'license', evidenceAt: BATCH, batch: BATCH, reviewedAt: BATCH, revokedAt: null };
     expect(await allRows(db)).toEqual({ ...before, ConnectSiteProof: [row] });
-    expect((await run(check)).result).toEqual({ ok: true, installs: [{ appId: 7, batch: BATCH, expected: 12, empty: 12, filled: 0, viewedElsewhere: 0 }] });
+    expect((await run(check)).result).toEqual({ ok: true, installs: [{ appId: 7, batch: BATCH, reviewedAt: BATCH, expected: 12, empty: 12, filled: 0, viewedElsewhere: 0 }] });
 
     expect((await run(undo, { batch: BATCH })).result).toEqual({ executed: false, installs: 1, diagrams: 12 });
     expect((await proofs())[0].revokedAt).toBeNull();
@@ -221,7 +219,7 @@ describe('recording the proof', () => {
 
   it('takes back one batch, or one installation of it, and no other batch', async () => {
     const plan = await planned();
-    plan.fills.push({ appId: 8, cloudId: B, diagrams: 1, proof: ['license', 'views'] });
+    plan.fills.push({ appId: 8, cloudId: B, diagrams: 1, proof: 'license' });
     await run(fill, { plan, appIds: [7], execute: true });
     const second = NOW + 3_600_000;
     expect((await run(fill, { plan, execute: true, clock: () => second })).result).toMatchObject({ installs: 1, diagrams: 1 });
@@ -229,13 +227,26 @@ describe('recording the proof', () => {
     expect((await run(undo, { batch: BATCH, appId: 8, execute: true })).result.installs).toBe(0);
     expect((await run(undo, { batch: new Date(second).toISOString(), execute: true })).result.installs).toBe(1);
     expect((await proofs()).map(({ appId, revokedAt }) => [appId, revokedAt === null])).toEqual([[7, true], [8, false]]);
-    // A revoked installation can be proven again later.
-    expect((await run(fill, { plan, execute: true, clock: () => second + 1 })).result.installs).toBe(1);
+  });
+
+  it('does not prove a revoked installation again for the same site, unless it is named for that', async () => {
+    const plan = await planned();
+    await run(fill, { plan, execute: true });
+    await run(undo, { batch: BATCH, execute: true });
+    const clock = () => NOW + 60_000;
+    const before = await proofs();
+    for (const appIds of [undefined, [7]]) {
+      expect((await run(fill, { plan, appIds, execute: true, clock })).result).toMatchObject({ installs: 0, diagrams: 0, revokedBefore: [7] });
+    }
+    expect(await proofs()).toEqual(before);
+    expect((await run(fill, { plan, proveAgain: [7], execute: true, clock })).result).toMatchObject({ installs: 1, revokedBefore: [] });
+    expect((await proofs()).map(({ revokedAt }) => revokedAt === null)).toEqual([false, true]);
+    await expect(run(fill, { plan, proveAgain: [9], execute: true, clock })).rejects.toThrow('not in the plan');
   });
 
   it('writes only the installations that are named, and refuses one that is not in the plan', async () => {
     const plan = await planned();
-    plan.fills.push({ appId: 8, cloudId: B, diagrams: 1, proof: ['views'] });
+    plan.fills.push({ appId: 8, cloudId: B, diagrams: 1, proof: 'license' });
     expect((await run(fill, { plan, appIds: [8] })).result).toEqual({ executed: false, installs: 1, diagrams: 1 });
     await run(fill, { plan, appIds: [8], execute: true });
     expect((await proofs()).map(({ appId, cloudId }) => [appId, cloudId])).toEqual([[8, B]]);
@@ -244,7 +255,7 @@ describe('recording the proof', () => {
 
   it('stops before the installation that goes over the limit, and continues in the next run', async () => {
     const plan = await planned();
-    plan.fills.push({ appId: 8, cloudId: B, diagrams: 1, proof: ['views'] });
+    plan.fills.push({ appId: 8, cloudId: B, diagrams: 1, proof: 'license' });
     expect((await run(fill, { plan, execute: true, maxDiagrams: 12 })).result).toMatchObject({ installs: 1, diagrams: 12, stopped: 'The limit of 12 diagrams is reached.' });
     expect((await run(fill, { plan, execute: true })).result).toMatchObject({ installs: 1, diagrams: 1 });
     expect(await proofs()).toHaveLength(2);
@@ -254,7 +265,6 @@ describe('recording the proof', () => {
     ['the plan is older than a day', async (plan) => { plan.collectedAt = '2026-12-26T00:00:00.000Z'; }, 'older than'],
     ['the installation has another number of diagrams', async () => { await insert(db, 'CustomContent', diagram('900', 7)[1]).run(); }, 'has 13 diagrams, the plan 12'],
     ['a row of the installation has another site', async () => { await db.prepare("UPDATE CustomContent SET cloudId = ? WHERE contentId = '105'").bind(B).run(); }, 'has 11 diagrams, the plan 12'],
-    ['the installation is proven for another site', async (plan) => { await run(fill, { plan: { ...plan, fills: [{ ...plan.fills[0], cloudId: B }] }, execute: true }); }, 'another site'],
     ['the plan names a Forge app', async (plan) => { plan.fills[0].appId = FORGE; }, 'appId'],
     ['the plan has a damaged cloudId', async (plan) => { plan.fills[0].cloudId = 'x'; }, 'cloudId'],
   ])('writes nothing when %s', async (_name, change, message) => {
@@ -267,6 +277,52 @@ describe('recording the proof', () => {
     expect(await allRows(db)).toEqual(before);
   });
 
+  describe('a new plan reviews each valid proof', () => {
+    const DAY = 86_400_000;
+    const secondSite = () => insert(db, 'AtlassianInstance', { cloudId: B, clientDomain: 'example-a.atlassian.net', seed: 2 }).run();
+    const reviewed = async () => (await proofs()).map(({ appId, reviewedAt }) => [appId, reviewedAt]);
+    const later = (days) => ({ clock: () => NOW + days * DAY });
+
+    it('and moves its review date', async () => {
+      await run(fill, { plan: await planned(), execute: true });
+      const plan = await planned(later(2));
+      expect((await run(review, { plan, ...later(2) })).result).toEqual({ executed: false, reviewed: 1, contradicted: [] });
+      expect(await reviewed()).toEqual([[7, BATCH]]);
+      expect((await run(review, { plan, execute: true, ...later(2) })).result).toEqual({ executed: true, reviewed: 1, contradicted: [] });
+      expect(await reviewed()).toEqual([[7, new Date(NOW + 2 * DAY).toISOString()]]);
+    });
+
+    it.each([
+      ['a second site for the domain', 'two-sites', secondSite],
+      ['a view at another site', 'viewed-at-other-site', () => insert(db, ...view(B, '105')).run()],
+      ['another site', 'another site', async () => {}, (plan) => { plan.fills[0].cloudId = B; }],
+      ['more diagrams', 'more diagrams', () => insert(db, 'CustomContent', diagram('900', 7)[1]).run()],
+    ])('and stops when the plan has %s: nothing is recorded, and the proof has no review', async (_name, reason, change, changePlan = () => {}) => {
+      await run(fill, { plan: await planned(), execute: true });
+      await change();
+      const plan = await planned(later(1));
+      changePlan(plan);
+      plan.fills.push({ appId: 8, cloudId: B, diagrams: 1, proof: 'license' });
+      expect((await run(review, { plan, ...later(1) })).result).toMatchObject({ reviewed: 0, contradicted: [{ appId: 7, batch: BATCH }] });
+      await expect(run(fill, { plan, appIds: [8], execute: true, ...later(1) })).rejects.toThrow(reason);
+      expect(await reviewed()).toEqual([[7, null]]);
+      expect((await run(check, later(1))).result.ok).toBe(false);
+    });
+
+    it('and a later plan that proves it again gives the review back', async () => {
+      await run(fill, { plan: await planned(), execute: true });
+      const damaged = await planned();
+      damaged.fills = [];
+      await expect(run(review, { plan: damaged, execute: true })).rejects.toThrow('not in the plan');
+      await run(review, { plan: await planned(), execute: true });
+      expect(await reviewed()).toEqual([[7, BATCH]]);
+    });
+
+    it('but not from evidence that is older than a day', async () => {
+      await expect(run(review, { plan: await planned(), execute: true, ...later(2) })).rejects.toThrow('older than');
+    });
+  });
+
   it('stops after the first statement that is too heavy, with a pause between statements', async () => {
     const watched = measured(db, (n) => (n === 2 ? { duration: 60_000 } : {}));
     const waits = [];
@@ -275,52 +331,87 @@ describe('recording the proof', () => {
     expect(waits).toEqual([2000]);
   });
 
-  it('the check finds a view at another site and a changed number of diagrams', async () => {
+  it.each([['empty', null], ['still the site from the first trial', A]])('the check finds a view at another site and a changed number of diagrams, when the cloudId is %s', async (_name, cloudId) => {
     await run(fill, { plan: await planned(), execute: true });
+    await db.prepare('UPDATE CustomContent SET cloudId = ?1 WHERE appId = 7').bind(cloudId).run();
     await insert(db, ...view(B, '105')).run();
     await insert(db, 'CustomContent', diagram('900', 7)[1]).run();
-    expect((await run(check)).result).toMatchObject({ ok: false, installs: [{ appId: 7, empty: 13, viewedElsewhere: 1 }] });
+    expect((await run(check)).result).toMatchObject({ ok: false, installs: [{ appId: 7, [cloudId ? 'filled' : 'empty']: cloudId ? 12 : 13, viewedElsewhere: 1 }] });
   });
 });
 
 describe('the first trial wrote CustomContent.cloudId', () => {
   const lines = [{ event: 'started', appId: 7, cloudId: A, diagrams: 12 }, { event: 'filled', appId: 7, rows: 12 }];
   const trial = () => db.prepare('UPDATE CustomContent SET cloudId = ?1 WHERE appId = 7').bind(A).run();
+  const prove = async (options) => run(fill, { plan: await planned({ trial: lines }), execute: true, ...options });
 
-  it('its rows become empty again, in batches, and then get a proof like all others', async () => {
+  it('its installations get a proof first; then their rows are saved in a file and become empty again, in batches', async () => {
     const before = await allRows(db);
     await trial();
+    expect((await planned()).fills).toEqual([]);
+    expect((await prove()).result).toMatchObject({ installs: 1, diagrams: 12 });
     const dry = await run(clearColumn, { lines });
     expect(dry.result).toEqual({ executed: false, installs: [{ appId: 7, expected: 12, filled: 12, empty: 0 }] });
     expect(writes(dry)).toEqual([]);
 
-    const records = [];
-    expect((await run(clearColumn, { lines, records, execute: true })).result).toEqual({ executed: true, installs: [{ appId: 7, expected: 12, filled: 0, empty: 12 }] });
-    expect(records.map(({ event, rows }) => [event, rows])).toEqual([['cleared', 5], ['cleared', 5], ['cleared', 2]]);
-    expect(await allRows(db)).toEqual(before);
-    await run(fill, { plan: await planned(), execute: true });
+    const events = [];
+    const backup = (line) => events.push(['backup', line]);
+    const record = ({ event, rows }) => events.push([event, rows]);
+    expect((await run(clearColumn, { lines, backup, record, execute: true })).result).toEqual({ executed: true, installs: [{ appId: 7, expected: 12, filled: 0, empty: 12 }] });
+    expect(events).toEqual([
+      ['backup', { at: BATCH, appId: 7, cloudId: A, contentIds: Array.from({ length: 12 }, (_, i) => `${100 + i}`) }],
+      ['cleared', 5], ['cleared', 5], ['cleared', 2],
+    ]);
+    expect({ ...await allRows(db), ConnectSiteProof: [] }).toEqual(before);
     expect((await run(check)).result).toMatchObject({ ok: true, installs: [{ appId: 7, empty: 12, filled: 0 }] });
   });
 
-  it('continues after an interruption, and clears no row that a save wrote', async () => {
+  it.each([
+    ['has no proof', async () => {}],
+    ['has a revoked proof', async () => { await prove(); await run(undo, { batch: BATCH, execute: true }); }],
+    ['has a proof that the last plan contradicts', async () => { await prove(); await db.prepare('UPDATE ConnectSiteProof SET reviewedAt = NULL').bind().run(); }],
+    ['has a proof without a review in the last day', async () => { await prove(); await db.prepare('UPDATE ConnectSiteProof SET reviewedAt = ?1').bind('2026-12-26T00:00:00.000Z').run(); }],
+    ['has a proof of an older rule', async () => { await prove(); await db.prepare("UPDATE ConnectSiteProof SET rule = 'connect-1'").bind().run(); }],
+    ['has a proof for another site', async () => { await prove(); await db.prepare('UPDATE ConnectSiteProof SET cloudId = ?1').bind(B).run(); }],
+  ])('clears nothing when one of them %s', async (_name, change) => {
     await trial();
-    await db.prepare("UPDATE CustomContent SET savedCloudId = ?1 WHERE contentId = '100' AND appId = 7").bind(A).run();
-    const watched = measured(db, (n) => (n === 2 ? { duration: 60_000 } : {}));
+    await change();
+    const before = await allRows(db);
+    const saved = [];
+    await expect(run(clearColumn, { lines, backup: (line) => saved.push(line), execute: true })).rejects.toThrow('Installation 7');
+    expect(await allRows(db)).toEqual(before);
+    expect(saved).toEqual([]);
+  });
+
+  it('clears nothing when the values cannot be saved', async () => {
+    await trial();
+    await prove();
+    const before = await allRows(db);
+    await expect(run(clearColumn, { lines, backup: () => { throw new Error('disk full'); }, execute: true })).rejects.toThrow('disk full');
+    expect(await allRows(db)).toEqual(before);
+  });
+
+  it('continues after an interruption, and clears no row that a save wrote, also when a whole batch of them comes first', async () => {
+    await trial();
+    await prove();
+    await db.prepare("UPDATE CustomContent SET savedCloudId = ?1 WHERE contentId < '106' AND appId = 7").bind(A).run();
+    const watched = measured(db, (n) => (n === 4 ? { duration: 60_000 } : {}));
     await expect(run(clearColumn, { lines, execute: true }, watched)).rejects.toThrow('ms');
-    expect((await run(clearColumn, { lines, execute: true })).result.installs).toEqual([{ appId: 7, expected: 12, filled: 1, empty: 11 }]);
+    expect((await run(clearColumn, { lines, execute: true })).result.installs).toEqual([{ appId: 7, expected: 12, filled: 6, empty: 6 }]);
   });
 });
 
-it('finds all rows through an index', async () => {
+it('finds all rows through an index; only the small proof table is read completely', async () => {
   const watched = measured(db);
   await run(fill, { plan: await planned(), execute: true }, watched);
+  await run(review, { plan: await planned(), execute: true }, watched);
   await run(check, {}, watched);
-  await run(undo, { batch: BATCH, execute: true }, watched);
   await run(clearColumn, { lines: [{ event: 'started', appId: 7, cloudId: A, diagrams: 12 }], execute: true }, watched);
+  await run(undo, { batch: BATCH, execute: true }, watched);
   for (const sql of new Set(watched.calls)) {
     const parameters = Math.max(0, ...[...sql.matchAll(/\?(\d)/g)].map(([, n]) => Number(n)));
     const { results } = await db.prepare(`EXPLAIN QUERY PLAN ${sql}`).bind(...Array(parameters).fill(1)).all();
-    expect(results.map(({ detail }) => detail).filter((detail) => /\bSCAN (?!CONSTANT ROW|ConnectSiteProof USING INDEX)/.test(detail)), sql).toEqual([]);
+    expect(results.map(({ detail }) => detail).filter((detail) => /\bSCAN (?!CONSTANT ROW|s$|json_each VIRTUAL TABLE|ConnectSiteProof)/.test(detail)), sql).toEqual([]);
   }
 });
 
@@ -328,15 +419,16 @@ it('works on a local D1, with the figures that D1 itself returns', async () => {
   const { env, dispose } = await openLocal();
   try {
     await seed(env.DB);
-    const plan = makePlan(await collect(env.DB, quick), []);
     const before = await allRows(env.DB);
-    const options = { db: env.DB, record: () => {}, maxDiagrams: 1000, execute: true, ...quick };
+    const lines = [{ event: 'started', appId: 7, cloudId: A, diagrams: 12 }];
+    await env.DB.prepare('UPDATE CustomContent SET cloudId = ?1 WHERE appId = 7').bind(A).run();
+    const plan = makePlan(await collect(env.DB, { ...quick, trial: lines }), [licence(A, { addonKey: LITE })]);
+    const options = { db: env.DB, record: () => {}, backup: () => {}, maxDiagrams: 1000, execute: true, ...quick };
     expect(await fill({ ...options, plan })).toMatchObject({ executed: true, installs: 1, diagrams: 12 });
+    expect(await review({ ...options, plan })).toMatchObject({ reviewed: 1 });
+    await clearColumn({ ...options, batchSize: 5, lines });
     expect((await check(options)).ok).toBe(true);
     expect((await undo({ ...options, batch: BATCH })).installs).toBe(1);
-    expect({ ...await allRows(env.DB), ConnectSiteProof: [] }).toEqual(before);
-    await env.DB.prepare('UPDATE CustomContent SET cloudId = ?1 WHERE appId = 7').bind(A).run();
-    await clearColumn({ ...options, batchSize: 5, lines: [{ event: 'started', appId: 7, cloudId: A, diagrams: 12 }] });
     expect({ ...await allRows(env.DB), ConnectSiteProof: [] }).toEqual(before);
   } finally {
     await dispose();

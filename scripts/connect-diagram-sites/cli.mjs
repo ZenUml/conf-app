@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { collect, QUERIES } from './evidence.mjs';
-import { check, clearColumn, fill, undo } from './fill.mjs';
+import { check, clearColumn, fill, review, undo } from './fill.mjs';
 import { makePlan, withListedSites } from './plan.mjs';
 
 // These files name sites. They stay on this computer, outside the repository.
@@ -13,10 +13,12 @@ const FOLDER = join(homedir(), '.local/share/zenuml/connect-diagram-sites');
 const file = (name) => join(FOLDER, name);
 // Only the first trial, which wrote CustomContent.cloudId, has this record.
 const RECORD = file('record.jsonl');
+const BACKUP = file('trial-backup.jsonl');
 const INSTALL_LISTS = join(homedir(), '.claude/cache/forge-installs');
 const USAGE = `Usage: cli.mjs collect [--read]
        cli.mjs plan --licenses <Marketplace licence export.json>
-       cli.mjs fill [--app-id <number> ...] [--execute --max-diagrams <number>]
+       cli.mjs fill [--app-id <number> ...] [--prove-again <number> ...] [--execute --max-diagrams <number>]
+       cli.mjs review [--execute]
        cli.mjs check
        cli.mjs undo --batch <time of the run> [--app-id <number>] [--execute]
        cli.mjs clear-column [--app-id <number>] [--execute]`;
@@ -26,7 +28,7 @@ function save(name, value) {
   mkdirSync(FOLDER, { recursive: true, mode: 0o700 });
   writeFileSync(file(name), `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
 }
-const record = (line) => appendFileSync(RECORD, `${JSON.stringify(line)}\n`, { mode: 0o600 });
+const appendTo = (path) => (line) => appendFileSync(path, `${JSON.stringify(line)}\n`, { mode: 0o600 });
 const lines = () => (existsSync(RECORD) ? readFileSync(RECORD, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)) : []);
 
 function setting(name) {
@@ -65,7 +67,7 @@ const COMMANDS = {
       console.log('Nothing was read. Add --read to send these statements to production D1 with the read-only token.');
       return;
     }
-    save('evidence.json', await collect(await database()));
+    save('evidence.json', await collect(await database(), { trial: lines() }));
     console.log(`Saved ${file('evidence.json')}`);
   },
   async plan({ licenses }) {
@@ -75,11 +77,22 @@ const COMMANDS = {
     save('plan.json', plan);
     console.log(JSON.stringify(plan.totals, null, 2));
   },
-  async fill({ execute, 'max-diagrams': max, 'app-id': ids }) {
+  async fill({ execute, 'max-diagrams': max, 'app-id': ids, 'prove-again': again = [] }) {
     const maxDiagrams = execute ? number(max, '--max-diagrams') : undefined;
     const plan = readJson(file('plan.json'));
-    console.log(await fill({ plan, appIds: ids?.map((id) => number(id, '--app-id')), execute, maxDiagrams, db: execute ? await database({ write: true }) : undefined }));
+    const result = await fill({
+      plan, appIds: ids?.map((id) => number(id, '--app-id')), proveAgain: again.map((id) => number(id, '--prove-again')),
+      execute, maxDiagrams, db: execute ? await database({ write: true }) : undefined,
+    });
+    console.log(result);
+    if (result.revokedBefore?.length > 0) console.log(`Not recorded, because it was revoked for the same site: ${result.revokedBefore.join(', ')}. Name an installation with --prove-again to record it.`);
     if (!execute) console.log('Nothing was written.');
+  },
+  async review({ execute }) {
+    const result = await review({ plan: readJson(file('plan.json')), execute, db: await database({ write: execute }) });
+    console.log(JSON.stringify(result, null, 2));
+    if (!execute) console.log('Nothing was written.');
+    if (result.contradicted.length > 0) process.exitCode = 1;
   },
   async check() {
     const result = await check({ db: await database() });
@@ -92,7 +105,7 @@ const COMMANDS = {
     if (!execute) console.log('Nothing was written.');
   },
   async 'clear-column'({ execute, 'app-id': ids }) {
-    console.log(JSON.stringify(await clearColumn({ lines: lines(), record, appId: oneApp(ids), execute, db: await database({ write: execute }) }), null, 2));
+    console.log(JSON.stringify(await clearColumn({ lines: lines(), record: appendTo(RECORD), backup: appendTo(BACKUP), appId: oneApp(ids), execute, db: await database({ write: execute }) }), null, 2));
     if (!execute) console.log('Nothing was written.');
   },
 };
@@ -100,7 +113,7 @@ const COMMANDS = {
 try {
   const { values, positionals: [command, ...rest] } = parseArgs({
     allowPositionals: true,
-    options: { read: { type: 'boolean' }, execute: { type: 'boolean' }, licenses: { type: 'string' }, 'max-diagrams': { type: 'string' }, batch: { type: 'string' }, 'app-id': { type: 'string', multiple: true } },
+    options: { read: { type: 'boolean' }, execute: { type: 'boolean' }, licenses: { type: 'string' }, 'max-diagrams': { type: 'string' }, batch: { type: 'string' }, 'app-id': { type: 'string', multiple: true }, 'prove-again': { type: 'string', multiple: true } },
   });
   if (!Object.hasOwn(COMMANDS, command ?? '') || rest.length > 0) throw new Error(USAGE);
   await COMMANDS[command](values);

@@ -3,17 +3,17 @@
  * one clientKey, and Atlassian never changes the clientKey of a site, so the site is decided once per installation.
  *
  * A domain does not identify a site: it can change hands. The domain must therefore name one single site and one single
- * clientKey in every record we have, and a second, independent record must name the same site:
- *   license: Marketplace has a licence of that site for the same app that started before the first save of the installation;
- *   views:   at least three diagrams of the installation were viewed at that site after the change to Forge.
+ * clientKey in every record we have, and a second, independent record must name the same site: Marketplace has a licence of
+ * that site for the same app that started before the first save of the installation.
+ * View records are only evidence against a site. They name a diagram by its content ID, which is unique only inside one
+ * site, so a site that took over the domain can have views of its own diagrams with the same IDs.
  * Everything else is held back. A wrong site is worse than none, because a later uninstall of it would delete the diagrams.
  */
 import { normalizeDomain } from '../find-diagram-owners/plan.mjs';
 
 /** The version of the rule below. Each proof keeps it, so change it together with the rule. */
-export const RULE = 'connect-1';
+export const RULE = 'connect-2';
 export const CLOUD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const MIN_VIEWED = 3;
 const DATE = /^\d{4}-\d{2}-\d{2}/;
 
 export function requireConnectApp(appId) {
@@ -71,12 +71,9 @@ export function makePlan({ collectedAt, installs, tenants, sites, diagrams, view
     if (found.length > 1) return { reason: 'two-sites' };
     const [cloudId] = found;
     if (hostsOfSite(cloudId).size > 1) return { reason: 'site-had-other-domain' };
-    const seen = views.filter((row) => row.appId === appId);
-    if (seen.some((row) => row.cloudId !== cloudId)) return { reason: 'viewed-at-other-site' };
-    const proof = [];
-    if (licences.some((row) => row.cloudId === cloudId && row.addonKey === addonKey && isBefore(row.maintenanceStartDate, createdAt))) proof.push('license');
-    if (seen.some((row) => row.diagrams >= MIN_VIEWED)) proof.push('views');
-    return proof.length > 0 ? { cloudId, proof } : { reason: 'only-domain' };
+    if (views.some((row) => row.appId === appId && row.cloudId !== cloudId)) return { reason: 'viewed-at-other-site' };
+    const licensed = licences.some((row) => row.cloudId === cloudId && row.addonKey === addonKey && isBefore(row.maintenanceStartDate, createdAt));
+    return licensed ? { cloudId, proof: 'license' } : { reason: 'only-domain' };
   }
 
   const count = new Map(diagrams.map((row) => [row.appId, row.diagrams]));

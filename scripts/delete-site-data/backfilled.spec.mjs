@@ -51,8 +51,7 @@ async function expectKept(reason, diagrams, versions) {
 }
 
 describe('a backfilled diagram is deleted', () => {
-  it.each([['has no cloudId', null], ['has the same cloudId from the first trial', TARGET]])('when its row %s; saved and backfilled diagrams are counted and recorded apart', async (_name, cloudId) => {
-    await sql('UPDATE CustomContent SET cloudId = ?1 WHERE appId = ?2', cloudId, APP);
+  it('when its proof is valid; saved and backfilled diagrams are counted and recorded apart', async () => {
     const others = await everything(env, TARGET);
     const planned = await run();
     expect(planned.counts).toMatchObject({ CustomContent: 3, CustomContentVersion: 6, [ROWS]: 1, [VERSIONS]: 2 });
@@ -71,6 +70,34 @@ describe('a backfilled diagram is deleted', () => {
 });
 
 describe('an old diagram stays', () => {
+  const ago = (days) => new Date(Date.now() - days * 86_400_000).toISOString();
+  it.each([
+    ['a plan last confirmed the proof more than 3 days ago', 'reviewedAt', ago(3.1)],
+    ['the last plan contradicts the proof', 'reviewedAt', null],
+    ['the proof is from an older rule', 'rule', 'connect-1'],
+  ])('when %s', async (_name, column, value) => {
+    await sql(`UPDATE ConnectSiteProof SET ${column} = ?1 WHERE appId = ?2`, value, APP);
+    await expectKept('backfill-not-reviewed', 1, 2);
+  });
+
+  it('but not when the review is almost 3 days old', async () => {
+    await sql('UPDATE ConnectSiteProof SET reviewedAt = ?1 WHERE appId = ?2', ago(2.9), APP);
+    expect((await run({ execute: true })).deleted[ROWS]).toBe(1);
+  });
+
+  it.each([['with a proof', false], ['without one', true]])('with all other data of the site, while rows of the first trial still have the cloudId, %s', async (_name, revoke) => {
+    await sql('UPDATE CustomContent SET cloudId = ?1 WHERE appId = ?2', TARGET, APP);
+    if (revoke) await sql('DELETE FROM ConnectSiteProof WHERE appId = ?1', APP);
+    const before = await everything(env);
+    for (const customerRequested of [false, true]) {
+      const { refusals, records, output } = await run({ execute: true, customerRequested });
+      expect(refusals.map(({ code }) => code)).toEqual(['connect-trial-not-converted']);
+      expect(records).toEqual([]);
+      expect(output).toContain('REFUSED connect-trial-not-converted');
+    }
+    expect(await everything(env)).toEqual(before);
+  });
+
   it('when the proof is revoked: no run finds it, and it counts as without a site again', async () => {
     const { diagrams } = await countWithoutSite(env.DB);
     await sql('UPDATE ConnectSiteProof SET revokedAt = ?1 WHERE appId = ?2', '2026-12-30T00:00:00.000Z', APP);
@@ -78,7 +105,9 @@ describe('an old diagram stays', () => {
     const [rows, versions] = await oldRows();
     const { counts, excludedBackfilled } = await run({ execute: true });
     expect([counts[ROWS], counts[VERSIONS], excludedBackfilled.diagrams]).toEqual([0, 0, 0]);
-    expect((await oldRows()).slice(0, 2)).toEqual([rows, versions]);
+    // The revoked proof also stays, so that no later run records the same site again.
+    expect(await oldRows()).toEqual([rows, versions, [expect.objectContaining({ appId: APP, cloudId: TARGET, revokedAt: '2026-12-30T00:00:00.000Z' })]]);
+    expect(counts.ConnectSiteProof).toBe(0);
   });
 
   it('with the whole installation, when another site viewed one of its diagrams', async () => {
@@ -87,13 +116,14 @@ describe('an old diagram stays', () => {
     await expectKept('backfill-audience-differs', 2, 2);
   });
 
-  it('when another site saved a version', async () => {
+  it('with the whole installation, when another site saved a version', async () => {
+    await addDiagram('second');
     await addVersion({ savedCloudId: NEIGHBOUR });
-    await expectKept('backfill-version-site-differs', 1, 3);
+    await expectKept('backfill-version-site-differs', 2, 3);
   });
 
   it('when a save wrote the row: then it is not an old Connect row', async () => {
-    await sql('UPDATE CustomContent SET cloudId = ?1, savedCloudId = ?1 WHERE appId = ?2', TARGET, APP);
+    await sql('UPDATE CustomContent SET savedCloudId = ?1 WHERE appId = ?2', TARGET, APP);
     await expectKept('backfill-saved', 1, 2);
   });
 

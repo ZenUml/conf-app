@@ -1,7 +1,10 @@
 /** Reads the evidence for the plan from D1: SELECT only, by key or index, and no title, body or secret. */
 import { careful } from './careful.mjs';
 
-const EMPTY = 'CustomContent c INDEXED BY idx_custom_content_cloud_id';
+// `i` is a list of [appId, cloudId or null] pairs: old rows have no cloudId, those of the first trial have the one it wrote.
+const ROWS = 'CustomContent c INDEXED BY idx_custom_content_cloud_id';
+const APP = "json_extract(i.value, '$[0]')";
+const SITE = "json_extract(i.value, '$[1]')";
 
 /** `first` are the parameters of the first page. INDEXED BY makes a statement fail, not scan, when the index is missing. */
 export const QUERIES = {
@@ -11,11 +14,11 @@ export const QUERIES = {
   // The cloudId column is empty in old rows. Rows that were added by hand have no site in context either: see withListedSites.
   installationDomains: { key: 'installationId', first: [''], sql: 'SELECT installationId, context, clientDomain FROM ForgeInstallation WHERE installationId > ?1 ORDER BY installationId LIMIT 500' },
   // Index entries only.
-  diagrams: { first: ['[7]'], sql: `SELECT i.value AS appId, (SELECT count(*) FROM ${EMPTY} WHERE c.cloudId IS NULL AND c.appId = i.value) AS diagrams FROM json_each(?1) i` },
+  diagrams: { first: ['[[7,null]]'], sql: `SELECT ${APP} AS appId, (SELECT count(*) FROM ${ROWS} WHERE c.cloudId IS ${SITE} AND c.appId = ${APP}) AS diagrams FROM json_each(?1) i` },
   // contentId is stored before the body, so SQLite does not read the body. pageId and createdAt are after it: not used.
-  views: { first: ['[7]'], sql: `SELECT c.appId, a.cloudId, count(DISTINCT c.contentId) AS diagrams FROM json_each(?1) i
-    CROSS JOIN ${EMPTY} CROSS JOIN DiagramAudience a INDEXED BY idx_diagram_audience_content
-    WHERE c.cloudId IS NULL AND c.appId = i.value AND a.customContentId = c.contentId GROUP BY c.appId, a.cloudId ORDER BY c.appId, a.cloudId` },
+  views: { first: ['[[7,null]]'], sql: `SELECT c.appId, a.cloudId, count(DISTINCT c.contentId) AS diagrams FROM json_each(?1) i
+    CROSS JOIN ${ROWS} CROSS JOIN DiagramAudience a INDEXED BY idx_diagram_audience_content
+    WHERE c.cloudId IS ${SITE} AND c.appId = ${APP} AND a.customContentId = c.contentId GROUP BY c.appId, a.cloudId ORDER BY c.appId, a.cloudId` },
 };
 
 /** The cloudId in an installation context, or null. */
@@ -44,18 +47,23 @@ function groups(diagrams, size) {
   return lists;
 }
 
-export async function collect(db, { clock = Date.now, sleep } = {}) {
+/** `trial` is the record of the first trial: the rows with the cloudId that it wrote belong to their installation too. */
+export async function collect(db, { trial = [], clock = Date.now, sleep } = {}) {
   const run = careful(db, { pause: 1000, clock, sleep });
   const collectedAt = new Date(clock()).toISOString();
   const installs = await pages(run, QUERIES.installs);
   const tenants = (await pages(run, QUERIES.tenants)).map(({ clientKey, baseUrl }) => ({ clientKey, baseUrl }));
   const sites = [...await pages(run, QUERIES.siteDomains), ...(await pages(run, QUERIES.installationDomains)).map((row) => ({ ...row, cloudId: siteOf(row.context) }))]
     .filter(({ clientDomain }) => clientDomain).map(({ installationId, cloudId, clientDomain }) => ({ ...(installationId && { installationId }), cloudId, clientDomain }));
-  const diagrams = [];
+  const filled = trial.filter(({ event }) => event === 'started');
+  const pairsOf = (appIds) => JSON.stringify([...appIds.map((appId) => [appId, null]), ...filled.filter(({ appId }) => appIds.includes(appId)).map(({ appId, cloudId }) => [appId, cloudId])]);
+  const count = new Map();
   for (let i = 0; i < installs.length; i += 50) {
-    diagrams.push(...await run(QUERIES.diagrams.sql, [JSON.stringify(installs.slice(i, i + 50).map(({ appId }) => appId))]));
+    const rows = await run(QUERIES.diagrams.sql, [pairsOf(installs.slice(i, i + 50).map(({ appId }) => appId))]);
+    for (const { appId, diagrams: n } of rows) count.set(appId, (count.get(appId) ?? 0) + n);
   }
+  const diagrams = [...count].map(([appId, n]) => ({ appId, diagrams: n }));
   const views = [];
-  for (const list of groups(diagrams, 500)) views.push(...await run(QUERIES.views.sql, [JSON.stringify(list)]));
+  for (const list of groups(diagrams, 500)) views.push(...await run(QUERIES.views.sql, [pairsOf(list)]));
   return { collectedAt, installs, tenants, sites, diagrams, views };
 }

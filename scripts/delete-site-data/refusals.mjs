@@ -23,6 +23,17 @@ async function lastActivity(db, cloudId) {
   return Math.max(...results.map(({ at }) => (at ?? 0) * 1000));
 }
 
+/**
+ * The first trial of scripts/connect-diagram-sites wrote the cloudId of a few old Connect diagrams; no save did. Until they
+ * are converted, a deletion would take the records that prove their site and leave the diagrams.
+ */
+async function hasTrialRows(db, cloudId) {
+  const { results } = await db.prepare(
+    "SELECT 1 FROM CustomContent INDEXED BY idx_custom_content_cloud_id WHERE cloudId = ?1 AND typeof(appId) = 'integer' AND savedCloudId IS NULL LIMIT 1",
+  ).bind(cloudId).all();
+  return results.length > 0;
+}
+
 const date = (at) => new Date(at).toISOString().slice(0, 10);
 
 /** `{ refusals, domains }`: why the site must stay, and each domain it had. */
@@ -43,6 +54,8 @@ export async function checkSite({ cloudId, db, readInstalls, history, now, custo
     refuse('site-unknown', 'No record or install list has this cloudId.');
     return { refusals, domains };
   }
+
+  if (await hasTrialRows(db, cloudId)) refuse('connect-trial-not-converted', 'Old Connect diagrams still have the cloudId that the first trial wrote. Convert them first: see docs/ops/connect-diagram-sites.md.');
 
   if (!customerRequested) {
     if (unproved.length > 0) {

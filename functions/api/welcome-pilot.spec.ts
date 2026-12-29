@@ -162,7 +162,7 @@ describe('Lite welcome pilot endpoint', () => {
     })
   })
 
-  it('keeps the 500 ms verification budget and attests the existing assignment on timeout', async () => {
+  it('ends a hung verification 1000 ms after the survey read and attests the existing assignment on timeout', async () => {
     vi.useFakeTimers()
     try {
       const ctx = context()
@@ -170,17 +170,109 @@ describe('Lite welcome pilot endpoint', () => {
       ctx.env.KV_FEATURE_FLAGS.get = key => key === 'PAYWALL_EXEMPTIONS' ? new Promise(() => {}) : get(key)
       const result = vi.fn()
       const pending = onRequestGet(ctx as never).then(result)
-      await vi.advanceTimersByTimeAsync(499)
+      await vi.advanceTimersByTimeAsync(999)
       expect(result).not.toHaveBeenCalled()
       await vi.advanceTimersByTimeAsync(1)
       await pending
       expect(await result.mock.calls[0][0].json()).toEqual({
-        survey: null, WELCOME_SKIP: { assignment: welcome, reason: 'pilot_verification_timeout' },
+        survey: null, WELCOME_SKIP: { assignment: welcome, reason: 'pilot_verification_timeout', pending: ['exemptions'] },
       })
       expect(db.prepare('SELECT COUNT(*) AS n FROM LiteWelcomeClaim').get()?.n).toBe(0)
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  describe('when a verification read is slow', () => {
+    const after = <T>(ms: number, value: T) => new Promise<T>(resolve => setTimeout(() => resolve(value), ms))
+    const reads = ['first_touch', 'exemptions', 'full_status'] as const
+
+    /** Delay one verification read; `ms` of Infinity never settles. */
+    function slow(read: typeof reads[number], ms: number) {
+      const ctx = context()
+      const wait = <T>(value: T) => ms === Infinity ? new Promise<T>(() => {}) : after(ms, value)
+      const get = ctx.env.KV_FEATURE_FLAGS.get
+      const key = read === 'first_touch' ? 'insert-hint:site:example' : 'PAYWALL_EXEMPTIONS'
+      if (read !== 'full_status') ctx.env.KV_FEATURE_FLAGS.get = name => name === key ? wait(kv.get(name)) : get(name)
+      else {
+        const prepare = ctx.env.DB.prepare
+        ctx.env.DB.prepare = sql => {
+          const statement = prepare(sql)
+          if (!sql.includes('FROM ForgeInstallation')) return statement
+          return { bind: (...values) => ({ ...statement.bind(...values), first: () => wait(undefined) }) }
+        }
+      }
+      return ctx
+    }
+    async function lookupAt(ctx: ReturnType<typeof context>) {
+      const start = Date.now()
+      let at: number | undefined
+      const response = Promise.resolve(onRequestGet(ctx as never)).then(value => { at = Date.now() - start; return value })
+      await vi.advanceTimersByTimeAsync(5000)
+      return { at, body: await (await response).json() }
+    }
+    beforeEach(() => { vi.useFakeTimers() })
+    afterEach(() => { vi.useRealTimers() })
+
+    it.each(reads)('offers the welcome when the %s read takes 700 ms', async read => {
+      expect(await lookupAt(slow(read, 700))).toEqual({ at: 700, body: { survey: null, WELCOME_PILOT: welcome } })
+    })
+
+    it('verifies while the survey reads run', async () => {
+      const ctx = slow('full_status', 1500)
+      Object.assign(ctx.env, { SPACE_LICENSE_KV: { get: () => after(600, null) } })
+      expect(await lookupAt(ctx)).toEqual({ at: 1500, body: { survey: null, WELCOME_PILOT: welcome } })
+    })
+
+    it.each(reads)('ends inside the budget and names a %s read that never settles', async read => {
+      expect(await lookupAt(slow(read, Infinity))).toEqual({ at: 1000, body: {
+        survey: null, WELCOME_SKIP: { assignment: welcome, reason: 'pilot_verification_timeout', pending: [read] },
+      } })
+    })
+
+    it('shares the budget with a slow assignment read', async () => {
+      const ctx = slow('full_status', Infinity)
+      const get = ctx.env.KV_FEATURE_FLAGS.get
+      ctx.env.KV_FEATURE_FLAGS.get = key => key.startsWith('welcome:pilot:') ? after(400, kv.get(key)) : get(key)
+      expect(await lookupAt(ctx)).toMatchObject({ at: 1000, body: { WELCOME_SKIP: { pending: ['full_status'] } } })
+    })
+
+    it('handles a read that rejects after the budget ended', async () => {
+      const ctx = context()
+      const get = ctx.env.KV_FEATURE_FLAGS.get
+      ctx.env.KV_FEATURE_FLAGS.get = key => key === 'PAYWALL_EXEMPTIONS'
+        ? new Promise((_, reject) => setTimeout(() => reject(new Error('late')), 1500)) : get(key)
+      // Vitest fails the run on an unhandled rejection.
+      expect(await lookupAt(ctx)).toMatchObject({ at: 1000, body: { WELCOME_SKIP: { reason: 'pilot_verification_timeout' } } })
+    })
+
+    it('never holds a matching survey for a hung or failing verification', async () => {
+      for (const failure of [() => new Promise<string>(() => {}), () => Promise.reject(new Error('offline'))]) {
+        const ctx = context()
+        const get = ctx.env.KV_FEATURE_FLAGS.get
+        ctx.env.KV_FEATURE_FLAGS.get = key => key === 'PAYWALL_EXEMPTIONS' ? failure() : get(key)
+        const prepare = ctx.env.DB.prepare
+        ctx.env.DB.prepare = sql => sql.includes('TargetedSurvey')
+          ? { first: async () => null, bind: () => ({ first: async () => null }) } as never : prepare(sql)
+        Object.assign(ctx.env, { SPACE_LICENSE_KV: { get: async () => JSON.stringify({
+          uuid: '71861d63-dc0b-4a75-8a04-724711577d70', revision: 1, enabled: true, products: ['lite'],
+          cloudId: fit.cloudId, accountId: fit.accountId, startsAt: '2020-01-01T00:00:00Z', expiresAt: '2099-01-01T00:00:00Z',
+          title: 'Fixture', question: 'Fixture?', options: [{ id: 'editing', label: 'Editing' }],
+        }) } })
+        const { at, body } = await lookupAt(ctx)
+        expect({ at, keys: Object.keys(body), survey: !!body.survey }).toEqual({ at: 0, keys: ['survey'], survey: true })
+      }
+    })
+
+    it('does no extra read and no extra wait without an assignment', async () => {
+      kv.delete('welcome:pilot:v1:example')
+      const ctx = context()
+      const kvRead = vi.spyOn(ctx.env.KV_FEATURE_FLAGS, 'get')
+      const dbRead = vi.spyOn(ctx.env.DB, 'prepare')
+      expect(await lookupAt(ctx)).toEqual({ at: 0, body: { survey: null } })
+      expect(kvRead.mock.calls).toEqual([['welcome:pilot:v1:example']])
+      expect(dbRead).not.toHaveBeenCalled()
+    })
   })
 
   it('uses the authenticated site, rejects expired assignments and requires new-install eligibility', async () => {

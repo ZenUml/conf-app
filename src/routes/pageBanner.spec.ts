@@ -73,6 +73,7 @@ beforeEach(() => {
   insertHint.mockReturnValue(false)
 })
 
+// Timing, counting and display are covered end to end in csatReplyNotice.spec.ts.
 describe('return CSAT banner', () => {
   const remote = vi.mocked(callRemote);
   const initialize = vi.mocked(globals.apWrapper.initializeContext);
@@ -85,62 +86,33 @@ describe('return CSAT banner', () => {
     remote.mockReset().mockResolvedValue({ pending: false });
   });
 
-  it('mounts the claimed reply ahead of the rating with only GET and PUT', async () => {
-    remote.mockResolvedValueOnce({ pending: true }).mockResolvedValueOnce({ followup: candidate });
-
-    expect(await maybeHandleCsatReply('csat')).toBe(true);
-    expect(createdWith).toEqual({ replyNotice: candidate });
+  it('mounts the reply ahead of the rating from one read-only lookup', async () => {
+    remote.mockResolvedValueOnce({ pending: true, followup: candidate });
+    expect((await maybeHandleCsatReply('csat')).shown).toBe(true);
+    expect(createdWith).toEqual({ replyNotice: candidate, replyWaitMs: expect.any(Number) });
     expect(mountSpy).toHaveBeenCalledOnce();
-    expect(remote.mock.calls.map(([, method]) => method)).toEqual(['GET', 'PUT']);
+    expect(remote.mock.calls).toEqual([['/api/csat-followup', 'GET']]);
   });
 
-  it('does not consume the return prompt ahead of a higher-priority banner', async () => {
-    expect(await maybeHandleCsatReply('team-share')).toBe(false);
+  it.each(['paywall', 'paywall-admin', 'team-share'] as const)('does not look up a reply under %s', async choice => {
+    const reply = await maybeHandleCsatReply(choice);
+    expect(reply.shown).toBe(false);
+    expect(await reply.showLate()).toBe(false);
     expect(remote).not.toHaveBeenCalled();
   });
 
-  it('leaves the slot available when there is no return prompt', async () => {
-    expect(await maybeHandleCsatReply('none')).toBe(false);
+  it('leaves the slot available when there is no reply', async () => {
+    const reply = await maybeHandleCsatReply('none');
+    expect(reply.shown).toBe(false);
+    expect(await reply.showLate()).toBe(false);
     expect(mountSpy).not.toHaveBeenCalled();
   });
 
-  it('leaves the slot available at the deadline when the claim request hangs', async () => {
-    vi.useFakeTimers();
-    try {
-      let finishPut!: (response: unknown) => void;
-      const put = new Promise(resolve => { finishPut = resolve; });
-      remote.mockResolvedValueOnce({ pending: true }).mockReturnValueOnce(put);
-      const claim = maybeHandleCsatReply('csat');
-      await vi.advanceTimersByTimeAsync(1500);
-      expect(remote).toHaveBeenCalledWith('/api/csat-followup', 'PUT', {});
-      const stillWaiting = Symbol('claim still pending');
-      expect(await Promise.race([claim, Promise.resolve(stillWaiting)])).toBe(false);
-      finishPut({ followup: candidate });
-      await vi.advanceTimersByTimeAsync(0);
-      expect(mountSpy).not.toHaveBeenCalled();
-      expect(remote).toHaveBeenCalledTimes(2);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('lets the server reject a reply resolved while the banner initializes', async () => {
-    let resolved = false;
-    initialize.mockImplementationOnce(async () => { resolved = true; });
-    remote.mockImplementation(async (_url, method) =>
-      method === 'GET' ? { pending: true } : { followup: resolved ? null : candidate });
-    expect(await maybeHandleCsatReply('csat')).toBe(false);
+  it('leaves the slot available when the notice cannot be prepared', async () => {
+    remote.mockResolvedValueOnce({ pending: true, followup: candidate });
+    initialize.mockRejectedValueOnce(new Error('context failed'));
+    expect((await maybeHandleCsatReply('csat')).shown).toBe(false);
     expect(mountSpy).not.toHaveBeenCalled();
-  });
-
-  it('skips mounting the claimed reply when navigation removes the banner container', async () => {
-    remote.mockResolvedValueOnce({ pending: true }).mockImplementationOnce(async () => {
-      document.getElementById('app')?.remove();
-      return { followup: candidate };
-    });
-    expect(await maybeHandleCsatReply('csat')).toBe(false);
-    expect(mountSpy).not.toHaveBeenCalled();
-    expect(remote).toHaveBeenCalledTimes(2);
   });
 });
 

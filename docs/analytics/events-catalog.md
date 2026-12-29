@@ -718,6 +718,25 @@ Fired by `functions/forge-user-behavior.ts` from the `avi:confluence:updated:pag
 
 ---
 
+### `csat_reply_displayed`
+
+**Trigger:** The notice "The … team replied to your feedback" is mounted and the browser tab is visible. Sent once per mount. A notice that mounts in a background tab sends it when the tab becomes visible. Fired in `CsatBanner.vue::recordReplyShown`.
+
+| Property | Notes |
+|---|---|
+| `feature_area` | `"feedback"` |
+| `surface` | `"page_banner"` |
+| `csat_reply_late` | `true` when the notice mounted more than 1.5 s after the lookup started |
+| `csat_reply_wait_ms` | Milliseconds from the start of the lookup to the mounted notice. Time in a background tab after the mount is not included |
+
+The event has no reply text, conversation reference or email address.
+
+**Compare with `showCount`:** the same moment also asks the server to add 1 to `CsatConversation.showCount` in D1. They are two independent records. The event is sent even when that request fails, and the server stops counting at 3 per reply, so the event total can be higher.
+
+**Volume:** about three per team reply; not sampled.
+
+---
+
 ### `feedback_link_clicked`
 
 Backend-declared event. Not currently emitted by client code.

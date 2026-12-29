@@ -13,6 +13,7 @@ const followup = {
   read: vi.fn(),
   reply: vi.fn(),
   resolve: vi.fn(),
+  markShown: vi.fn(),
 };
 const candidate = { reference: 'CSF-EXAMPLE', product: 'diagramly', replyId: 2, preview: 'We fixed export.' };
 const messages = [
@@ -40,7 +41,7 @@ vi.mock('@/hooks/useCSATState', () => ({
 }));
 
 import CsatBanner from '@/components/CSAT/CsatBanner.vue';
-import { claimCsatReply, csatFollowupTransport } from '@/components/CSAT/csatFollowupTransport';
+import { csatFollowupTransport } from '@/components/CSAT/csatFollowupTransport';
 import forgeGlobal from '@/model/globals/forgeGlobal';
 
 const evt = (name: string) => track.mock.calls.find((c) => c[0] === name);
@@ -57,6 +58,7 @@ describe('CsatBanner analytics', () => {
     followup.read.mockReset().mockResolvedValue({ score: 2, openingMessageId: 1, replyId: 2, status: 'replied', messages });
     followup.reply.mockReset().mockResolvedValue(undefined);
     followup.resolve.mockReset().mockResolvedValue(undefined);
+    followup.markShown.mockReset().mockResolvedValue(undefined);
     callRemote.mockReset();
   });
 
@@ -104,20 +106,6 @@ describe('CsatBanner analytics', () => {
     } finally {
       banner.unmount();
       vi.useRealTimers();
-    }
-  });
-
-  it('does not prepare or claim a reply banner when the server reports no pending reply', async () => {
-    const previous = forgeGlobal.forgeContext;
-    forgeGlobal.forgeContext = { cloudId: 'site-1', accountId: 'viewer-1' };
-    callRemote.mockResolvedValueOnce({ pending: false });
-    const prepare = vi.fn();
-    try {
-      expect(await claimCsatReply(prepare)).toBeNull();
-      expect(prepare).not.toHaveBeenCalled();
-      expect(callRemote.mock.calls).toEqual([['/api/csat-followup', 'GET']]);
-    } finally {
-      forgeGlobal.forgeContext = previous;
     }
   });
 
@@ -255,6 +243,7 @@ describe('CsatBanner analytics', () => {
   it('leaves an unanswered team reply eligible for another mount when dismissed', async () => {
     const banner = mount(CsatBanner, { props: { followup, replyNotice: candidate } });
     await banner.findAll('button').find(button => button.text() === 'Dismiss')!.trigger('click');
+    await flushPromises();
     expect(closeView).toHaveBeenCalledOnce();
     expect(followup.reply).not.toHaveBeenCalled();
     expect(followup.resolve).not.toHaveBeenCalled();

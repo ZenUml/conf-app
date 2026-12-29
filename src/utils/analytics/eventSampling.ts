@@ -243,6 +243,11 @@ export const OCTOBER_STOP_EVENTS = new Set<string>([
 // The reviewed core/error list is explicit so an expanded success/info
 // allowlist cannot silently reduce a protected event during this budget.
 export const OCTOBER_RETAINED_EVENTS = new Set<string>([
+  // A team reply notice shown in the page banner (2026-12-29), rate 1. Replies
+  // are written by hand and the server offers each one three times, so three
+  // events per reply, plus a few when pages open together or a count request
+  // fails. Expected well under 100 a month.
+  "csat_reply_displayed",
   // A Mermaid diagram pasted over the untouched example of a new diagram, and
   // the Undo on its toast. Only while the example is untouched, so at most a
   // few per new diagram.

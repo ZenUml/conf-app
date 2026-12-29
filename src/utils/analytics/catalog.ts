@@ -1096,6 +1096,11 @@ export type AnalyticsEventName =
   | "csat_displayed"
   | "csat_submitted"
   | "csat_dismissed"
+  // A team reply notice became visible (page banner), once per mount, at the
+  // moment the browser asks the server to count the showing. The two are
+  // separate evidence: this is sent even when the count request fails. Never
+  // add the reply text, the conversation reference or an email address.
+  | "csat_reply_displayed"
   // "Share it with your team" strip (page banner), Lite/Full, once per account
   // per site after a first diagram create on a site with at most 5 diagrams.
   // shown = committed to display; copied = a copy action completed; dismissed =

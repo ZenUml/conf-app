@@ -6,7 +6,11 @@ import { whatsNewCandidate } from '@/utils/whatsNew/state';
 import { isInsertHintPendingNow } from '@/utils/insertHint';
 import type { ObserveWelcomeLookup, TargetedSurveyCandidate } from '@/features/targetedSurvey/survey';
 import type { ReportWelcomeSkip } from '@/features/liteWelcome/skipReasons';
-import { claimCsatReply } from '@/components/CSAT/csatFollowupTransport';
+import { withDeadline } from '@/lib/withTimeout';
+import {
+  CSAT_REPLY_MAX_WAIT_MS, CSAT_REQUEST_DEADLINE_MS, findCsatReply, isCsatReplyWaiting, rememberWaitingCsatReply,
+  type CsatFollowupCandidate,
+} from '@/components/CSAT/csatFollowupTransport';
 
 /**
  * Single `confluence:pageBanner` host. Confluence creates exactly one banner
@@ -160,18 +164,43 @@ export async function handlePageBannerRoute(
   return effective;
 }
 
-/** A previous answer uses the shared CSAT slot ahead of a new rating. */
-export async function maybeHandleCsatReply(choice: PageBannerChoice): Promise<boolean> {
-  if (choice === 'paywall' || choice === 'paywall-admin' || choice === 'team-share') return false;
+/**
+ * A team reply uses the shared CSAT slot ahead of a new rating. A slow lookup
+ * gives the slot to the other banners after 1.5 s and keeps running; the host
+ * calls `showLate` before it closes an iframe that no other banner took.
+ */
+export async function maybeHandleCsatReply(choice: PageBannerChoice): Promise<{ shown: boolean; showLate: () => Promise<boolean> }> {
+  const notShown = { shown: false, showLate: async () => false };
+  if (choice === 'paywall' || choice === 'paywall-admin' || choice === 'team-share') return notShown;
   const container = document.getElementById('app');
-  if (!container) return false;
-  const claim = await claimCsatReply(async () => {
-    await globals.apWrapper.initializeContext();
-    return (await import('@/components/CSAT/CsatBanner.vue')).default;
-  });
-  if (!claim || !container.isConnected) return false;
-  createApp(claim.prepared, { replyNotice: claim.followup }).mount(container);
-  return true;
+  if (!container) return notShown;
+
+  const startedAt = Date.now();
+  const lookup = findCsatReply();
+  const show = async (replyNotice: CsatFollowupCandidate | null) => {
+    if (!replyNotice) return false;
+    try {
+      await globals.apWrapper.initializeContext();
+      const component = (await import('@/components/CSAT/CsatBanner.vue')).default;
+      if (!container.isConnected) return false;
+      createApp(component, { replyNotice, replyWaitMs: Date.now() - startedAt }).mount(container);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const LATE = Symbol('late');
+  const firstWait = isCsatReplyWaiting() ? CSAT_REPLY_MAX_WAIT_MS : CSAT_REQUEST_DEADLINE_MS;
+  const reply = await withDeadline(lookup, firstWait, LATE);
+  if (typeof reply !== 'symbol') return { ...notShown, shown: await show(reply) };
+
+  // The notice clears this when it is shown, on this page load or a later one.
+  void lookup.then(late => { if (late) rememberWaitingCsatReply(); });
+  return {
+    shown: false,
+    showLate: async () => show(await withDeadline(lookup, startedAt + CSAT_REPLY_MAX_WAIT_MS - Date.now(), null)),
+  };
 }
 
 /** Async Lite/Full fallback after every existing synchronous banner gate. */

@@ -77,7 +77,7 @@ class CheckTest(unittest.TestCase):
 
     def told(self) -> list:
         """(recipient, rules) of what was sent since the last call."""
-        words = {"low10": "低于 10 GB", "low30": "低于 30 GB", "drop": "3 小时内减少", "gap": "断更"}
+        words = {"low10": "低于 10 GB", "low30": "低于 30 GB", "drop": "3 小时内减少", "slow": "24 小时内", "gap": "断更"}
         result = [(to, [rule for rule, word in words.items() if word in text]) for to, text in self.sent]
         self.sent.clear()
         return result
@@ -106,7 +106,7 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(self.feed(29.9, 8), [("capacity", ["low30"])])
         for hour, gb in ((9, 30.1), (10, 29.9), (11, 34.9), (12, 29)):
             self.assertEqual(self.feed(gb, hour), [], gb)
-        self.assertEqual(self.feed(9.9, 16), [("capacity", ["low10"]), ("office", ["low10"])])
+        self.assertEqual(self.feed(9.9, 16), [("capacity", ["low10", "slow"]), ("office", ["low10"])])
         for hour, gb in ((17, 10.1), (18, 9.9), (19, 11.9), (20, 9)):
             self.assertEqual(self.feed(gb, hour), [], gb)
         self.assertEqual(self.feed(12, 21), [])  # low10 has recovered, low30 has not
@@ -130,14 +130,14 @@ class CheckTest(unittest.TestCase):
     def test_losing_10_gb_within_3_hours(self):
         self.assertEqual(self.feed(100, 9), [])
         self.assertEqual(self.feed(91, 10), [])
-        self.assertEqual(self.feed(90, 12), [("capacity", ["drop"])])  # 10 GB in exactly 3 h
+        self.assertEqual(self.feed(90, 12), [("capacity", ["drop", "slow"])])  # one message for the one fall
         self.assertEqual(self.feed(80, 12, 15), [])  # the same fall
         self.assertEqual(self.feed(80, 15, 30), [])  # recovered: nothing above it in the last 3 h
         self.assertEqual(self.feed(70, 15, 45), [("capacity", ["drop"])])
 
     def test_moving_around_the_drop_threshold_does_not_repeat(self):
         self.assertEqual(self.feed(100, 9), [])
-        self.assertEqual(self.feed(90, 9, 15), [("capacity", ["drop"])])
+        self.assertEqual(self.feed(90, 9, 15), [("capacity", ["drop", "slow"])])
         for minute, gb in ((20, 90.1), (25, 90), (30, 90.1), (35, 90), (40, 92), (45, 90)):
             self.assertEqual(self.feed(gb, 9, minute), [], gb)
         self.assertEqual(self.feed(92.1, 9, 50), [])  # under 8 GB lost: cleared
@@ -145,7 +145,80 @@ class CheckTest(unittest.TestCase):
 
     def test_a_slow_fall_is_not_a_drop(self):
         for hour, gb in ((9, 100), (11, 95), (13, 90), (15, 85)):
-            self.assertEqual(self.feed(gb, hour), [])
+            self.assertNotIn("drop", [rule for _, rules in self.feed(gb, hour) for rule in rules])
+
+    def test_a_slow_fall_of_10_gb_within_24_hours_tells_capacity_only(self):
+        for hour, gb in ((0, 100), (4, 97.5), (8, 95), (12, 92.5)):
+            self.assertEqual(self.feed(gb, hour), [], gb)
+        self.assertEqual(self.feed(90, 16), [("capacity", ["slow"])])  # nothing to the office
+
+    def test_9_point_9_gb_within_24_hours_is_not_a_slow_fall(self):
+        self.assertEqual(self.feed(100, 0), [])
+        self.assertEqual(self.feed(95, 8), [])
+        self.assertEqual(self.feed(90.1, 16), [])
+
+    def test_a_slow_fall_is_told_once_and_again_after_it_has_cleared(self):
+        self.assertEqual(self.feed(100, 0), [])
+        self.assertEqual(self.feed(90, 8), [("capacity", ["slow"])])
+        for hour, gb in ((9, 89), (12, 92.9), (16, 90), (20, 85)):  # never back within 7 GB
+            self.assertEqual(self.feed(gb, hour), [], gb)
+        self.assertEqual(self.feed(93, 21), [])  # 7 GB below the highest: cleared
+        self.assertEqual(self.feed(90, 22), [("capacity", ["slow"])])
+
+    def test_only_the_last_24_hours_count(self):
+        self.assertEqual(self.feed(100, 9), [])
+        self.assertEqual(self.feed(95, 21), [])
+        self.assertEqual(self.feed(90, 9, 1, day=29), [])  # 100 GB was 24 h and 1 min ago
+        self.assertEqual(self.feed(85, 21, day=29), [("capacity", ["slow"])])  # exactly 24 h after 95 GB
+
+    def test_a_13_hour_gap_in_the_readings(self):
+        self.assertEqual(self.feed(100, 20), [])
+        now = at(9, day=29)
+        self.check(reading(89, now), now)
+        (_, text), = self.sent
+        self.assertIn("24 小时内", text)
+        self.assertIn("下降发生在超过 1 小时的读数空档里", text)
+
+    def test_the_slow_message_names_the_highest_the_current_and_the_fastest_hour(self):
+        for gb, hour, minute in ((99, 1, 0), (100, 2, 0), (99, 6, 0), (98, 9, 0), (95, 9, 30), (94, 10, 0),
+                                 (93, 10, 15), (91, 14, 0)):
+            self.assertEqual(self.feed(gb, hour, minute), [], (hour, minute))
+        now = at(18, 5)
+        self.check(reading(89.5, now), now)
+        (_, text), = self.sent
+        self.assertIn("Mac 可用空间 90 GB", text)
+        self.assertIn("最高读数 100 GB（12-28 02:00）", text)
+        self.assertIn("减少 11 GB", text)
+        self.assertIn("读数时间 12-28 18:05 墨尔本", text)
+        self.assertIn("下降最快的一小时：12-28 09:00 至 10:00，减少 4 GB", text)
+        self.assertIn("请查明原因", text)
+
+    def test_a_missing_or_damaged_trend_file_still_checks_what_is_there(self):
+        self.assertEqual(self.feed(100, 9), [])
+        trend = self.out / "mac-disk-trend.jsonl"
+        trend.unlink()
+        self.assertEqual(self.feed(95, 10), [])
+        with trend.open("ab") as file:
+            file.write(b'\n{"free_bytes": 1\nnot json\n[]\n\xff\xfe\n{"free_bytes": "x", "sampled_at": 1}\n'
+                       b'{"free_bytes": 1, "sampled_at": 1' + b"0" * 400 + b"}\n")
+        self.assertEqual(self.feed(85, 14), [("capacity", ["slow"])])  # 100 GB is gone, 95 GB is in the file
+
+    def test_an_unreadable_trend_file_falls_back_to_the_state(self):
+        (self.out / "mac-disk-state.json").write_text(json.dumps(
+            {"recent": [reading(100, at(9)), reading(90, at(10))], "sent": {}}))
+        (self.out / "mac-disk-trend.jsonl").mkdir()
+        self.check(None, at(10))  # no new reading, so nothing is appended
+        self.assertEqual(self.told(), [("capacity", ["drop", "slow"])])
+
+    def test_a_failed_slow_fall_message_is_tried_again(self):
+        self.assertEqual(self.feed(100, 0), [])
+        self.down = {"capacity"}
+        now = at(8)
+        self.assertEqual(self.check(reading(90, now), now), ["send_failed:capacity"])
+        self.down = set()
+        self.assertEqual(self.check(reading(90, now), now + 300), ["sent:capacity"])
+        self.assertEqual(self.told(), [("capacity", ["slow"])])
+        self.assertEqual(self.check(reading(90, now), now + 600), [])
 
     def test_two_hours_without_a_reading_in_the_day(self):
         last = reading(50, at(12))
@@ -266,6 +339,13 @@ class CloudRenderTest(unittest.TestCase):
         self.assertIn("低于 30 GB", sent.read_text())
         self.assertIn("mac-disk:sent:capacity", findings)
         self.assertTrue((self.out / "mac-disk-trend.jsonl").exists())
+
+    def test_a_damaged_trend_file_does_not_stop_the_drawing(self):
+        (self.out / "mac-disk-trend.jsonl").write_bytes(b"\xff\xfe\nnot json\n")
+        (self.out / "home/inbox/mac-disk.json").write_text(json.dumps(reading(45, time.time())))
+        findings = self.render()
+        self.assertEqual(self.drawn["disk_free_gb"], 45)
+        self.assertEqual([f for f in findings if f.startswith("mac-disk:")], [])
 
     def test_a_sample_time_ahead_of_the_clock_neither_draws_nor_blocks_the_next_reading(self):
         inbox = self.out / "home/inbox/mac-disk.json"

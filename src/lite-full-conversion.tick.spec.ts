@@ -17,6 +17,7 @@ vi.mock('@forge/api', () => ({
 }));
 
 import { LITE_APP_ID, collectLiteExtensions, runConversionTick } from './lite-full-conversion';
+import { FakeConfluence, reply, type Content } from '../tests/fakeConfluence';
 
 const LITE_TYPE = 'ac:com.zenuml.confluence-addon-lite:zenuml-content-sequence';
 const FULL_TYPE = 'ac:com.zenuml.confluence-addon:zenuml-content-sequence';
@@ -35,24 +36,14 @@ const liteMacro = (customContentId: string, localId: string, key = 'zenuml-seque
 const doc = (...content: unknown[]) => JSON.stringify({ type: 'doc', version: 1, content });
 const mermaid = (code: string) => JSON.stringify({ diagramType: 'mermaid', mermaidCode: code });
 
-interface Content {
-  id: string; type: string; status: string; title: string; pageId: string; version: number; body: string;
-  authorId?: string; createdAt?: string; versionAuthorId?: string; versionCreatedAt?: string;
-}
-interface Page { status: string; spaceId: string; title: string; version: number; adf: string; draft: { title: string; adf: string } | null }
-
-let pages: Record<string, Page>;
-let contents: Record<string, Content>;
+let site: FakeConfluence;
+let pages: FakeConfluence['pages'];
+let contents: FakeConfluence['contents'];
 let mirror: Record<string, { body: string; title: string; contentType: string }>;
 let job: Record<string, unknown>;
 let reports: any[];
-let nextId: number;
-/** Content that is not a page but shows a Lite macro, e.g. a blog post. */
-let blogPostIds: string[];
 /** Lets a test fail or observe one request. Return a status to answer with it. */
 let intercept: (method: string, path: string, when: 'before' | 'after') => number | void;
-
-const reply = (status: number, body: unknown = {}) => ({ ok: status < 300, status, json: async () => body });
 
 const addPage = (id: string, adf: string) => {
   pages[id] = { status: 'current', spaceId: '9', title: `Page ${id}`, version: 1, adf, draft: { title: `Page ${id}`, adf } };
@@ -66,69 +57,8 @@ const referencedIds = (pageId: string) =>
   JSON.parse(pages[pageId].adf).content.map((n: any) => n.attrs?.parameters?.guestParams?.customContentId).filter(Boolean);
 const lastStats = () => reports.at(-1).stats;
 
-function answer(method: string, path: string, body: any) {
-  const url = new URL(`https://site${path}`);
-  const page = /^\/wiki\/api\/v2\/pages\/(\d+)$/.exec(url.pathname);
-  if (page) {
-    const stored = pages[page[1]];
-    if (!stored) return reply(404);
-    if (method === 'GET') {
-      const isDraft = url.searchParams.get('get-draft') === 'true';
-      if (isDraft && (!stored.draft || stored.status === 'archived')) return reply(404);
-      const source = isDraft ? stored.draft! : stored;
-      return reply(200, {
-        id: page[1], status: isDraft ? 'draft' : stored.status, title: source.title, spaceId: stored.spaceId,
-        version: { number: isDraft ? 1 : stored.version }, body: { atlas_doc_format: { value: source.adf } },
-      });
-    }
-    // Confluence refuses to write an archived page; its API docs say this PUT restores a trashed one.
-    if (stored.status === 'archived') return reply(404);
-    if (body.version.number !== stored.version + 1) return reply(409);
-    const adf = body.body.value;
-    pages[page[1]] = { status: 'current', spaceId: stored.spaceId, title: body.title, version: body.version.number, adf, draft: { title: body.title, adf } };
-    return reply(200, {});
-  }
-  if (url.pathname === '/wiki/api/v2/spaces') {
-    return reply(200, { results: url.searchParams.get('keys') === 'DEMO' ? [{ id: '9', key: 'DEMO' }] : [] });
-  }
-  if (url.pathname === '/wiki/rest/api/content/search') {
-    const keys = [...url.searchParams.get('cql')!.matchAll(/"(zenuml-[a-z-]+)"/g)].map((m) => m[1]);
-    const hits = [
-      ...Object.keys(pages).filter((id) => keys.some((k) => pages[id].adf.includes(k))).map((id) => ({ id, type: 'page' })),
-      ...blogPostIds.map((id) => ({ id, type: 'blogpost' })),
-    ];
-    // Consecutive responses overlap by one hit, as a live search index can.
-    const at = Number(url.searchParams.get('cursor') ?? 0);
-    return reply(200, {
-      results: hits.slice(Math.max(0, at - 1), at + 2),
-      _links: at + 2 < hits.length ? { next: `${url.pathname}?cursor=${at + 2}` } : {},
-    });
-  }
-  const view = (c: Content) => ({
-    ...c, version: { number: c.version, authorId: c.versionAuthorId, createdAt: c.versionCreatedAt }, body: { raw: { value: c.body } },
-  });
-  const children = /^\/wiki\/api\/v2\/pages\/(\d+)\/custom-content$/.exec(url.pathname);
-  if (children) {
-    // One record per response, so a reader that ignores the cursor misses copies.
-    const all = Object.values(contents).filter((c) => c.pageId === children[1] && c.type === url.searchParams.get('type'));
-    const at = Number(url.searchParams.get('cursor') ?? 0);
-    return reply(200, {
-      results: all.slice(at, at + 1).map(view),
-      _links: at + 1 < all.length ? { next: `${url.pathname}?cursor=${at + 1}` } : {},
-    });
-  }
-  const one = /^\/wiki\/api\/v2\/custom-content\/(\d+)$/.exec(url.pathname);
-  if (one) return contents[one[1]] ? reply(200, view(contents[one[1]])) : reply(404);
-  if (url.pathname === '/wiki/api/v2/custom-content' && method === 'POST') {
-    const id = String(nextId++);
-    contents[id] = { id, type: body.type, status: 'current', title: body.title, pageId: body.pageId, version: 1, body: body.body.value };
-    return reply(200, { id });
-  }
-  throw new Error(`unexpected ${method} ${path}`);
-}
-
 beforeEach(() => {
-  pages = {}; contents = {}; mirror = {}; reports = []; nextId = 9000; blogPostIds = [];
+  site = new FakeConfluence(); ({ pages, contents } = site); mirror = {}; reports = [];
   intercept = () => {};
   job = { id: 'job-1', spaceKey: null, pageIds: ['1'], dryRun: false, requestSource: 'test' };
   vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -137,7 +67,7 @@ beforeEach(() => {
     const method = init?.method ?? 'GET';
     const early = intercept(method, path, 'before');
     if (early) return reply(early);
-    const result = answer(method, path, init?.body ? JSON.parse(init.body) : undefined);
+    const result = site.answer(method, path, init?.body ? JSON.parse(init.body) : undefined);
     const late = intercept(method, path, 'after');
     return late ? reply(late) : result;
   });
@@ -443,6 +373,18 @@ describe('retry after a failure', () => {
     expect(referencedIds('1').sort()).toEqual(fullCopies().map((c) => c.id).sort());
   });
 
+  it('replaces an unused copy from before the original author was recorded', async () => {
+    addPage('1', doc(liteMacro('101', 'a')));
+    addLite('101', 'A-->B', { authorId: 'maker' });
+    const old = { ...contents['101'], id: '500', type: FULL_TYPE, authorId: 'app', body: JSON.stringify({ ...JSON.parse(mermaid('A-->B')), liteSource: { contentId: '101', version: 1 } }) };
+    contents['500'] = old;
+    await runConversionTick();
+    await runConversionTick();
+    expect(fullCopies()).toHaveLength(2);
+    expect(contents['500']).toBe(old);
+    expect(JSON.parse(contents[referencedIds('1')[0]].body).liteSource.authorId).toBe('maker');
+  });
+
   it('does not reuse a copy of an older Lite version', async () => {
     addPage('1', doc(liteMacro('101', 'a')));
     addLite('101', 'A-->B');
@@ -560,7 +502,7 @@ describe('a job for a whole space', () => {
     addPage('3', doc(liteMacro('101', 'c', 'zenuml-asyncapi-macro-lite')));
     // A macro inserted before the move to Forge keeps this older shape.
     addPage('4', doc({ type: 'extension', attrs: { extensionType: 'com.atlassian.confluence.macro.core', extensionKey: 'zenuml-sequence-macro-lite' } }));
-    blogPostIds = ['77'];
+    site.blogPostIds = ['77'];
     job = spaceJob();
     const { status, stats } = await runJob();
     expect(status).toBe('done');

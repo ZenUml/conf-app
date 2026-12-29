@@ -138,7 +138,13 @@ Confluence files every copy under the Full app. The custom content create API ta
 creation date: measured 2026-12-29 on the internal site, both fields are accepted and ignored. So the
 copy's `liteSource` also records the Lite original's `authorId`, `createdAt`, `versionAuthorId` and
 `versionCreatedAt`, and the viewer's author line reads them. A diagram created from a converted one
-drops `liteSource`.
+drops `liteSource`. An edit, a rename or a version restore on Full keeps it, so the line then reads
+"Created by <Lite maker> · Last updated by <Full editor>".
+
+| Case | What happens |
+|---|---|
+| An attempt before this record existed made a copy, then failed before publishing; the job runs again | The old copy has no author, so its body does not match and one new copy is made. The page shows the new one; the old one stays unused. Reusing it would show the app as the author. Later retries reuse the new copy |
+| A converted page is copied in Confluence | The copied page shows the same diagram, so the same Lite maker. Editing it there makes a new diagram, credited to that editor |
 
 Still showing the app: the first row of version history, and anything that reads the author from
 Confluence, including the backend's view counting. Copies made before this have no record.

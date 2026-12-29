@@ -35,6 +35,20 @@ A separate environment can install `requirements.txt`. Tests inject external
 data providers; they do not need production database or cloud writes.
 The fixture preview is synthetic, not the live board or proof of device delivery.
 
+## MCP servers (read-only)
+
+`board/mcp_servers/serve.py <section>` is a stdio MCP server with one tool, `get_<section>`, for each of
+`tokens`, `waiting`, `figmamcp`, `diagramly`, `sites`, `revenue`, `aws`, `gcp` and `mixpanel`. It answers from the
+cache that `board/cloud_render.py` writes and never reads a source or a credential. The renderer does not call it.
+
+```sh
+~/.local/share/ink-board-cloud/venv/bin/pip install -r board/mcp_servers/requirements.txt
+```
+
+`board/mcp_servers/mcp.example.json` lists the nine servers. Set `INK_BOARD_CHECKOUT` to the checkout whose
+scheduled render writes `ink-display/.cloud-out/`. A tool answer goes into the calling model's context: customer
+names are replaced and free text is left out for `waiting`, `sites` and `revenue`; amounts are returned.
+
 ## External runtime dependencies
 
 The import does not copy these private files or external projects:

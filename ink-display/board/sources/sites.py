@@ -182,8 +182,10 @@ def build(installs: list[dict], lic: dict, today: dt.date, starts: dict | None =
         known = installs_complete and covered(tracked_since, start)
         cohort = cohorts[name]
         behavior, statuses = [None] * 3, ["unknown"] * 3
-        if known and activity is not None:
-            columns = list(zip(*(steps(key, start, end) for key in cohort))) or [()] * 3
+        if known and activity is not None and not cohort:  # no site to observe: a true zero, not an absence of events
+            behavior, statuses = [0] * 3, ["exact"] * 3
+        elif known and activity is not None:
+            columns = list(zip(*(steps(key, start, end) for key in cohort)))
             for index, column in enumerate(columns):
                 positive = sum(value is True for value in column)
                 if lower_bounds and positive:

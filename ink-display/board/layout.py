@@ -177,7 +177,7 @@ def updated_label(sampled_at, now: datetime) -> tuple[str, bool]:
 BATTERY_FILL_MAX = 46
 
 
-def draw_header(c: Canvas, data, battery, now: datetime, disk_free_gb: int | None = None):
+def draw_header(c: Canvas, data, battery, now: datetime, disk_free_gb: int | None = None, disk_stale: bool = False):
     cells = list((data or {}).get("cells") or [])
     for i, x0 in enumerate((56, 506, 956)):
         if i >= len(cells):
@@ -205,6 +205,10 @@ def draw_header(c: Canvas, data, battery, now: datetime, disk_free_gb: int | Non
         width = tlen(disk_label, 22, True) + 8
         c.rect(1322 - width / 2, 63, width, 24, fill=255)
         c.text(1322, 83, disk_label, 22, True, anchor="ms")
+        if disk_stale:
+            mark = tlen("STALE", 22, True) + 8
+            c.rect(1322 - mark / 2, 88, mark, 24, fill=255)
+            c.text(1322, 108, "STALE", 22, True, anchor="ms")
 
 
 def place_label(place: str, width: float) -> str:
@@ -873,13 +877,13 @@ DRAWERS = {"revenue": draw_revenue, "aws": draw_cloud}
 
 
 def render_page(sections: dict, battery: int | None, now: datetime, stale: set[str], *,
-                disk_free_gb: int | None = None) -> bytes:
+                disk_free_gb: int | None = None, disk_stale: bool = False) -> bytes:
     c = Canvas()
     for name, (label, top, height) in SECTIONS.items():
         section_stale = name in stale
         c.tab(top, height, f"{label} STALE" if section_stale else label)
         if name == "tokens":
-            draw_header(c, sections.get("tokens"), battery, now, disk_free_gb)
+            draw_header(c, sections.get("tokens"), battery, now, disk_free_gb, disk_stale)
         elif name == "signals":
             draw_signals(c, sections, top, stale, now)
         elif name == "gcp":

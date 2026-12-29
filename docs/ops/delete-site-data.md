@@ -31,6 +31,17 @@ It runs on the owner's computer after the daily job that saves the [install list
 - **The limit.** More than 10 due sites on one day is far above the usual number, so it points to a wrong list. `--execute --expected <number>` passes a larger number once, only when exactly that many are due. The sites that were already gone when the lists began are all due on about 2027-03-13 and need it.
 - **What a deletion needs:** `CLOUDFLARE_ACCOUNT_ID` and a `CLOUDFLARE_API_TOKEN` that can edit D1, Workers KV and R2. `FORGE_EMAIL` and `FORGE_API_TOKEN` come from the environment or `.env.forge.local`.
 
+## Production reads
+
+The daily count with no due site runs these statements:
+
+| Statement | Reads |
+|---|---|
+| `AtlassianInstance` and `ForgeInstallation`, pages of 500 along the primary key | Every row of both tables, once. Each has a few thousand rows |
+| Count of [diagrams without a cloudId](#diagrams-without-a-cloudid) | About 60,000 index entries, no table row |
+
+Each due site adds its own counts. They use an index on the large tables and read some small tables from end to end; `query-plans.spec.mjs` lists those and fails when a statement reads any other table that way. Do not run heavy ad hoc reads on the production database: one long read stops it for all customers ([#1566](https://github.com/ZenUml/conf-app/pull/1566)).
+
 ## When it refuses
 
 | Code | Condition | Skipped by `--customer-requested` |

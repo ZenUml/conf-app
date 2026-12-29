@@ -3,7 +3,7 @@ import { readFullStatus } from './fullInstallStatus'
 import type { ForgeRequestContext } from '../utils/authenticate'
 import { insertHintAutoKey } from './insertHintAuto'
 import { parseWelcomePilot, type WelcomePilot } from '../../src/features/liteWelcome/pilot'
-import type { PilotVerificationResult } from '../../src/features/liteWelcome/skipReasons'
+import type { PilotVerificationResult, VerificationRead } from '../../src/features/liteWelcome/skipReasons'
 
 export interface WelcomeEnv {
   KV_FEATURE_FLAGS: KVNamespace
@@ -39,6 +39,8 @@ export async function readAssignment(env: WelcomeEnv, fit: ForgeRequestContext) 
 export async function readPilot(
   env: WelcomeEnv, fit: ForgeRequestContext & { cloudId: string },
   record: { site: string; pilot: WelcomePilot; firstTouchWaivedFor: unknown },
+  /** Filled with the reads still in flight, for the timeout diagnostic. */
+  pending = new Set<VerificationRead>(),
 ): Promise<WelcomePilot | PilotVerificationResult> {
   const { site, pilot, firstTouchWaivedFor } = record
 
@@ -46,10 +48,14 @@ export async function readPilot(
   // cohort assignment. Recheck the first-touch record on every admission.
   // A Full installation can outlive the trial window. Suppress even an old
   // installation (including a possible uninstall) or an unknown decision.
+  const track = <T>(name: VerificationRead, work: Promise<T>) => {
+    pending.add(name)
+    return work.finally(() => pending.delete(name))
+  }
   const [auto, exemptions, full] = await Promise.all([
-    env.KV_FEATURE_FLAGS.get(insertHintAutoKey(site)),
-    env.KV_FEATURE_FLAGS.get('PAYWALL_EXEMPTIONS'),
-    readFullStatus(env.DB, fit.cloudId),
+    track('first_touch', env.KV_FEATURE_FLAGS.get(insertHintAutoKey(site))),
+    track('exemptions', env.KV_FEATURE_FLAGS.get('PAYWALL_EXEMPTIONS')),
+    track('full_status', readFullStatus(env.DB, fit.cloudId)),
   ])
   if (full === 'unknown') return 'pilot_verification_failed'
   // The owner can waive an absent record for a site installed before these

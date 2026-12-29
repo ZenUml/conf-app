@@ -5,7 +5,7 @@ import { readUnplacedProperty } from '@/utils/byline/unplacedProperty';
 import { isSurveyTerminal, surveyTerminalKey } from './ownership';
 import { withDeadline } from '@/lib/withTimeout';
 import type { WelcomePilot } from '@/features/liteWelcome/pilot';
-import { pilotLookupSkipReasons, type WelcomeSkipReason } from '@/features/liteWelcome/skipReasons';
+import { pilotLookupSkipReasons, verificationReads, type VerificationRead, type WelcomeSkipReason } from '@/features/liteWelcome/skipReasons';
 
 export interface PublicSurvey {
   uuid: string;
@@ -45,7 +45,9 @@ function validSurvey(value: unknown): value is PublicSurvey {
 }
 
 /** Called only after the existing synchronous page-banner priorities say none. */
-export type ObserveWelcomeLookup = (result: { pilot?: WelcomePilot; reason?: WelcomeSkipReason }) => void;
+export type ObserveWelcomeLookup = (result: {
+  pilot?: WelcomePilot; reason?: WelcomeSkipReason; pendingReads?: VerificationRead[];
+}) => void;
 
 export async function loadTargetedSurvey(observeWelcome?: ObserveWelcomeLookup): Promise<TargetedSurveyCandidate | 'welcome' | null> {
   if (import.meta.env.PRODUCT_TYPE !== 'full' && import.meta.env.PRODUCT_TYPE !== 'lite') return null;
@@ -77,8 +79,10 @@ export async function loadTargetedSurvey(observeWelcome?: ObserveWelcomeLookup):
         observeWelcome?.({ pilot, ...(pilot.arm === 'control' ? { reason: 'pilot_control' } : {}) });
       } else {
         const assignment = parseWelcomePilot(assignmentInput);
+        const pending: unknown = body?.WELCOME_SKIP?.pending;
+        const pendingReads = Array.isArray(pending) ? verificationReads.filter(read => pending.includes(read)) : [];
         observeWelcome?.(assignment && diagnostic
-          ? { pilot: assignment, reason: diagnostic }
+          ? { pilot: assignment, reason: diagnostic, ...(pendingReads.length ? { pendingReads } : {}) }
           : { reason: diagnostic ?? 'pilot_response_invalid' });
       }
       return pilot?.arm === 'welcome' ? 'welcome' : null;

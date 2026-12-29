@@ -7,6 +7,8 @@
 //   1. Before each file: drop the vite-node module cache (including factory
 //      mocks) and the mock registry, so a `vi.mock()` in one file never
 //      reaches the next and module-level singletons are rebuilt per file.
+//      The app's EventBus is not rebuilt by this: its emitter is a dependency
+//      held in Node's own require cache, so its listeners are removed by name.
 //   2. After each file: undo what specs commonly leave on the shared window
 //      (timers, stubbed globals and env, storage, document contents, and
 //      properties added to or changed on window, document, navigator and the
@@ -14,6 +16,8 @@
 //
 // See "Unit test cleanup rules" in docs/reference/project-orientation.md.
 import { afterAll, vi } from 'vitest';
+// @ts-ignore tiny-emitter/instance has no type declarations
+import eventBusEmitter from 'tiny-emitter/instance';
 import { transformVNodeArgs } from 'vue';
 import { config as vtuConfig } from '@vue/test-utils';
 
@@ -48,6 +52,18 @@ function dropModuleCache(): void {
 }
 
 dropModuleCache();
+
+// ---- leaked EventBus listeners ----------------------------------------------
+// Importing an entry module such as forgeIndex registers listeners for the life
+// of the emitter. Left there, they answer a later file's events with the earlier
+// file's module instances.
+
+function clearEventBusListeners(): void {
+  // tiny-emitter has no "remove everything" call; `e` is its listener table.
+  delete (eventBusEmitter as { e?: unknown }).e;
+}
+
+clearEventBusListeners();
 
 // ---- leaked timers ----------------------------------------------------------
 // A timer a spec leaves behind (a 60 s license-notice deadline, a prefetch
@@ -277,6 +293,7 @@ async function settle(): Promise<void> {
 afterAll(async () => {
   vi.useRealTimers();
   await settle();
+  clearEventBusListeners();
   resetVueGlobals();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();

@@ -400,6 +400,8 @@ export default class ApWrapper2 {
     // which is the Defect 1 legacy-migration path).
     const sanitizedContent = this.sanitizeCustomContentBody(content);
     if (content.titleDraftPristine) sanitizedContent.titleDraftPristine = true;
+    // Names who made a converted diagram. What is created here is the current user's.
+    delete (sanitizedContent as any).liteSource;
     const data: any = {
       "type": type,
       "title": content.title || `Untitled ${new Date().toISOString()}`,

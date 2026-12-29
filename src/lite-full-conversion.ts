@@ -1,5 +1,5 @@
 import api, { invokeRemote, route } from '@forge/api';
-import { isEqual } from 'lodash';
+import { isEmpty, isEqual, omit } from 'lodash';
 
 /**
  * Lite -> Full macro conversion executor (phase 1, vendor-operated queue).
@@ -14,6 +14,7 @@ import { isEqual } from 'lodash';
  * rewrite the extension nodes in place, and publish one new page version.
  *
  * - A page with unpublished edits is skipped: publishing can override them.
+ * - A copy is filed under the app, so its body records who made the Lite diagram.
  * - A page that is archived, deleted or out of the app's reach is skipped, and
  *   so is a page that left the space the job is for.
  * - Confluence is the only diagram source. An app may read another app's
@@ -363,10 +364,28 @@ async function readPage(pageId: string, spaceId: string | null): Promise<PageDoc
   };
 }
 
+/** A paragraph with no text, no formatting and nothing but its editor id. */
+function isEmptyParagraph(node: unknown): boolean {
+  const { type, content, attrs, ...rest } = (node ?? {}) as Record<string, any>;
+  return type === 'paragraph' && isEmpty(content) && isEmpty(omit(attrs, 'localId')) && isEmpty(rest);
+}
+
+/**
+ * Enter after the last macro, or an API write to a page created empty, leaves one
+ * empty paragraph at the end of the draft and nothing else.
+ */
+function isSameBody(draft: any, published: any): boolean {
+  if (isEqual(draft, published)) return true;
+  const content = draft?.content;
+  return Array.isArray(content) && isEmptyParagraph(content[content.length - 1])
+    && isEqual({ ...draft, content: content.slice(0, -1) }, published);
+}
+
 /**
  * Confluence keeps a draft beside every page opened in the editor; after a
  * publish it equals the published page. Any difference in title or parsed body is
- * treated as somebody's unpublished edit; key order alone is not a difference.
+ * treated as somebody's unpublished edit, except key order and one empty
+ * paragraph added at the end of the draft.
  * An unreadable draft throws, which fails the page unchanged.
  */
 async function hasUnpublishedEdits(page: PageDoc): Promise<boolean> {
@@ -374,7 +393,7 @@ async function hasUnpublishedEdits(page: PageDoc): Promise<boolean> {
     route`/wiki/api/v2/pages/${page.id}?body-format=atlas_doc_format&get-draft=true`,
   );
   return draft.title !== page.title
-    || !isEqual(JSON.parse(draft.body.atlas_doc_format.value), JSON.parse(page.adfValue));
+    || !isSameBody(JSON.parse(draft.body.atlas_doc_format.value), JSON.parse(page.adfValue));
 }
 
 interface LiteSource {
@@ -398,7 +417,17 @@ async function readLiteSource(contentId: string): Promise<LiteSource | null> {
   return {
     type: content.type,
     title: content.title,
-    body: JSON.stringify({ ...diagram, liteSource: { contentId, version: content.version.number } }),
+    body: JSON.stringify({
+      ...diagram,
+      liteSource: {
+        contentId,
+        version: content.version.number,
+        authorId: content.authorId,
+        createdAt: content.createdAt,
+        versionAuthorId: content.version.authorId,
+        versionCreatedAt: content.version.createdAt,
+      },
+    }),
   };
 }
 

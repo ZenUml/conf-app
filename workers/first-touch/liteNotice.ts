@@ -9,6 +9,9 @@ import type { Licence } from "./logic";
 const UNINSTALL_AFTER_DAYS = 60;
 // Backstop only, for a worker that stops running: a key outlives its date (or today, if later) by 14 whole days.
 const EXPIRY_GRACE_DAYS = 14;
+// The export shows a new licence about a day after the install, so a reinstalled site has at first only its old
+// inactive row. A site without a key gets one only while its licence ended this recently.
+const NEW_KEY_MAX_DAYS_SINCE_END = 14;
 // Writes plus deletes in one run; above this nothing changes. A normal run changes a few dozen at most.
 export const MAX_CHANGES = 100;
 const LITE_APP_ID = "8ad26115-211f-4216-971b-0540f606303d";
@@ -26,7 +29,7 @@ export interface NoticePlan {
   /** cloudIds of existing keys that stay as they are. */
   keep: string[];
   /** badCloudId counts licence rows that are not active; the others count sites. */
-  skipped: { badCloudId: number; noEndDate: number; notInstalled: number };
+  skipped: { badCloudId: number; noEndDate: number; notInstalled: number; endedLongAgo: number };
 }
 
 /**
@@ -37,7 +40,7 @@ export function planLiteNotices(rows: unknown, installs: Iterable<string> | null
   const existing = new Map(keys
     .filter((k) => k.name.startsWith(LITE_LICENCE_INACTIVE_PREFIX))
     .map((k) => [k.name.slice(LITE_LICENCE_INACTIVE_PREFIX.length), k.expiration]));
-  const plan: NoticePlan = { put: [], delete: [], keep: [], skipped: { badCloudId: 0, noEndDate: 0, notInstalled: 0 } };
+  const plan: NoticePlan = { put: [], delete: [], keep: [], skipped: { badCloudId: 0, noEndDate: 0, notInstalled: 0, endedLongAgo: 0 } };
   const installed = new Set([...(installs ?? [])].map((c) => c.toLowerCase()));
   const licences = Array.isArray(rows) ? (rows as (Licence | null)[]) : [];
   const unusable = !installed.size ? "install list" : !licences.some((r) => r?.status === "active") ? "licence export" : undefined;
@@ -64,6 +67,7 @@ export function planLiteNotices(rows: unknown, installs: Iterable<string> | null
     if (active.has(cloudId)) continue;
     if (!installed.has(cloudId)) { plan.skipped.notInstalled++; continue; }
     if (!isCalendarDate(end)) { plan.skipped.noEndDate++; continue; }
+    if (!existing.has(cloudId) && end < addDays(today, -NEW_KEY_MAX_DAYS_SINCE_END)) { plan.skipped.endedLongAgo++; continue; }
     const date = addDays(end, UNINSTALL_AFTER_DAYS);
     // The expiry follows from the date, so an equal expiry means the key is already right.
     if (existing.get(cloudId) !== expiryFor(date, today)) plan.put.push({ cloudId, date });

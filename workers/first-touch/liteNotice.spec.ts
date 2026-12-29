@@ -12,7 +12,7 @@ const later = (days: number) => new Date(NOW.getTime() + days * DAY);
 const day = (offset: number) => later(offset).toISOString().slice(0, 10);
 
 /** An inactive row whose predicted uninstall (end + 60 days) is `predicted` days from NOW. */
-const inactive = (n: number, predicted = 30, o: object = {}) => ({
+const inactive = (n: number, predicted = 50, o: object = {}) => ({
   cloudId: id(n), cloudSiteHostname: `site-${n}.atlassian.net`, status: "inactive",
   maintenanceEndDate: day(predicted - 60), ...o,
 });
@@ -98,34 +98,34 @@ describe("planLiteNotices", () => {
 
   it("is pure: lists what to write, delete, keep and skip", () => {
     const keys = [{ name: KEY(2) }, { name: KEY(3) }, { name: KEY(7) }, { name: "first-touch:site:x" }];
-    const rows = [inactive(1), active(2), inactive(5, 30, { maintenanceEndDate: undefined }), inactive(6, 30, { cloudId: "nope" }), inactive(7), OTHER];
+    const rows = [inactive(1), active(2), inactive(5, 50, { maintenanceEndDate: undefined }), inactive(6, 50, { cloudId: "nope" }), inactive(7), OTHER];
     expect(plan(rows, keys, [1, 2, 3, 5, 999].map(id))).toEqual({
-      put: [{ cloudId: id(1), date: day(30) }],
+      put: [{ cloudId: id(1), date: day(50) }],
       delete: [id(2), id(7)],
       keep: [id(3)],
-      skipped: { badCloudId: 1, noEndDate: 1, notInstalled: 1 },
+      skipped: { badCloudId: 1, noEndDate: 1, notInstalled: 1, endedLongAgo: 0 },
     });
   });
 
   it("takes the latest end date of several inactive rows, and any active row wins", () => {
-    const rows = [inactive(1, 10), inactive(1, 40), inactive(1, 20), inactive(2), active(2), OTHER];
-    expect(plan(rows).put).toEqual([{ cloudId: id(1), date: day(40) }]);
+    const rows = [inactive(1, 48), inactive(1, 58), inactive(1, 20), inactive(2), active(2), OTHER];
+    expect(plan(rows).put).toEqual([{ cloudId: id(1), date: day(58) }]);
   });
 
-  it("writes every installed inactive site, however old or far ahead its date", () => {
+  it("renews a keyed site however old or far ahead its date", () => {
     const rows = [inactive(1, -900), inactive(2, 200), OTHER];
-    expect(plan(rows).put.map((p) => p.date)).toEqual([day(-900), day(200)]);
+    expect(plan(rows, [{ name: KEY(1) }]).put.map((p) => p.date)).toEqual([day(-900), day(200)]);
   });
 
   it("skips a missing or malformed cloudId and end date, and ignores cloudId case", () => {
     const upper = "ABCDEF00-0000-4000-8000-000000000001";
     const rows = [
-      inactive(1, 30, { cloudId: undefined }), inactive(2, 30, { cloudId: "../x" }),
-      inactive(3, 30, { maintenanceEndDate: "2026-02-31" }), inactive(4, 30, { cloudId: upper }), null, OTHER,
+      inactive(1, 50, { cloudId: undefined }), inactive(2, 50, { cloudId: "../x" }),
+      inactive(3, 50, { maintenanceEndDate: "2026-02-31" }), inactive(4, 50, { cloudId: upper }), null, OTHER,
     ];
     const p = plan(rows, [], [id(3), upper]);
-    expect(p.put).toEqual([{ cloudId: upper.toLowerCase(), date: day(30) }]);
-    expect(p.skipped).toEqual({ badCloudId: 2, noEndDate: 1, notInstalled: 0 });
+    expect(p.put).toEqual([{ cloudId: upper.toLowerCase(), date: day(50) }]);
+    expect(p.skipped).toEqual({ badCloudId: 2, noEndDate: 1, notInstalled: 0, endedLongAgo: 0 });
   });
 
   it.each([
@@ -160,18 +160,18 @@ describe("setLiteNotice", () => {
 describe("syncLiteNotices", () => {
   it("writes a new notice, rewrites a changed date, and leaves an unchanged one alone", async () => {
     const kv = new MockKV();
-    await sync(kv, [inactive(1, 30), OTHER]);
-    expect(kv.value(KEY(1))).toBe(noticeValue(day(30)));
-    await sync(kv, [inactive(1, 30), OTHER], later(1));
+    await sync(kv, [inactive(1, 50), OTHER]);
+    expect(kv.value(KEY(1))).toBe(noticeValue(day(50)));
+    await sync(kv, [inactive(1, 50), OTHER], later(1));
     expect(kv.puts).toBe(1);
-    await sync(kv, [inactive(1, 35), OTHER], later(2));
-    expect(kv.value(KEY(1))).toBe(noticeValue(day(35)));
+    await sync(kv, [inactive(1, 55), OTHER], later(2));
+    expect(kv.value(KEY(1))).toBe(noticeValue(day(55)));
     expect(kv.puts).toBe(2);
   });
 
   it("gives a key without expiry (written by the script) its expiry once", async () => {
     const kv = new MockKV();
-    kv.store.set(KEY(1), { value: noticeValue(day(30)) });
+    kv.store.set(KEY(1), { value: noticeValue(day(50)) });
     await sync(kv, [inactive(1), OTHER]);
     await sync(kv, [inactive(1), OTHER]);
     expect(kv.puts).toBe(1);
@@ -208,12 +208,14 @@ describe("syncLiteNotices", () => {
 
   it("renews the backstop of a site still installed after its date", async () => {
     const kv = new MockKV();
+    kv.store.set(KEY(1), { value: "x" });
     for (let d = 0; d <= 40; d++) await sync(kv, [inactive(1, 0), OTHER], later(d));
     expect(kv.value(KEY(1))).toBe(noticeValue(day(0)));
   });
 
   it("lets a key expire when the worker stops running", async () => {
     const kv = new MockKV();
+    kv.store.set(KEY(1), { value: "x" });
     await sync(kv, [inactive(1, 0), OTHER]);
     kv.now = later(14);
     expect(kv.value(KEY(1))).toBeDefined();
@@ -230,21 +232,21 @@ describe("syncLiteNotices", () => {
 
   it("keeps the notice with the new date after a reinstall whose licence is still inactive", async () => {
     const kv = new MockKV();
-    await sync(kv, [inactive(1, 10), OTHER]);
-    await sync(kv, [inactive(1, 10), inactive(1, 40), OTHER], later(5));
-    expect(kv.value(KEY(1))).toBe(noticeValue(day(40)));
+    await sync(kv, [inactive(1, 48), OTHER]);
+    await sync(kv, [inactive(1, 48), inactive(1, 58), OTHER], later(5));
+    expect(kv.value(KEY(1))).toBe(noticeValue(day(58)));
     expect(kv.deletes).toBe(0);
   });
 
   it("judges a site that got a new cloudId by that cloudId's own rows", async () => {
     const host = { cloudSiteHostname: "example.atlassian.net" };
     const kv = new MockKV();
-    await sync(kv, [inactive(1, 10, host), OTHER]);
-    await sync(kv, [inactive(1, 10, host), active(2, host), OTHER]);
+    await sync(kv, [inactive(1, 48, host), OTHER]);
+    await sync(kv, [inactive(1, 48, host), active(2, host), OTHER]);
     expect(kv.value(KEY(2))).toBeUndefined();
-    await sync(kv, [active(1, host), inactive(2, 40, host), OTHER]);
+    await sync(kv, [active(1, host), inactive(2, 58, host), OTHER]);
     expect(kv.value(KEY(1))).toBeUndefined();
-    expect(kv.value(KEY(2))).toBe(noticeValue(day(40)));
+    expect(kv.value(KEY(2))).toBe(noticeValue(day(58)));
   });
 
   it("does nothing above the change cap, writes and deletes together", async () => {
@@ -269,7 +271,7 @@ describe("syncLiteNotices", () => {
     expect(kv.puts + kv.deletes).toBe(0);
     expect(logs).toEqual([JSON.stringify({
       event: "lite_licence_notice", write: false, put: 1, delete: 1, keep: 0,
-      skipped: { badCloudId: 0, noEndDate: 0, notInstalled: 0 },
+      skipped: { badCloudId: 0, noEndDate: 0, notInstalled: 0, endedLongAgo: 0 },
     })]);
   });
 
@@ -334,6 +336,20 @@ describe("install list", () => {
     expect(kv.puts + kv.deletes).toBe(0);
     expect(logs.join()).toContain('"refused":"unusable install list"');
   });
+});
+
+describe("reinstall lag: a site without a key must have ended recently", () => {
+  /** inactive row whose licence ended `days` ago. */
+  const ended = (days: number) => inactive(1, 60 - days);
+
+  it.each([[2, false, 1], [14, false, 1], [15, false, 0], [40, false, 0], [40, true, 1]])(
+    "ended %i days ago, existing key %s -> %i put", async (days, hasKey, puts) => {
+      const kv = new MockKV();
+      if (hasKey) kv.store.set(KEY(1), { value: "x" });
+      await sync(kv, [ended(days), OTHER]);
+      expect(kv.puts).toBe(puts);
+      expect(logs.join()).toContain(`"endedLongAgo":${puts ? 0 : 1}`);
+    });
 });
 
 describe("run", () => {

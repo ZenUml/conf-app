@@ -12,7 +12,8 @@
 // KV `insert-hint:site:<subdomain>` (insertHint.ts); every line of the summary says "insert hint: enabled" or
 // "insert hint: skipped: <reason>".
 //
-// Lite licence notice (liteNotice.ts): the same Lite export keeps KV `lite-licence-inactive:<cloudId>` in step.
+// Lite licence notice (liteNotice.ts): the same Lite export, with the Lite install list read from Atlassian GraphQL
+// (MARKETPLACE_EMAIL / MARKETPLACE_TOKEN), keeps KV `lite-licence-inactive:<cloudId>` in step.
 // It writes only when LITE_NOTICE_WRITE is "1"; otherwise it logs the counts it would change.
 //
 // Deploy:  CI, .github/workflows/first-touch-deploy.yml, on every main push that changes this folder

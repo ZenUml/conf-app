@@ -77,8 +77,9 @@ reads it; every Lite macro render already makes that call.
 | not `"1"` (current) | the patrol, with the script below. The worker only logs counts (`lite_licence_notice`) |
 | `"1"` | the `conf-first-touch` worker, daily (`workers/first-touch/liteNotice.ts`). Do not run `put` / `delete` on production |
 
-Never both. The worker has no install list, so it covers predicted dates from 14 days ago to 60 days ahead and
-lets each key expire after the 14th day past its date. To switch, merge the value change (CI deploys the worker);
+Never both. The worker reads the Lite install list itself and applies the **At risk** rule by cloudId: it writes
+installed sites, deletes keys of sites that are active or no longer installed, and changes nothing when the list or
+the licence export is incomplete. Each key also expires 14 whole days after its date (or after today), as a backstop. To switch, merge the value change (CI deploys the worker);
 to switch back, set `"0"` and merge. Keys then stay: the worker's ones expire by themselves, and the patrol must
 delete those of reactivated sites and refresh the rest (the script writes no expiry).
 

@@ -54,6 +54,28 @@ class MockKV {
   value(name: string) { return this.live(name)?.value; }
 }
 
+const node = (n: number, o: object = {}) => ({
+  id: `install-${n}`, installationContext: `ari:cloud:confluence::site/${id(n)}`, appEnvironment: { type: "PRODUCTION" }, ...o,
+});
+/** Atlassian GraphQL appInstallationsByApp: pages of `first`, cursor = offset. */
+const graphql = (nodes: object[], init: { body: string }, o: { total?: number[]; errors?: boolean; status?: number } = {}) => {
+  const { first, after } = JSON.parse(init.body).variables;
+  const from = Number(after ?? 0);
+  const totalCount = (first === 1 ? o.total?.[0] : o.total?.[1]) ?? nodes.length;
+  return Response.json({
+    ...(o.errors ? { errors: [{ message: "x" }] } : {}),
+    data: { ecosystem: { appInstallationsByApp: {
+      totalCount, nodes: nodes.slice(from, from + first),
+      pageInfo: { hasNextPage: from + first < nodes.length, endCursor: String(from + first) },
+    } } },
+  }, { status: o.status ?? 200 });
+};
+/** Serves `installed` (cloudId numbers or raw nodes) to the worker. */
+const installs = (installed: (number | object)[], o: Parameters<typeof graphql>[2] = {}) =>
+  vi.stubGlobal("fetch", async (_url: string, init: { body: string }) =>
+    graphql(installed.map((n) => (typeof n === "number" ? node(n) : n)), init, o));
+const ALL = [...Array.from({ length: 150 }, (_, i) => i + 1), 999];
+
 const env = (kv: MockKV, o: Partial<Env> = {}) => ({ KV: kv as unknown as KVNamespace, LITE_NOTICE_WRITE: "1", ...o }) as Env;
 const sync = (kv: MockKV, rows: unknown, now = NOW, o: Partial<Env> = {}) => {
   kv.now = now;
@@ -63,61 +85,65 @@ const noticeValue = (date: string) => JSON.stringify({ predictedUninstall: date 
 
 let logs: string[];
 beforeEach(() => {
+  installs(ALL);
   logs = [];
   for (const level of ["log", "error"] as const) vi.spyOn(console, level).mockImplementation((...a) => { logs.push(a.join(" ")); });
 });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe("planLiteNotices", () => {
+  const INSTALLED = ALL.map(id);
+  const plan = (rows: unknown, keys: { name: string }[] = [], installed: string[] | null = INSTALLED) =>
+    planLiteNotices(rows, installed, keys, NOW);
+
   it("is pure: lists what to write, delete, keep and skip", () => {
-    const keys = [
-      { name: KEY(2) },
-      { name: KEY(3) },
-      { name: "first-touch:site:x" },
-    ];
-    const rows = [inactive(1), active(2), inactive(4, 90), inactive(5, 30, { maintenanceEndDate: undefined }), inactive(6, 30, { cloudId: "nope" }), OTHER];
-    expect(planLiteNotices(rows, keys, NOW)).toEqual({
-      untrusted: false,
+    const keys = [{ name: KEY(2) }, { name: KEY(3) }, { name: KEY(7) }, { name: "first-touch:site:x" }];
+    const rows = [inactive(1), active(2), inactive(5, 30, { maintenanceEndDate: undefined }), inactive(6, 30, { cloudId: "nope" }), inactive(7), OTHER];
+    expect(plan(rows, keys, [1, 2, 3, 5, 999].map(id))).toEqual({
       put: [{ cloudId: id(1), date: day(30) }],
-      delete: [id(2)],
+      delete: [id(2), id(7)],
       keep: [id(3)],
-      skipped: { badCloudId: 1, noEndDate: 1, outOfWindow: 1 },
+      skipped: { badCloudId: 1, noEndDate: 1, notInstalled: 1 },
     });
   });
 
   it("takes the latest end date of several inactive rows, and any active row wins", () => {
     const rows = [inactive(1, 10), inactive(1, 40), inactive(1, 20), inactive(2), active(2), OTHER];
-    expect(planLiteNotices(rows, [], NOW).put).toEqual([{ cloudId: id(1), date: day(40) }]);
+    expect(plan(rows).put).toEqual([{ cloudId: id(1), date: day(40) }]);
   });
 
-  it("handles only predicted dates from 14 days ago to 60 days ahead", () => {
-    const rows = [inactive(1, -15), inactive(2, -14), inactive(3, 60), inactive(4, 61), inactive(5, -900), OTHER];
-    expect(planLiteNotices(rows, [], NOW).put.map((p) => p.cloudId)).toEqual([id(2), id(3)]);
+  it("writes every installed inactive site, however old or far ahead its date", () => {
+    const rows = [inactive(1, -900), inactive(2, 200), OTHER];
+    expect(plan(rows).put.map((p) => p.date)).toEqual([day(-900), day(200)]);
   });
 
-  it("skips a missing or malformed cloudId and end date, and lowercases the id", () => {
+  it("skips a missing or malformed cloudId and end date, and ignores cloudId case", () => {
     const upper = "ABCDEF00-0000-4000-8000-000000000001";
     const rows = [
       inactive(1, 30, { cloudId: undefined }), inactive(2, 30, { cloudId: "../x" }),
       inactive(3, 30, { maintenanceEndDate: "2026-02-31" }), inactive(4, 30, { cloudId: upper }), null, OTHER,
     ];
-    const plan = planLiteNotices(rows, [], NOW);
-    expect(plan.put).toEqual([{ cloudId: upper.toLowerCase(), date: day(30) }]);
-    expect(plan.skipped).toEqual({ badCloudId: 2, noEndDate: 1, outOfWindow: 0 });
+    const p = plan(rows, [], [id(3), upper]);
+    expect(p.put).toEqual([{ cloudId: upper.toLowerCase(), date: day(30) }]);
+    expect(p.skipped).toEqual({ badCloudId: 2, noEndDate: 1, notInstalled: 0 });
   });
 
   it.each([
     ["not an array", { error: "x" }], ["null", null], ["empty", []],
     ["without any active row", [inactive(1)]], ["without status fields", [{ cloudId: id(1) }]],
   ])("does not trust an export that is %s", (_name, rows) => {
-    expect(planLiteNotices(rows, [{ name: KEY(1) }], NOW)).toMatchObject({ untrusted: true, put: [], delete: [], keep: [id(1)] });
+    expect(plan(rows, [{ name: KEY(1) }])).toMatchObject({ unusable: "licence export", put: [], delete: [], keep: [id(1)] });
+  });
+
+  it.each([["not read", null], ["empty", []]])("changes nothing with an install list that is %s", (_name, installed) => {
+    expect(plan([inactive(1), OTHER], [{ name: KEY(2) }], installed)).toMatchObject({ unusable: "install list", put: [], delete: [] });
   });
 });
 
 describe("setLiteNotice", () => {
   it("writes and deletes only under the fixed prefix, with an expiry after the predicted date", async () => {
     const kv = new MockKV();
-    await setLiteNotice(kv as unknown as KVNamespace, id(1).toUpperCase(), "2026-07-01");
+    await setLiteNotice(kv as unknown as KVNamespace, id(1).toUpperCase(), "2026-07-01", NOW);
     expect([...kv.store]).toEqual([[KEY(1), { value: '{"predictedUninstall":"2026-07-01"}', expiration: Date.parse("2026-07-16T00:00:00Z") / 1000 }]]);
     await setLiteNotice(kv as unknown as KVNamespace, id(1), null);
     expect(kv.store.size).toBe(0);
@@ -167,11 +193,28 @@ describe("syncLiteNotices", () => {
     expect(kv.deletes).toBe(5);
   });
 
-  it("stops writing and renewing after an uninstall, and the key expires by itself", async () => {
+  it("installs only in another environment do not count", async () => {
     const kv = new MockKV();
-    const rows = [inactive(1, 0), OTHER];
-    for (let d = 0; d <= 20; d++) await sync(kv, rows, later(d));
-    expect(kv.puts).toBe(1);
+    installs([node(1, { appEnvironment: { type: "DEVELOPMENT" } }), 999]);
+    await sync(kv, [inactive(1), OTHER]);
+    expect(kv.puts).toBe(0);
+  });
+
+  it("reads an install list longer than one page", async () => {
+    const kv = new MockKV();
+    await sync(kv, [inactive(150), OTHER]);
+    expect(kv.value(KEY(150))).toBeDefined();
+  });
+
+  it("renews the backstop of a site still installed after its date", async () => {
+    const kv = new MockKV();
+    for (let d = 0; d <= 40; d++) await sync(kv, [inactive(1, 0), OTHER], later(d));
+    expect(kv.value(KEY(1))).toBe(noticeValue(day(0)));
+  });
+
+  it("lets a key expire when the worker stops running", async () => {
+    const kv = new MockKV();
+    await sync(kv, [inactive(1, 0), OTHER]);
     kv.now = later(14);
     expect(kv.value(KEY(1))).toBeDefined();
     kv.now = later(15);
@@ -226,11 +269,11 @@ describe("syncLiteNotices", () => {
     expect(kv.puts + kv.deletes).toBe(0);
     expect(logs).toEqual([JSON.stringify({
       event: "lite_licence_notice", write: false, put: 1, delete: 1, keep: 0,
-      skipped: { badCloudId: 0, noEndDate: 0, outOfWindow: 0 },
+      skipped: { badCloudId: 0, noEndDate: 0, notInstalled: 0 },
     })]);
   });
 
-  it.each([["untrusted export", []], ["an export of the wrong shape", "oops"]])("changes nothing on %s", async (_name, rows) => {
+  it.each([["an empty export", []], ["an export of the wrong shape", "oops"]])("changes nothing on %s", async (_name, rows) => {
     const kv = new MockKV();
     kv.store.set(KEY(1), { value: "x" });
     await sync(kv, rows);
@@ -255,6 +298,44 @@ describe("syncLiteNotices", () => {
   });
 });
 
+describe("install list", () => {
+  it("gives an uninstalled site no key, also after it reinstalls with an active licence", async () => {
+    const kv = new MockKV();
+    installs([999]);
+    await sync(kv, [inactive(1), OTHER]);
+    expect(kv.value(KEY(1))).toBeUndefined();
+    installs([1, 999]);
+    await sync(kv, [inactive(1), active(1), OTHER], later(1));
+    expect(kv.value(KEY(1))).toBeUndefined();
+  });
+
+  it("removes the key of an uninstalled site", async () => {
+    const kv = new MockKV();
+    kv.store.set(KEY(1), { value: "x" });
+    installs([999]);
+    await sync(kv, [inactive(1), OTHER]);
+    expect(kv.value(KEY(1))).toBeUndefined();
+  });
+
+  it.each([
+    ["the count before differs", [1, 999], { total: [3] }],
+    ["the count on the last page differs", [1, 999], { total: [2, 3] }],
+    ["an installation is listed twice", [1, 1], {}],
+    ["GraphQL answers with errors", [1, 999], { errors: true }],
+    ["the request fails", [1, 999], { status: 500 }],
+    ["a cloudId is missing", [1, node(999, { installationContext: null })], {}],
+    ["an environment is missing", [1, node(999, { appEnvironment: null })], {}],
+    ["the list is empty", [], {}],
+  ])("changes nothing when %s", async (_name, installed, o) => {
+    const kv = new MockKV();
+    kv.store.set(KEY(2), { value: "x" });
+    installs(installed, o);
+    await sync(kv, [inactive(1), active(2), OTHER]);
+    expect(kv.puts + kv.deletes).toBe(0);
+    expect(logs.join()).toContain('"refused":"unusable install list"');
+  });
+});
+
 describe("run", () => {
   const NEW = { cloudId: id(50), cloudSiteHostname: "new.atlassian.net", status: "active", licenseType: "FREE",
     maintenanceStartDate: "2026-06-15", contactDetails: { technicalContact: { email: "a@example.com" } } };
@@ -262,9 +343,10 @@ describe("run", () => {
   let requests: string[];
   const stub = (o: { liteExport?: () => Response; gmail?: () => Response } = {}) => {
     requests = [];
-    vi.stubGlobal("fetch", async (input: string) => {
+    vi.stubGlobal("fetch", async (input: string, init?: { body: string }) => {
       const url = String(input);
       requests.push(url);
+      if (url.includes("api.atlassian.com/graphql")) return graphql([node(1), node(50)], init!);
       if (url.includes("marketplace.atlassian.com")) {
         if (url.endsWith("addon=com.zenuml.confluence-addon-lite")) return o.liteExport?.() ?? Response.json(lite);
         return Response.json([]);

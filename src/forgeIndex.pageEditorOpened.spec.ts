@@ -118,8 +118,18 @@ describe('forgeIndex page-banner host: page_editor_opened', () => {
   ])('reports %s on the original routing branch', async (reason, arrange) => {
     arrange();
     await (await import('@/forgeIndex')).default;
-    expect(h.report).toHaveBeenCalledExactlyOnceWith(reason);
+    expect(h.report.mock.calls.map(([reported]: any[]) => reported)).toEqual([reason]);
     expect(h.open).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])('hands the pending verification reads to the report (title draft takes the slot: %s)', async titleDraft => {
+    h.title.mockResolvedValue(titleDraft);
+    h.survey.mockImplementation(async observe => {
+      observe({ reason: 'pilot_verification_timeout', pendingReads: ['exemptions'] });
+      return null;
+    });
+    await (await import('@/forgeIndex')).default;
+    expect(h.report).toHaveBeenCalledExactlyOnceWith('pilot_verification_timeout', ['exemptions']);
   });
 
   it('preserves accepted welcome showing and opt-in proof', async () => {

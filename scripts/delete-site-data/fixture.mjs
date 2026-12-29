@@ -26,6 +26,8 @@ const migrated = new DatabaseSync(':memory:');
 for (const file of readdirSync(MIGRATIONS).filter((name) => name.endsWith('.sql')).toSorted()) {
   migrated.exec(readFileSync(join(MIGRATIONS, file), 'utf8'));
 }
+// Not a migration yet: see docs/ops/connect-diagram-sites.md. Remove this line when the file moves to functions/migrations.
+migrated.exec(readFileSync(join(import.meta.dirname, '../connect-diagram-sites/connect-site-proof.sql'), 'utf8'));
 
 /** Every object the migrations leave behind, in creation order. */
 export function migratedSchema() {
@@ -130,6 +132,12 @@ function siteRows(env, cloudId, diagrams) {
     add('DiagramAudience', { cloudId, forgeAppId: appId, customContentId: contentId, viewDays: 1 });
   }
   const id = ROW_ID[cloudId];
+  // An old Connect diagram: its row names no site, the proof of its installation does.
+  const old = { appId: 100 + id, contentId: `${site}-connect`, createdAt: '2025-08-01T00:00:00.000Z', body: 'synthetic diagram' };
+  add('CustomContent', { ...old, cloudId: null });
+  add('CustomContentVersion', { ...old, versionNumber: 1 });
+  add('CustomContentVersion', { ...old, versionNumber: 2, createdAt: '2025-09-01T00:00:00.000Z' });
+  add('ConnectSiteProof', { appId: old.appId, cloudId, diagrams: 1 });
   add('CsatConversation', { cloudId, id });
   add('CsatMessage', { conversationId: id });
   add('FullscreenRecoveryRequest', { cloudId, id: `request-${id}` });
@@ -138,7 +146,7 @@ function siteRows(env, cloudId, diagrams) {
   add('FullscreenRecoverySupportAction', { requestId: `request-${id}` });
   add('SiteUsageSnapshot', { cloudId, id });
   add('SiteUsageSnapshotSpace', { snapshotId: id });
-  const seeded = new Set(['AtlassianInstance', 'ForgeInstallation', 'CustomContent', 'DiagramAudience', 'CsatConversation', 'FullscreenRecoveryRequest', 'SiteUsageSnapshot']);
+  const seeded = new Set(['ConnectSiteProof', 'AtlassianInstance', 'ForgeInstallation', 'CustomContent', 'DiagramAudience', 'CsatConversation', 'FullscreenRecoveryRequest', 'SiteUsageSnapshot']);
   for (const target of PLACES) {
     const { kind, name, where } = target;
     if (kind !== 'd1' || seeded.has(name)) continue;

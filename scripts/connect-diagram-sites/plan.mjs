@@ -10,6 +10,8 @@
  */
 import { normalizeDomain } from '../find-diagram-owners/plan.mjs';
 
+/** The version of the rule below. Each proof keeps it, so change it together with the rule. */
+export const RULE = 'connect-1';
 export const CLOUD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MIN_VIEWED = 3;
 const DATE = /^\d{4}-\d{2}-\d{2}/;

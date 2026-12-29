@@ -5,19 +5,21 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { collect, QUERIES } from './evidence.mjs';
-import { check, fill, undo } from './fill.mjs';
+import { check, clearColumn, fill, undo } from './fill.mjs';
 import { makePlan, withListedSites } from './plan.mjs';
 
 // These files name sites. They stay on this computer, outside the repository.
 const FOLDER = join(homedir(), '.local/share/zenuml/connect-diagram-sites');
 const file = (name) => join(FOLDER, name);
+// Only the first trial, which wrote CustomContent.cloudId, has this record.
 const RECORD = file('record.jsonl');
 const INSTALL_LISTS = join(homedir(), '.claude/cache/forge-installs');
 const USAGE = `Usage: cli.mjs collect [--read]
        cli.mjs plan --licenses <Marketplace licence export.json>
-       cli.mjs fill [--app-id <number> ...] [--execute --max-rows <number>]
+       cli.mjs fill [--app-id <number> ...] [--execute --max-diagrams <number>]
        cli.mjs check
-       cli.mjs undo [--app-id <number>] [--execute]`;
+       cli.mjs undo --batch <time of the run> [--app-id <number>] [--execute]
+       cli.mjs clear-column [--app-id <number>] [--execute]`;
 
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
 function save(name, value) {
@@ -45,6 +47,11 @@ function number(value, name) {
   return Number(value);
 }
 
+function oneApp(ids = []) {
+  if (ids.length > 1) throw new Error('This command takes one --app-id.');
+  return ids.length === 0 ? undefined : number(ids[0], '--app-id');
+}
+
 /** The rows of all saved Forge install lists. */
 async function listed() {
   const { readInstallHistory } = await import('../delete-site-data/installs.mjs');
@@ -68,21 +75,24 @@ const COMMANDS = {
     save('plan.json', plan);
     console.log(JSON.stringify(plan.totals, null, 2));
   },
-  async fill({ execute, 'max-rows': maxRows, 'app-id': ids }) {
-    const limit = execute ? number(maxRows, '--max-rows') : undefined;
+  async fill({ execute, 'max-diagrams': max, 'app-id': ids }) {
+    const maxDiagrams = execute ? number(max, '--max-diagrams') : undefined;
     const plan = readJson(file('plan.json'));
-    console.log(await fill({ plan, record, appIds: ids?.map((id) => number(id, '--app-id')), execute, maxRows: limit, db: execute ? await database({ write: true }) : undefined }));
+    console.log(await fill({ plan, appIds: ids?.map((id) => number(id, '--app-id')), execute, maxDiagrams, db: execute ? await database({ write: true }) : undefined }));
     if (!execute) console.log('Nothing was written.');
   },
   async check() {
-    const result = await check({ db: await database(), records: lines() });
+    const result = await check({ db: await database() });
     console.log(JSON.stringify(result, null, 2));
     if (!result.ok) process.exitCode = 1;
   },
-  async undo({ execute, 'app-id': ids = [] }) {
-    if (ids.length > 1) throw new Error('undo takes one --app-id.');
-    const only = ids.length === 0 ? undefined : number(ids[0], '--app-id');
-    console.log(await undo({ lines: lines(), record, execute, appId: only, db: execute ? await database({ write: true }) : undefined }));
+  async undo({ execute, batch, 'app-id': ids }) {
+    if (!batch) throw new Error('undo needs --batch.');
+    console.log(await undo({ batch, appId: oneApp(ids), execute, db: await database({ write: execute }) }));
+    if (!execute) console.log('Nothing was written.');
+  },
+  async 'clear-column'({ execute, 'app-id': ids }) {
+    console.log(JSON.stringify(await clearColumn({ lines: lines(), record, appId: oneApp(ids), execute, db: await database({ write: execute }) }), null, 2));
     if (!execute) console.log('Nothing was written.');
   },
 };
@@ -90,7 +100,7 @@ const COMMANDS = {
 try {
   const { values, positionals: [command, ...rest] } = parseArgs({
     allowPositionals: true,
-    options: { read: { type: 'boolean' }, execute: { type: 'boolean' }, licenses: { type: 'string' }, 'max-rows': { type: 'string' }, 'app-id': { type: 'string', multiple: true } },
+    options: { read: { type: 'boolean' }, execute: { type: 'boolean' }, licenses: { type: 'string' }, 'max-diagrams': { type: 'string' }, batch: { type: 'string' }, 'app-id': { type: 'string', multiple: true } },
   });
   if (!Object.hasOwn(COMMANDS, command ?? '') || rest.length > 0) throw new Error(USAGE);
   await COMMANDS[command](values);

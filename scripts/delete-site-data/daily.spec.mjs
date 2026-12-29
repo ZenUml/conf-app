@@ -172,7 +172,7 @@ describe('diagrams without a recorded site', () => {
     if (/cloudId IS NULL/.test(sql)) onPrepare();
     return env.DB.prepare(sql);
   } } });
-  const unrecorded = async () => (await everything(env)).CustomContent.filter(({ cloudId }) => cloudId === null);
+  const unrecorded = async () => (await everything(env)).CustomContent.filter(({ contentId }) => contentId.startsWith('unattributed'));
   // The seed has one already.
   beforeEach(() => insert(env.DB, 'CustomContent', { cloudId: null, contentId: 'unattributed-2', seed: 'unattributed-2' }).run());
 

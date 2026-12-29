@@ -6,15 +6,16 @@ function reportWithoutSite({ diagrams, error } = {}, print) {
 }
 
 /** Prints counts per table or store; those without data share one line. */
-export function report({ refusals, counts, excluded, deleted, remaining, byDomain, notCounted = [], withoutSite }, print = console.log) {
+export function report({ refusals, counts, excluded, excludedBackfilled, deleted, remaining, byDomain, notCounted = [], withoutSite }, print = console.log) {
   const found = Object.entries(counts).filter(([, n]) => n > 0);
   for (const [name, n] of found) {
     print(`  ${name.padEnd(40)} ${String(n).padStart(7)}${remaining ? `   deleted ${deleted[name] ?? 0}, left ${remaining[name] ?? n}` : ''}`);
   }
   print(`  ${found.reduce((sum, [, n]) => sum + n, 0)} rows and objects; ${Object.keys(counts).length - found.length} other places have none`);
-  if (excluded?.diagrams > 0) {
-    print(`  EXCLUDED ${excluded.diagrams} diagrams and ${excluded.versions} versions: ownership not proven. They stay, and the site is not finished.`);
-    for (const [code, { diagrams, versions }] of Object.entries(excluded.reasons)) print(`    ${code}: ${diagrams} diagrams, ${versions} versions; ${UNPROVEN[code]}`);
+  for (const [kept, kind] of [[excluded, ''], [excludedBackfilled, 'backfilled ']]) {
+    if (!(kept?.diagrams > 0)) continue;
+    print(`  EXCLUDED ${kept.diagrams} ${kind}diagrams and ${kept.versions} versions: ownership not proven. They stay, and the site is not finished.`);
+    for (const [code, { diagrams, versions }] of Object.entries(kept.reasons)) print(`    ${code}: ${diagrams} diagrams, ${versions} versions; ${UNPROVEN[code]}`);
   }
   for (const [domain, places] of Object.entries(byDomain)) {
     const list = Object.entries(places).map(([name, n]) => `${name} ${n}`).join(', ');

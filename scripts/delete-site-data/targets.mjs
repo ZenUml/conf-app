@@ -1,7 +1,8 @@
 /**
  * Where one site's data is, and how its cloudId finds it. Order matters: rows that are found through a parent come
- * before the parent, and the two tables that identify the site come last, so an interrupted run can start again.
- * `?1` is the cloudId, in BY_DOMAIN the domain. `key` names the primary key of a table WITHOUT ROWID. `identity` marks the last two tables.
+ * before the parent, and the tables that identify the site come last, so an interrupted run can start again.
+ * `?1` is the cloudId, in BY_DOMAIN the domain. `key` names the primary key of a table WITHOUT ROWID. `label`
+ * is the name in counts and records when a table is in the list twice. `identity` marks the last tables.
  */
 const table = (name, where = 'cloudId = ?1', key = 'rowid') => ({ kind: 'd1', store: 'DB', name, where, key });
 const objects = (kind, store, name, prefix) => ({ kind, store, name, prefix });
@@ -21,6 +22,9 @@ export const UNPROVEN = {
   'cloudid-not-saved': 'no save wrote the cloudId of the diagram; it may have been filled in later',
   'version-site-differs': 'a version was saved by another site',
   'version-date-differs': 'a version names no site and does not have the creation date of the diagram',
+  'backfill-audience-differs': 'the site was proven later, but another site viewed a diagram of the same installation',
+  'backfill-version-site-differs': 'the site was proven later, but another site saved a version',
+  'backfill-saved': 'the site was proven later for old Connect diagrams, but a save wrote this row',
 };
 /**
  * Until #1724 each version got the creation date of its diagram. The backend that Lite, Diagramly and AsyncAPI share has
@@ -52,15 +56,39 @@ const proven = (columns) => `(SELECT ${columns} FROM CustomContent c WHERE c.clo
 export const EXCLUDED = `(SELECT json_group_object(reason, json_object('diagrams', diagrams, 'versions', versions)) FROM (
   SELECT reason, count(*) AS diagrams, sum(versions) AS versions FROM (
     SELECT ${REASON} AS reason, (SELECT count(*) FROM CustomContentVersion v WHERE v.contentId = c.contentId AND v.appId = c.appId) AS versions
-    FROM CustomContent c WHERE c.cloudId = ?1
+    FROM CustomContent c WHERE c.cloudId = ?1 AND c.appId NOT IN (SELECT appId FROM ConnectSiteProof WHERE cloudId = ?1 AND revokedAt IS NULL)
   ) WHERE reason IS NOT NULL GROUP BY reason
 ))`;
 
 /**
- * Counts the diagrams of all sites that have no cloudId. It reads their index entries only, about 60,000, and no table
+ * Old Connect diagrams `c` whose installation has a valid proof `p` for `?1` (scripts/connect-diagram-sites). All diagrams
+ * and versions of a numeric appId come from one installation, so VERSION_DATES does not apply. A row that names another
+ * site is not in here.
+ */
+const BACKFILLED = `FROM ConnectSiteProof p CROSS JOIN (SELECT NULL AS cloudId UNION ALL SELECT ?1) s
+  CROSS JOIN CustomContent c INDEXED BY idx_custom_content_cloud_id ON c.cloudId IS s.cloudId AND c.appId = p.appId
+  WHERE p.cloudId = ?1 AND p.revokedAt IS NULL`;
+/** Evidence against the proof, read again by each statement. One view at another site stops the whole installation. */
+const BACKFILLED_REASON = `CASE
+  WHEN p.appId IN (SELECT p.appId ${BACKFILLED} AND EXISTS (SELECT 1 FROM DiagramAudience a WHERE a.customContentId = c.contentId AND a.cloudId <> ?1)) THEN 'backfill-audience-differs'
+  WHEN c.savedCloudId IS NOT NULL THEN 'backfill-saved'
+  WHEN EXISTS (SELECT 1 FROM CustomContentVersion v WHERE v.contentId = c.contentId AND v.appId = c.appId AND v.savedCloudId <> ?1) THEN 'backfill-version-site-differs'
+END`;
+const provenLater = (columns) => `(SELECT ${columns} ${BACKFILLED} AND ${BACKFILLED_REASON} IS NULL)`;
+
+/** Like EXCLUDED, for the diagrams whose site was proven later. */
+export const EXCLUDED_BACKFILLED = `(SELECT json_group_object(reason, json_object('diagrams', diagrams, 'versions', versions)) FROM (
+  SELECT reason, count(*) AS diagrams, sum(versions) AS versions FROM (
+    SELECT ${BACKFILLED_REASON} AS reason, (SELECT count(*) FROM CustomContentVersion v WHERE v.contentId = c.contentId AND v.appId = c.appId) AS versions
+    ${BACKFILLED}
+  ) WHERE reason IS NOT NULL GROUP BY reason
+))`;
+
+/**
+ * Counts the diagrams of all sites that have no cloudId and no valid proof. It reads their index entries only, about 60,000, and no table
  * row. INDEXED BY makes the statement fail when the index is missing; without it SQLite would read the whole table.
  */
-export const WITHOUT_SITE = 'SELECT count(*) AS diagrams FROM CustomContent INDEXED BY idx_custom_content_cloud_id WHERE cloudId IS NULL';
+export const WITHOUT_SITE = 'SELECT count(*) AS diagrams FROM CustomContent INDEXED BY idx_custom_content_cloud_id WHERE cloudId IS NULL AND appId NOT IN (SELECT appId FROM ConnectSiteProof WHERE revokedAt IS NULL)';
 
 export const TARGETS = [
   objects('r2', 'EVENT_BUCKET', 'page snapshots', (id) => `page-snapshots/${id}/`),
@@ -76,6 +104,8 @@ export const TARGETS = [
   // Each DELETE checks the proof again, so a record that appears after the count still counts.
   table('CustomContentVersion', `(contentId, appId) IN ${proven('contentId, appId')}`),
   table('CustomContent', `rowid IN ${proven('rowid')}`),
+  { ...table('CustomContentVersion', `(contentId, appId) IN ${provenLater('c.contentId, c.appId')}`), label: 'CustomContentVersion (backfilled)' },
+  { ...table('CustomContent', `rowid IN ${provenLater('c.rowid')}`), label: 'CustomContent (backfilled)' },
   table('DiagramAudience', 'cloudId = ?1', 'cloudId, forgeAppId, customContentId, accountId'),
   table('title_draft', 'cloud_id = ?1'),
   table('PreparedDiagram'),
@@ -104,6 +134,8 @@ export const TARGETS = [
   table('McpHeadlessSession'),
   table('LiteWelcomeClaim', 'cloudId = ?1', 'experiment, cloudId, accountId'),
 
+  // Stays until its diagrams are gone: without it no later run finds them.
+  { ...table('ConnectSiteProof'), identity: true },
   { ...table('ForgeInstallation'), identity: true },
   { ...table('AtlassianInstance'), identity: true },
 ];

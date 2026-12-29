@@ -35,7 +35,10 @@ const liteMacro = (customContentId: string, localId: string, key = 'zenuml-seque
 const doc = (...content: unknown[]) => JSON.stringify({ type: 'doc', version: 1, content });
 const mermaid = (code: string) => JSON.stringify({ diagramType: 'mermaid', mermaidCode: code });
 
-interface Content { id: string; type: string; status: string; title: string; pageId: string; version: number; body: string }
+interface Content {
+  id: string; type: string; status: string; title: string; pageId: string; version: number; body: string;
+  authorId?: string; createdAt?: string; versionAuthorId?: string; versionCreatedAt?: string;
+}
 interface Page { status: string; spaceId: string; title: string; version: number; adf: string; draft: { title: string; adf: string } | null }
 
 let pages: Record<string, Page>;
@@ -101,7 +104,9 @@ function answer(method: string, path: string, body: any) {
       _links: at + 2 < hits.length ? { next: `${url.pathname}?cursor=${at + 2}` } : {},
     });
   }
-  const view = (c: Content) => ({ ...c, version: { number: c.version }, body: { raw: { value: c.body } } });
+  const view = (c: Content) => ({
+    ...c, version: { number: c.version, authorId: c.versionAuthorId, createdAt: c.versionCreatedAt }, body: { raw: { value: c.body } },
+  });
   const children = /^\/wiki\/api\/v2\/pages\/(\d+)\/custom-content$/.exec(url.pathname);
   if (children) {
     // One record per response, so a reader that ignores the cursor misses copies.
@@ -155,6 +160,21 @@ describe('a clean page', () => {
     expect(collectLiteExtensions(JSON.parse(pages['1'].adf))).toHaveLength(0);
     expect(contents['101'].body).toBe(mermaid('A-->B'));
     expect(lastStats()).toMatchObject({ pagesSucceeded: 1, macrosConverted: 1 });
+  });
+});
+
+describe('who made the diagram', () => {
+  it('is recorded on the copy, which Confluence files under the app', async () => {
+    addPage('1', doc(liteMacro('101', 'a')));
+    addLite('101', 'A-->B', {
+      version: 3, authorId: 'maker', createdAt: '2026-01-02T00:00:00.000Z',
+      versionAuthorId: 'editor', versionCreatedAt: '2026-03-04T00:00:00.000Z',
+    });
+    await runConversionTick();
+    expect(JSON.parse(fullCopies()[0].body).liteSource).toEqual({
+      contentId: '101', version: 3, authorId: 'maker', createdAt: '2026-01-02T00:00:00.000Z',
+      versionAuthorId: 'editor', versionCreatedAt: '2026-03-04T00:00:00.000Z',
+    });
   });
 });
 
@@ -274,6 +294,61 @@ describe('unpublished edits', () => {
     await runConversionTick();
     expect(fullCopies()).toHaveLength(1);
     expect(referencedIds('1')).toEqual([fullCopies()[0].id]);
+  });
+
+  /** What Confluence appends to a draft when somebody presses Enter after the last macro. */
+  const emptyLine = { type: 'paragraph', attrs: { localId: '68dcfd9d1614' } };
+  const plus = (...nodes: unknown[]) => ({ ...published, content: [...published.content, ...nodes] });
+
+  it.each([
+    ['a bare paragraph', { type: 'paragraph' }],
+    ['a paragraph with an editor localId', emptyLine],
+    ['a paragraph with an empty content list', { ...emptyLine, content: [] }],
+  ])('converts a page whose draft only adds %s at the end', async (_what, extra) => {
+    addPublished(plus(extra));
+    await runConversionTick();
+    expect(referencedIds('1')).toEqual([fullCopies()[0].id]);
+    expect(lastStats()).toMatchObject({ pagesSucceeded: 1, pagesSkippedUnpublishedEdits: 0, macrosConverted: 1 });
+  });
+
+  const emptyPublishedLine = { type: 'paragraph', attrs: { localId: 'p' } };
+  it.each([
+    ['ends with typed text', plus({ type: 'paragraph', content: [{ type: 'text', text: 'note' }] })],
+    ['ends with a space', plus({ type: 'paragraph', content: [{ type: 'text', text: ' ' }] })],
+    ['ends with a line break', plus({ type: 'paragraph', content: [{ type: 'hardBreak' }] })],
+    ['ends with a formatted empty line', plus({ type: 'paragraph', marks: [{ type: 'alignment', attrs: { align: 'center' } }] })],
+    ['ends with an empty line with another attribute', plus({ type: 'paragraph', attrs: { localId: 'p', foo: 1 } })],
+    ['ends with an empty heading', plus({ type: 'heading', attrs: { level: 1 } })],
+    ['ends with a divider', plus({ type: 'rule' })],
+    ['ends with two empty lines', plus(emptyLine, emptyLine)],
+    ['adds an empty line at the start', { ...published, content: [emptyLine, ...published.content] }],
+    ['adds an empty line and edits the text above', {
+      ...published,
+      content: [{ ...heading, content: [{ type: 'text', text: 'Plans' }] }, published.content[1], emptyLine],
+    }],
+    ['replaces the last block with an empty line', { ...published, content: [published.content[0], emptyLine] }],
+  ])('leaves a page alone when its draft %s', async (_what, draft) => {
+    addPublished(draft);
+    await runConversionTick();
+    expectUntouched();
+    expect(lastStats()).toMatchObject({ pagesSkippedUnpublishedEdits: 1 });
+  });
+
+  it('leaves a page alone when the draft removed the published empty last line', async () => {
+    addPage('1', doc(liteMacro('101', 'a'), emptyPublishedLine));
+    addLite('101', 'A-->B');
+    pages['1'].draft = { title: 'Page 1', adf: doc(liteMacro('101', 'a')) };
+    await runConversionTick();
+    expect(pages['1'].version).toBe(1);
+    expect(lastStats()).toMatchObject({ pagesSkippedUnpublishedEdits: 1, macrosConverted: 0 });
+  });
+
+  it('leaves a page alone when its draft adds an empty line and renames the page', async () => {
+    addPublished(plus(emptyLine));
+    pages['1'].draft!.title = 'New title';
+    await runConversionTick();
+    expectUntouched();
+    expect(lastStats()).toMatchObject({ pagesSkippedUnpublishedEdits: 1 });
   });
 
   it('publishes when only the key order of the draft changes while the copies are made', async () => {

@@ -134,7 +134,7 @@ export function versionHistory(id: string, readOnly = false): HistoryClient {
         throw error
       }
       if (String(saved.id) !== id || saved.version?.number !== expected + 1) throw new VersionHistoryError('changed')
-      putCachedContent(id, JSON.stringify(viewerDiagram({ ...current, value: body })), attributionFromCustomContent(saved))
+      putCachedContent(id, JSON.stringify(viewerDiagram({ ...current, value: body })), attributionFromCustomContent({ ...saved, value: body }))
       void syncCustomContent(saved, body.diagramType, forgeGlobal.forgeContext?.localId || '').catch(() => {})
       return { contentId: id, previous: expected, restored: selected, version: saved.version.number }
     },

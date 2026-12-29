@@ -228,6 +228,15 @@ describe('ApWrapper2', () => {
       expect(writes).toEqual([]);
     });
 
+    it('a create drops the Lite record, so a copy of a converted diagram is credited to whoever made it', async () => {
+      await setAccount({ accountId: 'acct-1' });
+      vi.spyOn(wrapper as any, '_getCurrentPageId').mockResolvedValue('777');
+      vi.mocked(forgeRequest).mockResolvedValueOnce({ id: 'new', version: { number: 1 } });
+      await wrapper.createCustomContentV2({ ...buildDiagram(), liteSource: { authorId: 'maker' } } as any);
+      const post = vi.mocked(forgeRequest).mock.calls.find(([, method]) => method === 'POST')!;
+      expect(JSON.parse((post[2] as any).body.value)).not.toHaveProperty('liteSource');
+    });
+
     it('a read is never gated', async () => {
       vi.mocked(forgeRequest).mockResolvedValueOnce({ id: '123' });
       await wrapper.request('/api/v2/custom-content/123?body-format=raw');

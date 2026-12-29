@@ -12,6 +12,9 @@
 // KV `insert-hint:site:<subdomain>` (insertHint.ts); every line of the summary says "insert hint: enabled" or
 // "insert hint: skipped: <reason>".
 //
+// Lite licence notice (liteNotice.ts): the same Lite export keeps KV `lite-licence-inactive:<cloudId>` in step.
+// It writes only when LITE_NOTICE_WRITE is "1"; otherwise it logs the counts it would change.
+//
 // Deploy:  CI, .github/workflows/first-touch-deploy.yml, on every main push that changes this folder
 //          (manual: npx wrangler deploy -c workers/first-touch/wrangler.toml). Backfill: see that workflow.
 // Secrets: MARKETPLACE_EMAIL, MARKETPLACE_TOKEN (FORGE_EMAIL / FORGE_API_TOKEN),
@@ -23,6 +26,7 @@ import {
 import template from "./welcome-zenuml.html";
 import { APPS, type App, type Email, type Licence, localDate, mime, priorContactQuery, renderDraft, renderWelcome, select } from "./logic";
 import { applyInsertHint, CONTROL_2026_12_07, readPaywallSites, sha256Hex } from "./insertHint";
+import { syncLiteNotices } from "./liteNotice";
 import { type Outcome, type RunResult, renderReport } from "./report";
 
 export interface Env {
@@ -35,6 +39,7 @@ export interface Env {
   REPORT_TO: string;
   WINDOW_DAYS?: string;
   DRY_RUN?: string;
+  LITE_NOTICE_WRITE?: string;
 }
 
 const VENDOR = "1215266";
@@ -106,18 +111,10 @@ class Gmail {
 }
 
 export async function run(env: Env, now = new Date()): Promise<RunResult> {
-  const dry = env.DRY_RUN === "1";
-  const days = Number(env.WINDOW_DAYS ?? "3");
-  const from = localDate(now, "Australia/Melbourne", days);
-  const to = localDate(now, "Australia/Melbourne");
-  const gmail = new Gmail(env);
-  const stamp = now.toISOString();
-  const put = (site: string, row: LedgerRow) => (dry ? Promise.resolve() : env.KV.put(KEY(site), JSON.stringify(row)));
-
   // Publish Full coverage independently of email eligibility and Gmail health.
   // The same complete export is reused for welcome email selection below.
   const full = await exportLicences(env, APPS.full);
-  if (!dry) {
+  if (env.DRY_RUN !== "1") {
     try {
       await env.KV.put(FULL_MARKETPLACE_COVERAGE_KEY, fullMarketplaceSnapshot(full, now), {
         expirationTtl: FULL_MARKETPLACE_COVERAGE_TTL,
@@ -126,6 +123,23 @@ export async function run(env: Env, now = new Date()): Promise<RunResult> {
       console.error('first-touch: Full Marketplace coverage refresh failed', error);
     }
   }
+  const lite = await exportLicences(env, APPS.lite);
+  // `finally`: a failed email run still updates the notices, and the notices never spend the emails' budget.
+  try {
+    return await firstTouch(env, now, { lite, full });
+  } finally {
+    await syncLiteNotices(env, lite, now);
+  }
+}
+
+async function firstTouch(env: Env, now: Date, rows: Partial<Record<App, Licence[]>>): Promise<RunResult> {
+  const dry = env.DRY_RUN === "1";
+  const days = Number(env.WINDOW_DAYS ?? "3");
+  const from = localDate(now, "Australia/Melbourne", days);
+  const to = localDate(now, "Australia/Melbourne");
+  const gmail = new Gmail(env);
+  const stamp = now.toISOString();
+  const put = (site: string, row: LedgerRow) => (dry ? Promise.resolve() : env.KV.put(KEY(site), JSON.stringify(row)));
 
   // 1. Reconcile drafts still waiting for the owner.
   const waiting: string[] = [];
@@ -139,8 +153,7 @@ export async function run(env: Env, now = new Date()): Promise<RunResult> {
   }
 
   // 2. Candidates.
-  const rows: Partial<Record<App, Licence[]>> = {};
-  for (const [app, addon] of Object.entries(APPS) as [App, string][]) rows[app] = app === "full" ? full : await exportLicences(env, addon);
+  for (const [app, addon] of Object.entries(APPS) as [App, string][]) rows[app] ??= await exportLicences(env, addon);
   const lines: Outcome[] = [];
   const paywallSites = await readPaywallSites(env.KV);
 

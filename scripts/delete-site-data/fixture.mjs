@@ -27,8 +27,6 @@ const migrated = new DatabaseSync(':memory:');
 for (const file of readdirSync(MIGRATIONS).filter((name) => name.endsWith('.sql')).toSorted()) {
   migrated.exec(readFileSync(join(MIGRATIONS, file), 'utf8'));
 }
-// Not a migration yet: see docs/ops/connect-diagram-sites.md. Remove this line when the file moves to functions/migrations.
-migrated.exec(readFileSync(join(import.meta.dirname, '../connect-diagram-sites/connect-site-proof.sql'), 'utf8'));
 
 /** Every object the migrations leave behind, in creation order. */
 export function migratedSchema() {

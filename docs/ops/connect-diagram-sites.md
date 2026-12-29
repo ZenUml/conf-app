@@ -4,13 +4,7 @@ Diagrams that the Connect apps saved have a numeric `appId` and no `cloudId`, so
 
 **No command writes to production without `--execute`, and that needs the owner's approval for each run.** No command deletes anything.
 
-**The table does not exist on staging or production yet.** A separate pull request adds it as a migration. Do these steps in order, and never create the table by hand:
-
-1. Merge the migration pull request. It changes nothing for the app or for the deletion tool on `main`.
-2. Wait for the normal production release, which applies the migration. Confirm that the table is there.
-3. Merge the pull request with this tool. Before that, take `main` into it, remove [`connect-site-proof.sql`](../../scripts/connect-diagram-sites/connect-site-proof.sql) and the line that loads it in `scripts/delete-site-data/fixture.mjs`, and remove the table from `NOT_DELETED` in `targets.mjs`: there it is in `TARGETS`.
-
-Without the table, the daily deletion run fails and deletes nothing.
+**The table comes from migration `0055_connect_site_proof.sql`.** Production gets it with the normal release; never create it by hand. Without the table the daily deletion run fails and deletes nothing, so this version of the tools must not be merged before the table is on production.
 
 ```bash
 node scripts/connect-diagram-sites/cli.mjs collect                       # prints the statements; reads nothing

@@ -146,7 +146,7 @@ drops `liteSource`. An edit, a rename or a version restore on Full keeps it, so 
 | An attempt before this record existed made a copy, then failed before publishing; the job runs again | The old copy has no author, so its body does not match and one new copy is made. The page shows the new one; the old one stays unused. Reusing it would show the app as the author. Later retries reuse the new copy |
 | A converted page is copied in Confluence | The copied page shows the same diagram, so the same Lite maker. Editing it there makes a new diagram, credited to that editor |
 
-Still showing the app: the first row of version history, and anything that reads the author from
+Still showing the app: the first row of version history (a note under it names the maker), and anything that reads the author from
 Confluence, including the backend's view counting. Copies made before this have no record.
 
 Not taken: Forge user impersonation (`api.asUser(accountId)`) would make the person the real author,

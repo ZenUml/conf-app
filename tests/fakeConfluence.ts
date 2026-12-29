@@ -72,6 +72,11 @@ export class FakeConfluence {
         _links: at + 1 < all.length ? { next: `${url.pathname}?cursor=${at + 1}` } : {},
       });
     }
+    const versions = /^\/wiki\/api\/v2\/custom-content\/(\d+)\/versions$/.exec(url.pathname);
+    if (versions) {
+      const all = [contents[versions[1]], ...Object.values(history[versions[1]] ?? {}).reverse()];
+      return reply(200, { results: all.map((c) => view(c).version) });
+    }
     const one = /^\/wiki\/api\/v2\/custom-content\/(\d+)$/.exec(url.pathname);
     if (one) {
       const stored = contents[one[1]];

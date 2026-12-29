@@ -3,7 +3,7 @@ import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { expect, waitFor } from 'storybook/test'
 import { DiagramType, type Diagram } from '@/model/Diagram/Diagram'
 import type { ICustomContentV2 } from '@/model/ICustomContent'
-import type { HistoryClient } from '@/utils/versionHistory'
+import type { HistoryClient, VersionAuthor } from '@/utils/versionHistory'
 import VersionActions from './VersionActions.vue'
 import VersionHistory from './VersionHistory.vue'
 import VersionDiagram from './VersionDiagram.vue'
@@ -46,19 +46,23 @@ function graph(number: number): Diagram {
   } as Diagram
 }
 
-function story(kind: 'editor' | 'reader' | 'empty' | 'error' | 'graph', pageEntry = false, samples?: Diagram[]): StoryObj {
+function story(kind: 'editor' | 'reader' | 'empty' | 'error' | 'graph' | 'converted', pageEntry = false, samples?: Diagram[]): StoryObj {
   return {
     render: () => ({
       components: { VersionActions, VersionDiagram, VersionHistory },
       setup() {
         const active = ref(1)
-        const docs = samples?.slice() ?? Array.from({ length: kind === 'empty' ? 1 : 4 }, (_, i) => kind === 'graph' ? graph(i + 1) : diagram(i + 1))
+        const docs = samples?.slice() ?? Array.from({ length: kind === 'empty' ? 1 : 4 }, (_, i) => kind === 'graph' ? graph(i + 1)
+          : kind === 'converted' ? { ...diagram(i + 1), liteSource: { contentId: '123', version: 2, authorId: 'c' } } : diagram(i + 1))
         const doc = shallowRef(docs.at(-1)!)
         const comments = new Map<number, string>()
-        const authors: Record<string, string> = { a: 'Maya Chen', b: 'Alex Morgan', c: 'Sam Rivera' }
+        const authors: Record<string, VersionAuthor> = {
+          a: { name: 'Maya Chen', isApp: false }, b: { name: 'Alex Morgan', isApp: false }, c: { name: 'Sam Rivera', isApp: false },
+          app: { name: 'ZenUML for Confluence', isApp: true },
+        }
         function info(number: number) {
           const dates = ['10T09:08', '11T14:15', '11T16:32', '12T10:24']
-          return { number, message: comments.get(number), authorId: ['c', 'a', 'b', 'a'][number - 1] ?? 'a',
+          return { number, message: comments.get(number), authorId: [kind === 'converted' ? 'app' : 'c', 'a', 'b', 'a'][number - 1] ?? 'a',
             createdAt: dates[number - 1] ? '2026-12-' + dates[number - 1] : new Date().toISOString() }
         }
         const client: HistoryClient = {
@@ -76,7 +80,7 @@ function story(kind: 'editor' | 'reader' | 'empty' | 'error' | 'graph', pageEntr
             return { versions: docs.map((_, i) => info(i + 1)) }
           },
           async authors() { return authors },
-          async canRestore() { return kind === 'editor' || kind === 'graph' },
+          async canRestore() { return kind === 'editor' || kind === 'graph' || kind === 'converted' },
           async restore(restored, previous, comment) {
             if (comment) comments.set(previous + 1, comment)
             doc.value = docs[restored - 1]
@@ -120,6 +124,18 @@ export const PlantUml = story('editor', true, previewSamples.plantuml)
 export const Markdown = story('editor', true, previewSamples.markdown)
 export const OpenApi = story('editor', true, previewSamples.openapi)
 export const AsyncApi = story('editor', true, previewSamples.asyncapi)
+export const ConvertedFromLite: StoryObj = {
+  ...story('converted', true),
+  async play({ canvasElement }) {
+    const row = await waitFor(() => {
+      const found = canvasElement.querySelector<HTMLElement>('[data-testid=version-row-1]')
+      expect(found?.textContent).toContain('Converted from ZenUML Lite. Created by Sam Rivera.')
+      return found!
+    })
+    // Buttons do not wrap by default, which cut the note off at the panel edge.
+    expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth)
+  },
+}
 export const ViewOnly = story('reader')
 export const FirstSave = story('empty')
 export const Unavailable = story('error')

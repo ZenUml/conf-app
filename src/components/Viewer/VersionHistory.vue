@@ -83,7 +83,7 @@
         </button>
       </div>
       <template v-else-if="current">
-        <VersionList :rows="rows" :names="names" :selected="selected" :latest="current.version.number"
+        <VersionList :rows="rows" :authors="authors" :conversion-note="conversionNote" :selected="selected" :latest="current.version.number"
           :picking="picking" :can-edit="!!canEdit && !conflict" :can-compare="hasCode" :can-link="!!linkBase"
           :cursor="cursor" :loading-more="loadingMore" :more-failed="moreFailed"
           @more="more" @choose="choose" @compare="pick" @restore="askRestore" @copy="copyLink" />
@@ -135,8 +135,9 @@ import { dateLabel } from './versionLabels'
 import { versionChanges } from './versionChanges'
 import VersionList from './VersionList.vue'
 import { getDiagramConfig, getDiagramData } from '@/model/Diagram/DiagramTypeConfig'
+import type { LiteSource } from '@/model/DiagramAttribution'
 import type { ICustomContentV2 } from '@/model/ICustomContent'
-import { VersionHistoryError, type HistoryClient, type RestoreReceipt, type VersionInfo } from '@/utils/versionHistory'
+import { VersionHistoryError, type HistoryClient, type RestoreReceipt, type VersionAuthor, type VersionInfo } from '@/utils/versionHistory'
 import { historyProperties, restoreFailureReason, trackHistory, type HistoryMode, type HistorySurface } from './versionHistoryAnalytics'
 import VersionSource from './VersionSource.vue'
 import VersionDiagram from './VersionDiagram.vue'
@@ -151,7 +152,7 @@ const emit = defineEmits<{ close: [receipt?: RestoreReceipt] }>()
 const dialog = ref<HTMLDialogElement>()
 const current = shallowRef<ICustomContentV2>()
 const rows = shallowRef<VersionInfo[]>([])
-const names = ref<Record<string, string>>({})
+const authors = ref<Record<string, VersionAuthor>>({})
 const cursor = ref<string>()
 const loadingMore = ref(false)
 const moreFailed = ref(false)
@@ -188,6 +189,15 @@ const title = computed(() => record.value?.value.title || current.value?.value.t
 const language = computed(() => record.value && getDiagramConfig(record.value.value.diagramType)?.label || 'AsyncAPI')
 const hasCode = computed(() => !!current.value && current.value.value.diagramType !== DiagramType.Graph
   && record.value?.value.diagramType !== DiagramType.Graph)
+const firstVersion = computed(() => rows.value.find(v => v.number === 1))
+const liteSource = computed(() => (current.value?.value as { liteSource?: LiteSource } | undefined)?.liteSource)
+// The conversion writes version 1 as the app. A page copy duplicates the body
+// too, so a version 1 that a person wrote is not the conversion.
+const conversionNote = computed(() => {
+  if (!liteSource.value || !authors.value[firstVersion.value?.authorId ?? '']?.isApp) return undefined
+  const maker = authors.value[liteSource.value.authorId ?? '']?.name
+  return 'Converted from ZenUML Lite.' + (maker ? ` Created by ${maker}.` : '')
+})
 const changes = computed(() => {
   if (displayMode.value !== 'diff' || !baseline.value || !record.value || !hasCode.value) return undefined
   return versionChanges(getDiagramData(baseline.value.value), getDiagramData(record.value.value))
@@ -219,7 +229,9 @@ function append(batch: { versions: VersionInfo[], cursor?: string }) {
   }
   rows.value = [...byNumber.values()].sort((a, b) => b.number - a.number)
   cursor.value = batch.cursor
-  const ids = [...new Set(rows.value.map(v => v.authorId).filter(id => id && !(id in names.value)))]
+  const people = rows.value.map(v => v.authorId)
+  if (firstVersion.value && liteSource.value?.authorId) people.push(liteSource.value.authorId)
+  const ids = [...new Set(people.filter(id => id && !(id in authors.value)))]
   const request = generation
   for (let offset = 0; offset < ids.length; offset += 50) {
     void loadNames(ids.slice(offset, offset + 50), request)
@@ -228,7 +240,7 @@ function append(batch: { versions: VersionInfo[], cursor?: string }) {
 async function loadNames(ids: string[], request: number) {
   try {
     const result = await props.client.authors(ids)
-    if (request === generation) Object.assign(names.value, result)
+    if (request === generation) Object.assign(authors.value, result)
   } catch { /* A missing profile must not block the version list. */ }
 }
 

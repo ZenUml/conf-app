@@ -17,6 +17,15 @@ BLOCK when either is true:
   - one signature on >= MIN_TENANTS tenants is new, or spikes by the radar's
     ratio and delta.
 
+A BLOCK gets a second look with one known page's repeat opens counted once: a
+page with missing diagrams reports all of them again each time it is opened.
+Only missing content (load_custom_content_v2_missing, 404) is treated so, only
+on the one page of a real tenant with the most repeats, and only if that page
+already reported it in the 28 days before the release. Each different diagram on
+it still counts. A growth or spike finding stands only if it is still there; a
+new signature always stands. Known gap: a page that already missed content and
+gets worse with the release can pass.
+
 Prints one line starting `OK:` or `BLOCK:` (no tenant names) and exits 0 / 1.
 Exits 2 when Mixpanel cannot be queried; the caller treats that as BLOCK.
 """
@@ -96,11 +105,12 @@ def export(first_day, last_day, where, retries=4):
 
 
 def fetch_rows(variant, wins):
-    """Rows keyed [window, signature, tenant] -> {sum, count}, built by soak_aggregate.js."""
+    """Rows keyed [window, signature, tenant] -> {sum, count[, repeat]}, built by soak_aggregate.js."""
     first = dt.datetime.fromtimestamp(wins[-1][0] / 1000, dt.timezone.utc).date() - dt.timedelta(days=1)
     last = dt.datetime.fromtimestamp(wins[0][1] / 1000, dt.timezone.utc).date() + dt.timedelta(days=1)
     where = f'({radar.EXPORT_WHERE}) and properties["product_type"] == {json.dumps(variant)}'
-    opts = json.dumps({"variant": variant, "internal": radar.INTERNAL_DOMAINS, "windows": wins})
+    opts = json.dumps({"variant": variant, "internal": radar.INTERNAL_DOMAINS,
+                       "noTenant": sorted(radar.NO_TENANT), "windows": wins})
     stream = export(first, last, where)
     proc = subprocess.Popen(["node", os.path.join(HERE, "soak_aggregate.js"), opts],
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE)
@@ -134,15 +144,34 @@ def over_limit(total, base_totals):
     return total > TOTAL_RATIO * max(median, 1.0) and total - median >= TOTAL_MIN_DELTA
 
 
+def without_repeats(rows):
+    """The same rows with the known page's repeat opens counted once."""
+    out = []
+    for row in rows:
+        value, repeat = row["value"], row["value"].get("repeat", {"sum": 0, "count": 0})
+        out.append({"key": row["key"], "value": {"sum": value["sum"] - repeat["sum"], "count": value["count"] - repeat["count"]}})
+    return out
+
+
 def decide(rows):
     """(blocked, summary, findings) for rows keyed [window, signature, tenant]."""
+    findings, summary = judge(rows)
+    if findings and any("repeat" in row["value"] for row in rows):
+        once, once_summary = judge(without_repeats(rows))
+        findings = {kind: text for kind, text in findings.items() if kind[0] == "new" or kind in once}
+        summary += f"; with one page's repeat opens counted once: {once_summary}"
+    return bool(findings), summary, list(findings.values())
+
+
+def judge(rows):
+    """({(kind, signature): text}, summary): every rule applied once to these rows."""
     total, raw, tenants = aggregate(rows)
     weeks = range(1, GROWTH_WEEKS + 1)
     now_total = sum(n for (w, _), n in total.items() if w == 0)
     base_totals = [sum(n for (w, _), n in total.items() if w == week) for week in weeks]
     base_median = statistics.median(base_totals)
     exempt = ""
-    findings = []
+    findings = {}
     if over_limit(now_total, base_totals):
         # One real tenant re-sending what it already sent is not a release
         # regression (2026-12-09: one site's repeated 404 burst lifted the total
@@ -164,7 +193,7 @@ def decide(rows):
         mine = [sig for (tenant, sig) in known if tenant == top]
         without = [base - sum(pair.get((week, sig, top), 0.0) for sig in mine) for week, base in zip(weeks, base_totals)]
         if over_limit(now_total - by_tenant.get(top, 0.0), without):
-            findings.append(f"all errors {now_total:.0f} vs median {base_median:.0f}")
+            findings[("total", "")] = f"all errors {now_total:.0f} vs median {base_median:.0f}"
         else:
             exempt = f"; without one tenant's known errors ({hashlib.sha1(top.encode()).hexdigest()[:6]}): {now_total - by_tenant[top]:.0f} vs median {statistics.median(without):.0f}"
 
@@ -173,15 +202,15 @@ def decide(rows):
         history = [total.get((week, sig), 0.0) for week in weeks]
         if not any(total.get((week, sig)) for week in range(1, BASELINE_WEEKS + 1)):
             if received >= radar.NEW_MIN_RAW and n_tenants >= MIN_TENANTS and count >= NEW_MIN_EVENTS:
-                findings.append(f"new `{sig}` {count:.0f} events, {n_tenants} tenants")
+                findings[("new", sig)] = f"new `{sig}` {count:.0f} events, {n_tenants} tenants"
             continue
         median = statistics.median(history)
         if (received >= radar.MIN_RAW and n_tenants >= MIN_TENANTS and count > radar.SPIKE_RATIO * max(median, 1.0)
                 and count - median >= radar.SPIKE_MIN_DELTA):
-            findings.append(f"spike `{sig}` {count:.0f} vs median {median:.0f}, {n_tenants} tenants")
+            findings[("spike", sig)] = f"spike `{sig}` {count:.0f} vs median {median:.0f}, {n_tenants} tenants"
 
     summary = f"{now_total:.0f} errors in the soak window, baseline median {base_median:.0f} (weeks: {', '.join(f'{n:.0f}' for n in base_totals)}){exempt}"
-    return bool(findings), summary, findings
+    return findings, summary
 
 
 def main(argv=None):

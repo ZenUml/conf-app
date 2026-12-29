@@ -63,7 +63,7 @@ Title + Publish alone can save a **valid but empty** diagram. Toolbar text and v
 
 - Parent page: ZEN / `247136259` unless using an existing smoke page.
 - Set the **Confluence page title** per § Confluence page title (scratch pages) — include **product** + **datetime** + `(Graph)`.
-- Browse → search `graph` → select **Graph (DrawIO)** with correct app label for variant.
+- "Insert elements" dialog (formerly "Browse") → search `graph` → select **Graph (DrawIO)** with correct app label for variant.
 - Insert and wait **≥ 8s** for DrawIO shell (slow load is normal).
 
 ### 2. Fill title (outer iframe)

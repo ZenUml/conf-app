@@ -1,5 +1,7 @@
 // @vitest-environment node
 import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { insert, migratedSchema, openLocal, openMemory } from '../delete-site-data/fixture.mjs';
@@ -18,6 +20,8 @@ const NOW = Date.parse('2026-12-28T03:00:00Z'); // 14:00 in Melbourne
 /** One old installation on example-a, site A on record for it, and a licence of A that is older than the installation. */
 const evidence = (change = {}) => ({
   collectedAt: new Date(NOW).toISOString(),
+  licencesAt: new Date(NOW).toISOString(),
+  installListsAt: new Date(NOW).toISOString(),
   installs: [{ appId: 7, clientKey: 'tenant-1', clientDomain: 'example-a', addonKey: FULL, createdAt: '2025-06-10 08:00:00' }],
   tenants: [{ clientKey: 'tenant-1', baseUrl: 'https://example-a.atlassian.net/wiki' }],
   sites: [{ cloudId: A, clientDomain: 'example-a.atlassian.net' }],
@@ -132,7 +136,11 @@ function measured(db, figures = {}) {
 let db;
 beforeEach(async () => { db = openMemory().DB; await seed(db); });
 const quick = { sleep: async () => {}, clock: () => NOW };
-const planned = async (options) => makePlan(await collect(measured(db), { ...quick, ...options }), [licence(A, { addonKey: LITE })]);
+/** A plan whose three sources are all from the time of the collection, unless `times` says otherwise. */
+const planned = async ({ times, ...options } = {}) => {
+  const found = await collect(measured(db), { ...quick, ...options });
+  return makePlan({ ...found, licencesAt: found.collectedAt, installListsAt: found.collectedAt, ...times }, [licence(A, { addonKey: LITE })]);
+};
 
 describe('collecting the evidence', () => {
   it('reads what the plan needs, and no secret, title or body', async () => {
@@ -262,7 +270,11 @@ describe('recording the proof', () => {
   });
 
   it.each([
-    ['the plan is older than a day', async (plan) => { plan.collectedAt = '2026-12-26T00:00:00.000Z'; }, 'older than'],
+    ...['collectedAt', 'licencesAt', 'installListsAt'].flatMap((source) => [
+      [`${source} of the plan is older than a day`, async (plan) => { plan[source] = '2026-12-26T00:00:00.000Z'; }, `${source} is 2026-12-26`],
+      [`${source} of the plan is missing`, async (plan) => { delete plan[source]; }, `${source} is missing`],
+      [`${source} of the plan is in the future`, async (plan) => { plan[source] = '2027-01-01T00:00:00.000Z'; }, `${source} is 2027-01-01`],
+    ]),
     ['the installation has another number of diagrams', async () => { await insert(db, 'CustomContent', diagram('900', 7)[1]).run(); }, 'has 13 diagrams, the plan 12'],
     ['a row of the installation has another site', async () => { await db.prepare("UPDATE CustomContent SET cloudId = ? WHERE contentId = '105'").bind(B).run(); }, 'has 11 diagrams, the plan 12'],
     ['the plan names a Forge app', async (plan) => { plan.fills[0].appId = FORGE; }, 'appId'],
@@ -318,8 +330,38 @@ describe('recording the proof', () => {
       expect(await reviewed()).toEqual([[7, BATCH]]);
     });
 
+    it.each(['collectedAt', 'licencesAt', 'installListsAt'])('with the time of its oldest source: %s', async (oldest) => {
+      const early = new Date(NOW - 3_600_000).toISOString();
+      await run(fill, { plan: await planned({ times: { [oldest]: early } }), execute: true });
+      expect(await proofs()).toMatchObject([{ evidenceAt: early, reviewedAt: early }]);
+      await run(review, { plan: await planned(), execute: true });
+      expect(await reviewed()).toEqual([[7, BATCH]]);
+      await run(review, { plan: await planned({ times: { [oldest]: early } }), execute: true });
+      expect(await reviewed()).toEqual([[7, early]]);
+    });
+
+    it('but an installation whose diagrams are all deleted neither stops it nor gets a new date', async () => {
+      const plan = await planned();
+      plan.fills.push({ appId: 8, cloudId: B, diagrams: 1, proof: 'license' });
+      await run(fill, { plan, execute: true });
+      await db.prepare('DELETE FROM CustomContent WHERE appId = 7').bind().run();
+      await db.prepare('DELETE FROM DiagramAudience').bind().run();
+      const next = await planned(later(1));
+      next.held = [];
+      next.fills.push({ appId: 8, cloudId: B, diagrams: 1, proof: 'license' });
+      expect((await run(review, { plan: next, execute: true, ...later(1) })).result).toEqual({ executed: true, reviewed: 1, contradicted: [] });
+      expect(await reviewed()).toEqual([[7, BATCH], [8, new Date(NOW + DAY).toISOString()]]);
+      expect((await run(check, later(1))).result).toMatchObject({ ok: true, installs: [{ appId: 7, expected: 12, empty: 0, filled: 0 }, { appId: 8 }] });
+    });
+
+    it('but an installation that is no longer on record stops it', async () => {
+      await run(fill, { plan: await planned(), execute: true });
+      await db.prepare('DELETE FROM AppInstance WHERE appId = 7').bind().run();
+      await expect(run(review, { plan: await planned(), execute: true })).rejects.toThrow('not in the plan');
+    });
+
     it('but not from evidence that is older than a day', async () => {
-      await expect(run(review, { plan: await planned(), execute: true, ...later(2) })).rejects.toThrow('older than');
+      await expect(run(review, { plan: await planned(), execute: true, ...later(2) })).rejects.toThrow('evidence of the last day');
     });
   });
 
@@ -366,7 +408,26 @@ describe('the first trial wrote CustomContent.cloudId', () => {
     expect((await run(check)).result).toMatchObject({ ok: true, installs: [{ appId: 7, empty: 12, filled: 0 }] });
   });
 
+  it('an installation that the trial started twice is converted like all others', async () => {
+    const twice = [lines[0], lines[1], lines[0]];
+    await trial();
+    const plan = await planned({ trial: twice });
+    expect(plan.fills).toMatchObject([{ appId: 7, diagrams: 12 }]);
+    await run(fill, { plan, execute: true });
+    const saved = [];
+    const { result } = await run(clearColumn, { lines: twice, backup: (line) => saved.push(line), execute: true });
+    expect(result.installs).toEqual([{ appId: 7, expected: 12, filled: 0, empty: 12 }]);
+    expect(saved).toHaveLength(1);
+  });
+
+  it('two sites for one installation in the record stay two, so nothing is cleared', async () => {
+    await trial();
+    await prove();
+    await expect(run(clearColumn, { lines: [...lines, { ...lines[0], cloudId: B }], execute: true })).rejects.toThrow('Installation 7');
+  });
+
   it.each([
+    ['has a proof with a review date in the future', async () => { await prove(); await db.prepare('UPDATE ConnectSiteProof SET reviewedAt = ?1').bind('2030-01-01T00:00:00.000Z').run(); }],
     ['has no proof', async () => {}],
     ['has a revoked proof', async () => { await prove(); await run(undo, { batch: BATCH, execute: true }); }],
     ['has a proof that the last plan contradicts', async () => { await prove(); await db.prepare('UPDATE ConnectSiteProof SET reviewedAt = NULL').bind().run(); }],
@@ -422,7 +483,7 @@ it('works on a local D1, with the figures that D1 itself returns', async () => {
     const before = await allRows(env.DB);
     const lines = [{ event: 'started', appId: 7, cloudId: A, diagrams: 12 }];
     await env.DB.prepare('UPDATE CustomContent SET cloudId = ?1 WHERE appId = 7').bind(A).run();
-    const plan = makePlan(await collect(env.DB, { ...quick, trial: lines }), [licence(A, { addonKey: LITE })]);
+    const plan = makePlan({ ...await collect(env.DB, { ...quick, trial: lines }), licencesAt: BATCH, installListsAt: BATCH }, [licence(A, { addonKey: LITE })]);
     const options = { db: env.DB, record: () => {}, backup: () => {}, maxDiagrams: 1000, execute: true, ...quick };
     expect(await fill({ ...options, plan })).toMatchObject({ executed: true, installs: 1, diagrams: 12 });
     expect(await review({ ...options, plan })).toMatchObject({ reviewed: 1 });
@@ -442,4 +503,45 @@ it('the command line reads and writes nothing without its flags', () => {
   expect(() => cli('fill', '--execute')).toThrow('--max-diagrams');
   expect(() => cli('undo', '--execute')).toThrow('--batch');
   expect(() => cli('nonsense')).toThrow('Usage');
+});
+
+describe('the plan command', () => {
+  let home;
+  let files;
+  beforeEach(() => {
+    home = mkdtempSync(join(tmpdir(), 'connect-plan-'));
+    files = { folder: join(home, '.local/share/zenuml/connect-diagram-sites'), lists: join(home, '.claude/cache/forge-installs'), licences: join(home, 'licences.json') };
+    for (const folder of [files.folder, files.lists]) mkdirSync(folder, { recursive: true });
+    writeFileSync(join(files.folder, 'evidence.json'), JSON.stringify(evidence()));
+    writeFileSync(files.licences, JSON.stringify([licence()]));
+    const { products } = JSON.parse(readFileSync(join(import.meta.dirname, '../../.claude/skills/customer-data/products.json'), 'utf8'));
+    products.filter((product) => product.conf_app).forEach(({ key, forge_app_id: app_id }, i) => {
+      const list = (hour, more) => writeFileSync(join(files.lists, `${key}-${hour}.json`), JSON.stringify({ app_id, product: key, queried_at: `2026-12-28T0${hour}:00:00Z`, read_status: 'ok', total_count: 0, rows: [], ...more }));
+      list(1);
+      // The first product has no complete list from 02:00.
+      list(2, i === 0 ? { total_count: 5 } : {});
+    });
+    return () => rmSync(home, { recursive: true, force: true });
+  });
+  const plan = (savedAt) => {
+    utimesSync(files.licences, new Date(savedAt), new Date(savedAt));
+    execFileSync(process.execPath, [join(import.meta.dirname, 'cli.mjs'), 'plan', '--licenses', files.licences], { encoding: 'utf8', stdio: 'pipe', env: { PATH: process.env.PATH, HOME: home } });
+    return JSON.parse(readFileSync(join(files.folder, 'plan.json'), 'utf8'));
+  };
+
+  it('saves when the licence export was saved, and the oldest of the last complete install lists', () => {
+    expect(plan('2026-12-28T02:30:00.000Z')).toMatchObject({ collectedAt: BATCH, licencesAt: '2026-12-28T02:30:00.000Z', installListsAt: '2026-12-28T01:00:00.000Z' });
+  });
+
+  it('refuses a licence export that is older than the one of the last plan', () => {
+    plan('2026-12-28T02:30:00.000Z');
+    expect(() => plan('2026-12-28T02:29:00.000Z')).toThrow('older than');
+    expect(plan('2026-12-28T02:30:00.000Z').licencesAt).toBe('2026-12-28T02:30:00.000Z');
+  });
+
+  it('has no time for the install lists when a product has no complete list', () => {
+    rmSync(files.lists, { recursive: true });
+    mkdirSync(files.lists);
+    expect(plan('2026-12-28T02:30:00.000Z').installListsAt).toBeNull();
+  });
 });

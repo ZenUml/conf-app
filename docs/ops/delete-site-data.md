@@ -28,7 +28,7 @@ It runs on the owner's computer after the daily job that saves the [install list
 
 - **Day 80, not 90.** The first list without the site is up to a day later than the uninstall, more when lists are missing. The other 10 days are for that and for failed runs.
 - **No separate state.** Each run works out from the saved lists since when a site is gone from all four products. A new installation starts the time again. A missing or incomplete list neither starts it again nor proves an uninstall. A site can install and uninstall again while lists are missing, so an installation or saved diagram in D1 later than the first list without the site stops the deletion.
-- **The limit.** More than 10 due sites on one day is far above the usual number, so it points to a wrong list. `--execute --expected <number>` passes a larger number once, only when exactly that many are due. The sites that were already gone when the lists began are all due on about 2027-03-13 and need it.
+- **The limit.** More than 10 due sites on one day is far above the usual number, so it points to a wrong list. `--execute --expected <number>` passes a larger number once, only when exactly that many are due. The sites that were already gone when the lists began are all due on about 2027-03-13 and need it. So do more than 10 finished sites that got a [proof for old Connect diagrams](connect-diagram-sites.md#steps-for-a-run) at once: until then no site is deleted.
 - **What a deletion needs:** `CLOUDFLARE_ACCOUNT_ID` and a `CLOUDFLARE_API_TOKEN` that can edit D1, Workers KV and R2. `FORGE_EMAIL` and `FORGE_API_TOKEN` come from the environment or `.env.forge.local`.
 
 ## Production reads

@@ -63,13 +63,22 @@ What can still be wrong:
 
 ## A proof does not last
 
-New evidence can contradict a proof, so each proof has a review date, `reviewedAt`: the time of the evidence of the last plan that confirmed it.
+New evidence can contradict a proof, so each proof has a review date, `reviewedAt`: the time of the evidence of the last plan that confirmed it. That is the time of the oldest of three sources, which `plan` saves:
+
+| In the plan | Source | Time |
+|---|---|---|
+| `collectedAt` | Production D1 | When `collect --read` started |
+| `licencesAt` | Marketplace licence export | When the file was saved. The export has no time inside, so do not copy or save an old file again |
+| `installListsAt` | Saved Forge install lists | The last complete list of each product; the oldest of these |
+
+`fill --execute` and `review` refuse a plan when one of these is missing, older than a day or in the future. `plan` refuses a licence export that is older than the one of the last plan.
 
 | Case | Result |
 |---|---|
 | `fill --execute` or `review --execute`, and the plan names the same site | The proof gets the time of the new evidence |
+| All diagrams of the installation are deleted already | Nothing: the proof stays until its site is finished |
 | The plan holds the installation, names another site, does not have it, or counts more diagrams | The command removes the review date, stops with an error that names the installations, and records nothing new. Find the reason; then `undo`, or plan again |
-| The review date is empty or older than 3 days, or the proof is from an older rule | The deletion tool keeps the diagrams: `backfill-not-reviewed` |
+| The review date is empty, damaged, older than 3 days or in the future, or the proof is from an older rule | The deletion tool keeps the diagrams: `backfill-not-reviewed` |
 | The proof was revoked | `fill` does not record the same installation for the same site again and says so. `--prove-again <number>` allows it for one installation |
 
 So review the proofs on the day of a deletion: `collect --read`, a fresh licence export, `plan`, `review --execute`.
@@ -123,8 +132,9 @@ A fill writes no diagram row, so SQLite does not write a diagram body again.
 1. `collect --read`, a fresh licence export, `plan`. Look at the totals and the held reasons.
 2. Check a sample of the planned installations by hand before the first write.
 3. `fill --app-id <number> --execute --max-diagrams 200` for a few installations, our own first (repeat `--app-id`), then `check`.
-4. Repeat with a larger limit. The same command continues with the installations that have no valid proof; collect again when the evidence is a day old.
-5. After each run, `check` must report `ok: true`: each installation has the number of diagrams it had when it was proven, no other site viewed one, and the last plan did not contradict it.
+4. **Before you prove many installations of sites that are finished already,** look at the [limit of 10 due sites](delete-site-data.md#the-daily-run). Each of these sites is due again at once, and with more than 10 the daily run stops for all sites. Fill at most 10 sites, wait until they are deleted, then fill the next; or start the daily run once with `--execute --expected <number>`.
+5. Repeat with a larger limit. The same command continues with the installations that have no valid proof; collect again when the evidence is a day old.
+6. After each run, `check` must report `ok: true`: each installation has the number of diagrams it had when it was proven, no other site viewed one, and the last plan did not contradict it. An installation whose diagrams are all deleted is also OK.
 
 One wrong site is enough reason to revoke its whole batch.
 

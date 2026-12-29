@@ -47,6 +47,12 @@ function groups(diagrams, size) {
   return lists;
 }
 
+/** The installations in the record of the first trial, each once: a run that continued after a stop recorded its start again. */
+export function startedIn(lines) {
+  const started = lines.filter(({ event }) => event === 'started');
+  return [...new Map(started.map(({ appId, cloudId, diagrams }) => [`${appId} ${cloudId}`, { appId, cloudId, diagrams }])).values()];
+}
+
 /** `trial` is the record of the first trial: the rows with the cloudId that it wrote belong to their installation too. */
 export async function collect(db, { trial = [], clock = Date.now, sleep } = {}) {
   const run = careful(db, { pause: 1000, clock, sleep });
@@ -55,7 +61,7 @@ export async function collect(db, { trial = [], clock = Date.now, sleep } = {}) 
   const tenants = (await pages(run, QUERIES.tenants)).map(({ clientKey, baseUrl }) => ({ clientKey, baseUrl }));
   const sites = [...await pages(run, QUERIES.siteDomains), ...(await pages(run, QUERIES.installationDomains)).map((row) => ({ ...row, cloudId: siteOf(row.context) }))]
     .filter(({ clientDomain }) => clientDomain).map(({ installationId, cloudId, clientDomain }) => ({ ...(installationId && { installationId }), cloudId, clientDomain }));
-  const filled = trial.filter(({ event }) => event === 'started');
+  const filled = startedIn(trial);
   const pairsOf = (appIds) => JSON.stringify([...appIds.map((appId) => [appId, null]), ...filled.filter(({ appId }) => appIds.includes(appId)).map(({ appId, cloudId }) => [appId, cloudId])]);
   const count = new Map();
   for (let i = 0; i < installs.length; i += 50) {

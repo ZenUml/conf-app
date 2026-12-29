@@ -45,8 +45,12 @@ export function withListedSites(sites, listed) {
   }), ...domains.values()];
 }
 
-/** `licences` are rows of the Marketplace licence export, of any app: each also says which site has a domain. */
-export function makePlan({ collectedAt, installs, tenants, sites, diagrams, views }, licences) {
+/**
+ * `licences` are rows of the Marketplace licence export, of any app: each also says which site has a domain. The plan keeps
+ * the time of each source: `collectedAt` of the database, `licencesAt` and `installListsAt`. `empty` are the installations
+ * without diagrams.
+ */
+export function makePlan({ collectedAt, licencesAt, installListsAt, installs, tenants, sites, diagrams, views }, licences) {
   for (const { appId } of installs) requireConnectApp(appId);
   const hosts = [
     ...installs.map(({ clientKey, clientDomain }) => [clientKey, normalizeDomain(clientDomain)]),
@@ -79,9 +83,10 @@ export function makePlan({ collectedAt, installs, tenants, sites, diagrams, view
   const count = new Map(diagrams.map((row) => [row.appId, row.diagrams]));
   const fills = [];
   const held = [];
+  const empty = [];
   for (const install of installs.toSorted((a, b) => a.appId - b.appId)) {
     const n = count.get(install.appId) ?? 0;
-    if (n === 0) continue;
+    if (n === 0) { empty.push(install.appId); continue; }
     const { reason, ...fill } = decide(install);
     if (reason) held.push({ appId: install.appId, reason, diagrams: n });
     else fills.push({ appId: install.appId, diagrams: n, ...fill });
@@ -89,7 +94,7 @@ export function makePlan({ collectedAt, installs, tenants, sites, diagrams, view
   const total = (rows) => ({ installs: rows.length, diagrams: rows.reduce((sum, row) => sum + row.diagrams, 0) });
   const reasons = [...new Set(held.map(({ reason }) => reason))].toSorted();
   return {
-    collectedAt, fills, held,
+    collectedAt, licencesAt, installListsAt, fills, held, empty,
     totals: { ...total([...fills, ...held]), fill: total(fills), held: Object.fromEntries(reasons.map((reason) => [reason, total(held.filter((row) => row.reason === reason))])) },
   };
 }

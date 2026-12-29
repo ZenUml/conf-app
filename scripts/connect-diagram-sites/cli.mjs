@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /** Gives the diagrams of old Connect installations their site. Changes nothing without --execute. See docs/ops/connect-diagram-sites.md. */
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -54,10 +54,12 @@ function oneApp(ids = []) {
   return ids.length === 0 ? undefined : number(ids[0], '--app-id');
 }
 
-/** The rows of all saved Forge install lists. */
+/** The rows of all saved Forge install lists, and the time of the oldest among the last complete lists of the products. */
 async function listed() {
   const { readInstallHistory } = await import('../delete-site-data/installs.mjs');
-  return Object.values(readInstallHistory(INSTALL_LISTS)).flat().flatMap((list) => list.rows);
+  const products = Object.values(readInstallHistory(INSTALL_LISTS));
+  const last = products.map((lists) => Math.max(0, ...lists.filter(({ complete }) => complete).map(({ at }) => at)));
+  return { rows: products.flat().flatMap((list) => list.rows), installListsAt: last.every((at) => at > 0) ? new Date(Math.min(...last)).toISOString() : null };
 }
 
 const COMMANDS = {
@@ -73,7 +75,12 @@ const COMMANDS = {
   async plan({ licenses }) {
     if (!licenses) throw new Error('--licenses needs a file.');
     const evidence = readJson(file('evidence.json'));
-    const plan = makePlan({ ...evidence, sites: withListedSites(evidence.sites, await listed()) }, readJson(licenses));
+    const { rows, installListsAt } = await listed();
+    // The export has no time inside, so this is when its file was saved.
+    const licencesAt = statSync(licenses).mtime.toISOString();
+    const before = existsSync(file('plan.json')) ? readJson(file('plan.json')).licencesAt : undefined;
+    if (before > licencesAt) throw new Error(`This licence export is from ${licencesAt}, older than the one of the last plan, ${before}. Use the newest export.`);
+    const plan = makePlan({ ...evidence, licencesAt, installListsAt, sites: withListedSites(evidence.sites, rows) }, readJson(licenses));
     save('plan.json', plan);
     console.log(JSON.stringify(plan.totals, null, 2));
   },

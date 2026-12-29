@@ -80,7 +80,7 @@ const BACKFILLED_REASON = `CASE
   WHEN p.appId IN ${installationsWith('SELECT 1 FROM DiagramAudience a WHERE a.customContentId = c.contentId AND a.cloudId <> ?1')} THEN 'backfill-audience-differs'
   WHEN p.appId IN ${installationsWith('SELECT 1 FROM CustomContentVersion v WHERE v.contentId = c.contentId AND v.appId = c.appId AND v.savedCloudId <> ?1')} THEN 'backfill-version-site-differs'
   WHEN c.savedCloudId IS NOT NULL THEN 'backfill-saved'
-  WHEN (p.rule = '${RULE}' AND unixepoch(p.reviewedAt) >= unixepoch('now', '-3 days')) IS NOT TRUE THEN 'backfill-not-reviewed'
+  WHEN (p.rule = '${RULE}' AND unixepoch(p.reviewedAt) BETWEEN unixepoch('now', '-3 days') AND unixepoch('now')) IS NOT TRUE THEN 'backfill-not-reviewed'
 END`;
 const provenLater = (columns) => `(SELECT ${columns} ${BACKFILLED} AND ${BACKFILLED_REASON} IS NULL)`;
 

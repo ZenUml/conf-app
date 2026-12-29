@@ -73,6 +73,8 @@ describe('an old diagram stays', () => {
   const ago = (days) => new Date(Date.now() - days * 86_400_000).toISOString();
   it.each([
     ['a plan last confirmed the proof more than 3 days ago', 'reviewedAt', ago(3.1)],
+    ['the review date is in the future', 'reviewedAt', ago(-1)],
+    ['the review date is damaged', 'reviewedAt', 'x'],
     ['the last plan contradicts the proof', 'reviewedAt', null],
     ['the proof is from an older rule', 'rule', 'connect-1'],
   ])('when %s', async (_name, column, value) => {

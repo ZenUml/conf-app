@@ -6,6 +6,7 @@
  * cloudId that the first trial of this tool wrote there, before the table existed.
  */
 import { careful } from './careful.mjs';
+import { startedIn } from './evidence.mjs';
 import { CLOUD_ID, requireConnectApp, RULE } from './plan.mjs';
 
 const DAY = 86_400_000;
@@ -32,8 +33,15 @@ function requireInstall({ appId, cloudId }) {
   if (!CLOUD_ID.test(cloudId)) throw new Error('A cloudId is damaged.');
 }
 
-function requireFresh({ collectedAt }, clock) {
-  if (!(clock() - Date.parse(collectedAt) <= DAY)) throw new Error('The evidence of the plan is older than a day. Collect it again.');
+const isOfLastDay = (at, now) => now - Date.parse(at) >= 0 && now - Date.parse(at) <= DAY;
+
+/** The time of the oldest source of the plan. Throws unless each source has a time in the last day. */
+function evidenceTime(plan, clock) {
+  const sources = ['collectedAt', 'licencesAt', 'installListsAt'].map((name) => [name, plan[name]]);
+  for (const [name, at] of sources) {
+    if (!isOfLastDay(at, clock())) throw new Error(`The plan needs evidence of the last day, but its ${name} is ${at ?? 'missing'}. Collect the evidence, save a new licence export and new install lists, and plan again.`);
+  }
+  return new Date(Math.min(...sources.map(([, at]) => Date.parse(at)))).toISOString();
 }
 
 /** Why the plan contradicts a valid proof, or undefined when it names the same site. */
@@ -47,16 +55,17 @@ function contradiction({ appId, cloudId, diagrams }, { fills, held }) {
 /**
  * Compares each valid proof with the plan. With `execute` a proof that the plan confirms gets the time of its evidence as
  * review date, and one that the plan contradicts loses its review date, so the deletion tool stops using it; then it throws.
+ * A proof whose diagrams are all deleted is left alone: it stays until its site is finished.
  */
-async function reviewWith(run, { plan, execute }) {
+async function reviewWith(run, { plan, evidenceAt, execute }) {
   const valid = await run(ALL_VALID, []);
-  const reviews = valid.map(({ appId, batch, ...row }) => ({ appId, batch, reason: contradiction({ appId, ...row }, plan) }));
+  const reviews = valid.filter(({ appId }) => !plan.empty.includes(appId)).map(({ appId, batch, ...row }) => ({ appId, batch, reason: contradiction({ appId, ...row }, plan) }));
   const contradicted = reviews.filter(({ reason }) => reason);
   const confirmed = reviews.filter(({ reason }) => !reason);
   if (execute) {
     const set = (rows, at, rule) => run(REVIEWED, [JSON.stringify(rows.map(({ appId }) => appId)), at, rule]);
     if (contradicted.length > 0) await set(contradicted, null, null);
-    if (confirmed.length > 0) await set(confirmed, plan.collectedAt, RULE);
+    if (confirmed.length > 0) await set(confirmed, evidenceAt, RULE);
     if (contradicted.length > 0) {
       const list = contradicted.map(({ appId, reason, batch }) => `${appId} (${reason}; batch ${batch})`).join(', ');
       throw new Error(`The plan contradicts the valid proof of these installations: ${list}. The deletion tool does not use these proofs now. Find the reason, then revoke them with undo or plan again.`);
@@ -68,8 +77,8 @@ async function reviewWith(run, { plan, execute }) {
 /** Reviews each valid proof with a new plan and records nothing new. Without `execute` it only reads. */
 export async function review({ db, plan, execute = false, clock = Date.now, sleep }) {
   plan.fills.forEach(requireInstall);
-  requireFresh(plan, clock);
-  const { reviewed, contradicted } = await reviewWith(careful(db, { pause: PAUSE, clock, sleep }), { plan, execute });
+  const evidenceAt = evidenceTime(plan, clock);
+  const { reviewed, contradicted } = await reviewWith(careful(db, { pause: PAUSE, clock, sleep }), { plan, evidenceAt, execute });
   return { executed: execute, reviewed, contradicted };
 }
 
@@ -84,9 +93,9 @@ export async function fill({ db, plan, appIds, proveAgain = [], maxDiagrams, exe
   const fills = plan.fills.filter(({ appId }) => !appIds || appIds.includes(appId));
   if (appIds && fills.length !== new Set(appIds).size) throw new Error('An installation is not in the plan.');
   if (!execute) return { executed: false, installs: fills.length, diagrams: sum(fills) };
-  requireFresh(plan, clock);
+  const evidenceAt = evidenceTime(plan, clock);
   const run = careful(db, { pause: PAUSE, clock, sleep });
-  const { valid } = await reviewWith(run, { plan, execute });
+  const { valid } = await reviewWith(run, { plan, evidenceAt, execute });
   const revoked = await run(REVOKED, []);
   const wasRevoked = ({ appId, cloudId }) => revoked.some((row) => row.appId === appId && row.cloudId === cloudId);
   const result = { executed: true, batch: new Date(clock()).toISOString(), installs: 0, diagrams: 0, revokedBefore: [] };
@@ -96,7 +105,7 @@ export async function fill({ db, plan, appIds, proveAgain = [], maxDiagrams, exe
     const [{ empty, filled }] = await run(COUNT, [appId, cloudId]);
     if (empty + filled !== diagrams) throw new Error(`Installation ${appId} has ${empty + filled} diagrams, the plan ${diagrams}. Collect the evidence again.`);
     if (result.diagrams + diagrams > maxDiagrams) return { ...result, stopped: `The limit of ${maxDiagrams} diagrams is reached.` };
-    await run(ADD, [appId, cloudId, diagrams, RULE, proof, plan.collectedAt, result.batch]);
+    await run(ADD, [appId, cloudId, diagrams, RULE, proof, evidenceAt, result.batch]);
     result.installs += 1;
     result.diagrams += diagrams;
   }
@@ -113,7 +122,10 @@ export async function undo({ db, batch, appId = null, execute = false, clock = D
   return { executed: execute, installs: rows.length, diagrams: sum(rows) };
 }
 
-/** Compares each valid proof with the diagrams of its installation now. A view at another site, or no review date, contradicts the proof. */
+/**
+ * Compares each valid proof with the diagrams of its installation now. A view at another site, or no review date, contradicts
+ * the proof. An installation whose diagrams are all deleted is OK.
+ */
 export async function check({ db, clock = Date.now, sleep }) {
   const run = careful(db, { pause: PAUSE, clock, sleep });
   const installs = [];
@@ -121,7 +133,7 @@ export async function check({ db, clock = Date.now, sleep }) {
     const [{ empty, filled, viewedElsewhere }] = await run(COUNT_AND_VIEWS, [appId, cloudId]);
     installs.push({ appId, batch, reviewedAt, expected, empty, filled, viewedElsewhere });
   }
-  return { ok: installs.every(({ reviewedAt, expected, empty, filled, viewedElsewhere }) => reviewedAt && empty + filled === expected && viewedElsewhere === 0), installs };
+  return { ok: installs.every(({ reviewedAt, expected, empty, filled, viewedElsewhere }) => empty + filled === 0 || (reviewedAt && empty + filled === expected && viewedElsewhere === 0)), installs };
 }
 
 /**
@@ -130,7 +142,7 @@ export async function check({ db, clock = Date.now, sleep }) {
  * the first write. Always counts at the end.
  */
 export async function clearColumn({ db, lines, record, backup, appId: only, execute = false, batchSize = 50, clock = Date.now, sleep }) {
-  const trial = lines.filter(({ event, appId }) => event === 'started' && (only === undefined || appId === only));
+  const trial = startedIn(lines).filter(({ appId }) => only === undefined || appId === only);
   trial.forEach(requireInstall);
   const run = careful(db, { pause: PAUSE, clock, sleep });
   const installs = [];
@@ -138,7 +150,7 @@ export async function clearColumn({ db, lines, record, backup, appId: only, exec
     const valid = await run(ALL_VALID, []);
     for (const { appId, cloudId } of trial) {
       const proof = valid.find((row) => row.appId === appId && row.cloudId === cloudId && row.rule === RULE);
-      if (!proof || !(clock() - Date.parse(proof.reviewedAt) <= DAY)) throw new Error(`Installation ${appId} has no valid proof for this site from a plan of the last day. Fill it first. Nothing was cleared.`);
+      if (!proof || !isOfLastDay(proof.reviewedAt, clock())) throw new Error(`Installation ${appId} has no valid proof for this site from a plan of the last day. Fill it first. Nothing was cleared.`);
     }
     for (const { appId, cloudId } of trial) {
       const contentIds = (await run(TRIAL_IDS, [appId, cloudId])).map(({ contentId }) => contentId);

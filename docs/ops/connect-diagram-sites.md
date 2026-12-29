@@ -4,7 +4,7 @@ Diagrams that the Connect apps saved have a numeric `appId` and no `cloudId`, so
 
 **No command writes to production without `--execute`, and that needs the owner's approval for each run.** No command deletes anything.
 
-**The table comes from migration `0055_connect_site_proof.sql`.** Production gets it with the normal release; never create it by hand. Without the table the daily deletion run fails and deletes nothing, so this version of the tools must not be merged before the table is on production.
+**The table comes from migration `0055_connect_site_proof.sql`.** Staging and production have it. Never create it by hand: a new environment gets it from the migrations. Without the table the daily deletion run fails and deletes nothing.
 
 ```bash
 node scripts/connect-diagram-sites/cli.mjs collect                       # prints the statements; reads nothing

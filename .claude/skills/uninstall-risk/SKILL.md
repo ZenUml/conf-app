@@ -68,8 +68,24 @@ schedule. It was checked for Lite only; do not apply it to other apps without th
 Every Lite macro on a site shows a one-row notice ("This diagram may stop displaying around
 <date> …", Figma 06.23) while `KV_FEATURE_FLAGS` holds
 `lite-licence-inactive:<cloudId>` = `{"predictedUninstall":"YYYY-MM-DD"}`. `/api/space-status`
-reads it; every Lite macro render already makes that call. The patrol keeps the key in step with
-the **At risk** list:
+reads it; every Lite macro render already makes that call.
+
+**One writer at a time**, set by `LITE_NOTICE_WRITE` in `workers/first-touch/wrangler.toml`:
+
+| Value | Who keeps the production keys |
+|---|---|
+| not `"1"` (current) | the patrol, with the script below. The worker only logs counts (`lite_licence_notice`) |
+| `"1"` | the `conf-first-touch` worker, daily (`workers/first-touch/liteNotice.ts`). Do not run `put` / `delete` on production |
+
+Never both. The worker reads the Lite install list itself and applies the **At risk** rule by cloudId: it writes
+installed sites, deletes keys of sites that are active or no longer installed, and changes nothing when the list or
+the licence export is incomplete. Each key also expires 14 whole days after its date (or after today), as a backstop.
+A site without a key gets one only when its licence ended at most 14 days ago (a reinstall shows its new licence
+about a day late), so the worker never adds the key of an older site: use `put` for that before the switch. To switch, merge the value change (CI deploys the worker);
+to switch back, set `"0"` and merge. Keys then stay: the worker's ones expire by themselves, and the patrol must
+delete those of reactivated sites and refresh the rest (the script writes no expiry).
+
+Until the switch, the patrol keeps the key in step with the **At risk** list:
 
 ```bash
 S=.claude/skills/uninstall-risk/scripts/lite_licence_inactive_kv.py

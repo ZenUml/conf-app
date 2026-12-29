@@ -155,6 +155,19 @@ describe('targeted survey page-banner eligibility', () => {
     expect(boundary.remote).toHaveBeenCalledExactlyOnceWith('/api/targeted-survey', 'GET');
   });
 
+  it('passes on only the fixed pending read names', async () => {
+    vi.stubEnv('PRODUCT_TYPE', 'lite');
+    const assignment = { arm: 'welcome', experiment: 'lite-welcome-v1', expires_at: '2099-01-01T00:00:00Z' };
+    boundary.remote.mockResolvedValueOnce({ survey: null, WELCOME_SKIP: {
+      reason: 'pilot_verification_timeout', assignment, pending: ['full_status', 'other'],
+    } });
+    const observe = vi.fn();
+    expect(await loadTargetedSurvey(observe)).toBeNull();
+    expect(observe).toHaveBeenCalledExactlyOnceWith({
+      reason: 'pilot_verification_timeout', pilot: assignment, pendingReads: ['full_status'],
+    });
+  });
+
   it('keeps distinct missing assignment, control, eligible survey, malformed and transport results', async () => {
     vi.stubEnv('PRODUCT_TYPE', 'lite');
     const control = { arm: 'control', experiment: 'lite-welcome-v1', expires_at: '2099-01-01T00:00:00Z' };

@@ -18,8 +18,8 @@ crons = ["0 23 * * *"]
 REPORT_TO = "peng@zenuml.com"
 WINDOW_DAYS = "3"
 # "1" = this worker writes and deletes the `lite-licence-inactive:` keys (liteNotice.ts); anything else only logs
-# counts. Before setting it, stop writing them with the uninstall-risk script.
-LITE_NOTICE_WRITE = "0"
+# counts. Do not also write them with the uninstall-risk script; to fall back to it, set "0" and deploy first.
+LITE_NOTICE_WRITE = "1"
 
 # Production KV_FEATURE_FLAGS (wrangler-prod.toml); this worker owns the `first-touch:` and `insert-hint:site:` prefixes,
 # and `lite-licence-inactive:` while LITE_NOTICE_WRITE is "1".

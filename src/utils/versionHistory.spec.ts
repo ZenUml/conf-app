@@ -106,9 +106,11 @@ describe('Confluence version reads', () => {
     expect(api.request).not.toHaveBeenCalled()
     api.request.mockResolvedValue({ results: [
       { accountId, displayName: 'Example Author', publicName: 'Example' },
-      { accountId: 'account-2', publicName: 'Another Author' },
+      { accountId: 'account-2', publicName: 'Another Author', accountType: 'app' },
     ] })
-    expect(await history.authors([accountId, 'account-2'])).toEqual({ [accountId]: 'Example Author', 'account-2': 'Another Author' })
+    expect(await history.authors([accountId, 'account-2'])).toEqual({
+      [accountId]: { name: 'Example Author', isApp: false }, 'account-2': { name: 'Another Author', isApp: true },
+    })
     expect(api.request.mock.calls).toEqual([['/api/v2/users-bulk', 'POST', { accountIds: [accountId, 'account-2'] }]])
   })
 

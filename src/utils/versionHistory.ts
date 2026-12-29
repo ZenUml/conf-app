@@ -20,6 +20,10 @@ export interface VersionInfo {
   authorId: string
   message?: string
 }
+export interface VersionAuthor {
+  name?: string
+  isApp: boolean
+}
 export interface RestoreReceipt {
   contentId: string
   previous: number
@@ -29,7 +33,7 @@ export interface RestoreReceipt {
 export interface HistoryClient {
   read(version?: number): Promise<ICustomContentV2>
   list(cursor?: string): Promise<{ versions: VersionInfo[], cursor?: string }>
-  authors(ids: string[]): Promise<Record<string, string>>
+  authors(ids: string[]): Promise<Record<string, VersionAuthor>>
   canRestore(current: ICustomContentV2): Promise<boolean>
   restore(selected: number, expected: number, comment?: string): Promise<RestoreReceipt>
 }
@@ -108,7 +112,7 @@ export function versionHistory(id: string, readOnly = false): HistoryClient {
     },
     async authors(accountIds) {
       const users = await fetchUsersByAccountId(api, accountIds)
-      return Object.fromEntries(Array.from(users, ([id, user]) => [id, user.displayName || user.publicName || 'Unknown author']))
+      return Object.fromEntries(Array.from(users, ([id, user]) => [id, { name: user.displayName || user.publicName, isApp: user.accountType === 'app' }]))
     },
     async restore(selected, expected, comment) {
       if (readOnly || !validNumber(selected) || !validNumber(expected) || selected >= expected) throw new VersionHistoryError('denied')

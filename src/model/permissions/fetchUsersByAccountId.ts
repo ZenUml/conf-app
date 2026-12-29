@@ -3,6 +3,8 @@ interface ConfluenceUserSummary {
   displayName?: string;
   publicName?: string;
   accountStatus?: string;
+  /** 'app' for an app account. */
+  accountType?: string;
 }
 
 /** Confluence bulk profile lookup, shared by version history, diagram authors and space admins. */

@@ -32,7 +32,7 @@ import { resolvePageBanner, handlePageBannerRoute, maybeHandleCsatReply, maybeHa
 import { parseWelcomePilot, type WelcomePilot } from '@/features/liteWelcome/pilot';
 import { claimModalDiagnostic } from '@/features/liteWelcome/modalExposure';
 import { welcomeSkipTelemetry } from '@/features/liteWelcome/skipTelemetry';
-import { bannerSkipReasons, type WelcomeSkipReason } from '@/features/liteWelcome/skipReasons';
+import { bannerSkipReasons, type WelcomeSkipReason, type VerificationRead } from '@/features/liteWelcome/skipReasons';
 import { isPageBannerHost } from './routes/pageBannerHost';
 import { paywallYieldsToAppPage } from './utils/banners/appPageYield';
 import { tryFullscreenViewerPaywall, tryPageEditorPaywall } from '@/utils/paywall/mountPaywallGate';
@@ -348,17 +348,19 @@ async function initializeCriticalPath() {
       // Only the existing survey lookup can verify this visit's pilot assignment.
       let lookupReason: WelcomeSkipReason | undefined;
       let pilot: WelcomePilot | undefined;
+      let pendingReads: VerificationRead[] | undefined;
       const offer = await maybeHandleTargetedSurvey(telemetry && (result => {
         pilot = result.pilot;
         if (pilot) telemetry.remember(pilot);
         else if (result.reason === 'pilot_unassigned') telemetry.forget();
         lookupReason = result.reason;
+        pendingReads = result.pendingReads;
       }), telemetry?.report);
       if (offer === 'survey') return { macroData: null };
       const { maybeOfferTitleDraft } = await import('@/features/titleDraft/offer');
       if (await maybeOfferTitleDraft(import.meta.env.PRODUCT_TYPE)) {
         if (offer === 'welcome') reportSkip('title_draft_priority');
-        else if (lookupReason) reportSkip(lookupReason);
+        else if (lookupReason) reportSkip(lookupReason, pendingReads);
         return { macroData: null };
       }
       if (import.meta.env.PRODUCT_TYPE === 'lite' && offer === 'welcome') {
@@ -368,7 +370,7 @@ async function initializeCriticalPath() {
           return { macroData: null };
         }
       } else if (lookupReason) {
-        reportSkip(lookupReason);
+        reportSkip(lookupReason, pendingReads);
       }
     } catch (error) {
       reportSkip('banner_route_failed');

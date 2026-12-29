@@ -56,6 +56,16 @@ it.each([
   },
 )
 
+it('keeps the pending reads on a stored late report', () => {
+  create().report('pilot_verification_timeout', ['exemptions', 'full_status'])
+  const next = create()
+  next.remember(pilot)
+  next.flush()
+  expect(payload()[0].properties).toMatchObject({
+    reason: 'pilot_verification_timeout', welcome_pending_reads: ['exemptions', 'full_status'], welcome_skip_backfilled: true,
+  })
+})
+
 it('keeps a nonpilot site silent and clears an unconfirmed visit before a later opt-in', () => {
   create().report('targeted_survey_failed')
   const notAssigned = create()

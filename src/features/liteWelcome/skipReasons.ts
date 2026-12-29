@@ -12,6 +12,9 @@ export const claimRejectionReasons = [
   'claim_unassigned', 'claim_ineligible', 'claim_failed', 'claim_denied', ...pilotIneligibleReasons,
 ] as const
 
+export const verificationReads = ['first_touch', 'exemptions', 'full_status'] as const
+export type VerificationRead = typeof verificationReads[number]
+
 export type PilotLookupSkipReason = typeof pilotLookupSkipReasons[number]
 export type PilotVerificationResult = typeof pilotIneligibleReasons[number] | 'pilot_verification_failed'
 
@@ -36,4 +39,4 @@ export type WelcomeSkipReason =
   | 'page_background_before_open' | 'modal_open_failed' | 'modal_context_invalid'
   | 'modal_render_failed' | 'modal_closed_before_shown'
 
-export type ReportWelcomeSkip = (reason: WelcomeSkipReason) => false
+export type ReportWelcomeSkip = (reason: WelcomeSkipReason, pendingReads?: VerificationRead[]) => false

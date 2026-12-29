@@ -4,6 +4,7 @@ import { isUuid } from '../utils/ids';
 import { liteMember, readAssignment, readPilot, type WelcomeEnv } from '../service/welcomePilot';
 import { hasForgeUserToken } from '../utils/forgeUserToken';
 import { withDeadline } from '../../src/lib/withTimeout';
+import type { VerificationRead } from '../../src/features/liteWelcome/skipReasons';
 
 interface Env extends WelcomeEnv {
   SPACE_LICENSE_KV: KVNamespace;
@@ -102,14 +103,24 @@ export const onRequestGet: PagesFunction<Env, string, ForgeRequestData> = async 
     // cold, so without a survey the assignment gets its own bounded wait.
     const assignment = liteMember(fit) && hasForgeUserToken(request)
       ? readAssignment(env, fit).catch(() => 'pilot_assignment_failed' as const) : null;
+    // Verify as soon as the assignment arrives, alongside the survey reads.
+    const pending = new Set<VerificationRead>();
+    const verification = assignment?.then(async (found) => found && typeof found === 'object'
+      ? readPilot(env, fit, found, pending) : found)
+      .catch(() => 'pilot_verification_failed' as const);
     const survey = await eligible(env, fit, true);
+    // Assignment and verification share this budget from the end of the survey read.
+    const deadline = Date.now() + 2 * PILOT_STEP_MS;
     const record = !survey && assignment ? await withDeadline(assignment, PILOT_STEP_MS, 'pilot_assignment_timeout' as const) : null;
     const pilot = record && typeof record === 'object'
-      ? await withDeadline(readPilot(env, fit, record), PILOT_STEP_MS, 'pilot_verification_timeout' as const)
-        .catch(() => 'pilot_verification_failed' as const)
+      ? await withDeadline(verification!, deadline - Date.now(), 'pilot_verification_timeout' as const)
       : record;
     const diagnostics = typeof pilot === 'string' ? {
-      WELCOME_SKIP: { reason: pilot, ...(record && typeof record === 'object' ? { assignment: record.pilot } : {}) },
+      WELCOME_SKIP: {
+        reason: pilot,
+        ...(record && typeof record === 'object' ? { assignment: record.pilot } : {}),
+        ...(pilot === 'pilot_verification_timeout' ? { pending: [...pending] } : {}),
+      },
     } : {};
     return json({ ...diagnostics, ...(pilot && typeof pilot === 'object' && { WELCOME_PILOT: pilot }), survey: survey ? {
       uuid: survey.uuid,

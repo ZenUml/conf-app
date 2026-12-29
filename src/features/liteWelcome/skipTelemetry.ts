@@ -2,7 +2,7 @@ import { isBrowserAnalyticsMuted } from '@/utils/analytics/browserAnalyticsGate'
 import { decideSample, isStoppedInPreviewBuild } from '@/utils/analytics/eventSampling'
 import { welcomeIdentity } from './navigation'
 import { parseWelcomePilot, WELCOME_EXPERIMENT, type WelcomePilot } from './pilot'
-import type { ReportWelcomeSkip, WelcomeSkipReason } from './skipReasons'
+import type { ReportWelcomeSkip, VerificationRead, WelcomeSkipReason } from './skipReasons'
 
 const RETENTION_MS = 14 * 24 * 60 * 60 * 1000
 const MAX_PENDING = 12
@@ -14,6 +14,7 @@ interface Observation {
   at: number
   id: string
   surface: Surface
+  pendingReads?: VerificationRead[]
   trackTime?: number
 }
 
@@ -31,7 +32,7 @@ export function welcomeSkipTelemetry(context: {
   const remember = (confirmed: WelcomePilot) => { pilot = confirmed }
   const forget = () => { pilot = null; unassigned = true }
 
-  const flush = (reason?: WelcomeSkipReason) => {
+  const flush = (reason?: WelcomeSkipReason, pendingReads?: VerificationRead[]) => {
     if (!identity || !scope) return
     try {
       const now = Date.now()
@@ -44,7 +45,7 @@ export function welcomeSkipTelemetry(context: {
       const previous = JSON.parse(localStorage.getItem(pendingKey) ?? '[]') as Observation[]
       const pending = previous.filter(row => now - row.at < RETENTION_MS && row.at <= now && !reported.includes(row.reason))
       const current = reason && !reported.includes(reason) && !pending.some(row => row.reason === reason)
-        ? { reason, at: now, id: now.toString(36) + Math.random().toString(36).slice(2), surface } : undefined
+        ? { reason, at: now, id: now.toString(36) + Math.random().toString(36).slice(2), surface, pendingReads } : undefined
       if (!pending.length && !current) {
         if (previous.length) localStorage.removeItem(pendingKey)
         return
@@ -68,7 +69,7 @@ export function welcomeSkipTelemetry(context: {
               cloud_id: identity.cloudId, user_account_id: identity.accountId, client_domain: domain,
               environment_type: context?.environmentType,
               app_version: import.meta.env.VITE_APP_VERSION, app_commit: import.meta.env.VITE_APP_COMMIT,
-              reason: row.reason, welcome_skip_backfilled: row !== current, welcome_skip_occurred_at_ms: row.at,
+              reason: row.reason, welcome_pending_reads: row.pendingReads, welcome_skip_backfilled: row !== current, welcome_skip_occurred_at_ms: row.at,
             },
           }))
           // A synchronous beacon can queue before Forge closes a cold iframe.
@@ -94,6 +95,6 @@ export function welcomeSkipTelemetry(context: {
     } catch { /* Telemetry never participates in admission. */ }
   }
 
-  const report: ReportWelcomeSkip = reason => { flush(reason); return false }
+  const report: ReportWelcomeSkip = (reason, pendingReads) => { flush(reason, pendingReads); return false }
   return { remember, forget, report, flush: () => flush() }
 }

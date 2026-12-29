@@ -117,7 +117,7 @@ demand signal. Graph DrawIO preview attachments are page-scoped and survive the 
   rewrites. Each copy stores `liteSource: { contentId, version }` in its body, and a retry reuses a
   copy on the page whose body is identical, so a failed attempt is not duplicated.
 - Unpublished edits: a page whose draft differs from the published page in title or parsed body (JSON
-  key order is ignored) is skipped and counted, checked before the first write and again just before
+  key order is ignored, and so is one empty paragraph added at the end of the draft) is skipped and counted, checked before the first write and again just before
   publishing. The gap between that last check and the publish cannot be closed; agree a no-edit window
   with the customer.
 - Archived or deleted pages: a page that is not `current` is skipped and counted, checked when its
@@ -131,6 +131,26 @@ demand signal. Graph DrawIO preview attachments are page-scoped and survive the 
   and only for the FIT's own `cloudId`.
 - Lite custom content is left untouched (no deletes in v1) — orphaned Lite rows are cleanup for
   a later phase, after conversions are proven stable.
+
+## Who made a converted diagram
+
+Confluence files every copy under the Full app. The custom content create API takes no author or
+creation date: measured 2026-12-29 on the internal site, both fields are accepted and ignored. So the
+copy's `liteSource` also records the Lite original's `authorId`, `createdAt`, `versionAuthorId` and
+`versionCreatedAt`, and the viewer's author line reads them. A diagram created from a converted one
+drops `liteSource`. An edit, a rename or a version restore on Full keeps it, so the line then reads
+"Created by <Lite maker> · Last updated by <Full editor>".
+
+| Case | What happens |
+|---|---|
+| An attempt before this record existed made a copy, then failed before publishing; the job runs again | The old copy has no author, so its body does not match and one new copy is made. The page shows the new one; the old one stays unused. Reusing it would show the app as the author. Later retries reuse the new copy |
+| A converted page is copied in Confluence | The copied page shows the same diagram, so the same Lite maker. Editing it there makes a new diagram, credited to that editor |
+
+Still showing the app: the first row of version history, and anything that reads the author from
+Confluence, including the backend's view counting. Copies made before this have no record.
+
+Not taken: Forge user impersonation (`api.asUser(accountId)`) would make the person the real author,
+but needs new impersonation scopes, admin consent, and an author who still has access.
 
 ## Tell the customer before migrating
 

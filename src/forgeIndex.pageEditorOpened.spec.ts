@@ -4,7 +4,7 @@ const h = vi.hoisted(() => ({
   order: [] as string[],
   maybeSendPageEditorOpened: vi.fn(),
   maybeSendFirstSeenPing: vi.fn(),
-  resolvePageBanner: vi.fn(), mountBanner: vi.fn(), csat: vi.fn(), survey: vi.fn(), title: vi.fn(), open: vi.fn(),
+  resolvePageBanner: vi.fn(), mountBanner: vi.fn(), csat: vi.fn(), showLate: vi.fn(), survey: vi.fn(), title: vi.fn(), open: vi.fn(),
   report: vi.fn(() => false), remember: vi.fn(), forget: vi.fn(), modal: vi.fn(),
   context: {} as any,
 }));
@@ -66,7 +66,8 @@ describe('forgeIndex page-banner host: page_editor_opened', () => {
     h.remember.mockClear();
     h.forget.mockClear();
     h.mountBanner.mockReset().mockImplementation(async choice => choice);
-    h.csat.mockReset().mockResolvedValue(false);
+    h.csat.mockReset().mockResolvedValue({ shown: false, showLate: h.showLate });
+    h.showLate.mockReset().mockResolvedValue(false);
     h.survey.mockReset().mockResolvedValue(null);
     h.title.mockReset().mockResolvedValue(false);
     h.open.mockReset().mockResolvedValue(true);
@@ -105,7 +106,7 @@ describe('forgeIndex page-banner host: page_editor_opened', () => {
     ['banner_unplaced', () => h.resolvePageBanner.mockResolvedValue({ choice: 'unplaced' })],
     ['banner_insert_hint', () => h.resolvePageBanner.mockResolvedValue({ choice: 'insert-hint' })],
     ['banner_whats_new', () => h.resolvePageBanner.mockResolvedValue({ choice: 'whats-new' })],
-    ['csat_reply_priority', () => h.csat.mockResolvedValue(true)],
+    ['csat_reply_priority', () => h.csat.mockResolvedValue({ shown: true })],
     ['title_draft_priority', () => { h.survey.mockResolvedValue('welcome'); h.title.mockResolvedValue(true); }],
     ['pilot_assignment_timeout', () => h.survey.mockImplementation(async observe => {
       observe({ reason: 'pilot_assignment_timeout' });
@@ -120,6 +121,8 @@ describe('forgeIndex page-banner host: page_editor_opened', () => {
     await (await import('@/forgeIndex')).default;
     expect(h.report.mock.calls.map(([reported]: any[]) => reported)).toEqual([reason]);
     expect(h.open).not.toHaveBeenCalled();
+    // Only a page load where nothing took the slot can still show a late reply.
+    expect(h.showLate).toHaveBeenCalledTimes(reason.startsWith('pilot_') ? 1 : 0);
   });
 
   it.each([false, true])('hands the pending verification reads to the report (title draft takes the slot: %s)', async titleDraft => {

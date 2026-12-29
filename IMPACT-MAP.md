@@ -849,6 +849,7 @@
 
 **契约与边界**：
 - 创建者、最后编辑者的账号与日期来自读取宏内容的同一个请求，不另发请求，也不加参数：读图请求不得带 `include-versions`，否则 Confluence 拒绝版本数据时图会打不开。嵌入显示源内容的作者。
+- 由 Lite 转换来的图（正文带 `liteSource`）显示 Lite 原图的创建者；未在 Full 编辑过时，最后编辑者和日期也取自 Lite 原图。在 Full 编辑或恢复版本后，创建者不变，最后编辑者换成操作者。由它另存出的新图显示新图自己的作者。
 - 打开作者列表时才用版本历史的 `/versions` 读最近 50 版的作者，每次查看最多成功读一次。读取中和失败（含 429）时列表仍显示创建者和最后编辑者，失败时写明名单可能不完整；不自动重试，再次打开才再读。打开前这一行不写人数。
 - 行高 36 px 从首次渲染起预留，行内文字不参与 fit-content 边框的宽度，姓名到达时页面不移动。浏览器缓存命中的渲染从缓存条目取账号和日期，重新校验后换成最新值。
 - 图画完且进入屏幕后才以查看者身份批量查一次姓名（`users-bulk`）。这一行等的是“已画出内容”信号（`viewerContentPainted`）。时序图、Mermaid、PlantUML、Markdown、Graph 和 OpenAPI 上报画好时一并发出；AsyncAPI 在规范首次有高度时发出，内容无法解析而显示错误时也发出。AsyncAPI 不发 `viewerContentReady`，也不把加载状态设为 ready：前者会发送 `fullscreen_view_ready` 并启动 Fullscreen 临时授权，后者会登记浏览。其他类型画不出来时（如语法错误），在可见 3 秒后查。姓名只放 sessionStorage，同一标签页内的宏共用；不写入后端、日志或埋点，也不放进 DOM 属性（会话回放不遮盖属性）。
@@ -857,7 +858,7 @@
 - 内联左对齐；全屏右对齐，因为 MCP 推广卡固定在左下角。
 - 浏览数是可选后端增强。归属信息与计数都不是正文加载或渲染的前置条件，加载失败时整行不显示，PNG 导出不包含这一行。
 
-**验证状态**：Storybook `Viewer/MacroWithAttribution` 覆盖设计稿的八个状态、列表读取中和名单不完整，以及 AsyncAPI 的正常与无法解析两种内容。真实宿主的结果见引入该改动的 PR。没有带本 Feature 标签的 E2E。
+**验证状态**：Storybook `Viewer/MacroWithAttribution` 覆盖设计稿的八个状态、列表读取中和名单不完整，以及 AsyncAPI 的正常与无法解析两种内容。真实宿主的结果见引入该改动的 PR。`src/lite-full-conversion.roundtrip.spec.ts` 用真实转换、编辑器保存和查看器代码覆盖转换来的图（页内、全屏、嵌入、版本恢复、页面复制）。没有带本 Feature 标签的 E2E。
 
 **代码证据**：[src/components/Viewer/DiagramAttributionFooter.vue](src/components/Viewer/DiagramAttributionFooter.vue)；[src/services/authorNames.ts](src/services/authorNames.ts)；[src/utils/fullscreenReady.ts](src/utils/fullscreenReady.ts)；[src/components/Viewer/AsyncApiViewer/AsyncApiMacroViewer.vue](src/components/Viewer/AsyncApiViewer/AsyncApiMacroViewer.vue)；[src/forge-asyncapi-viewer.ts](src/forge-asyncapi-viewer.ts)；[src/model/DiagramAttribution.ts](src/model/DiagramAttribution.ts)；[src/components/Viewer/GenericViewer.vue:413](src/components/Viewer/GenericViewer.vue#L413)；[src/utils/viewerBootstrap.ts](src/utils/viewerBootstrap.ts)；[src/forgeIndex.ts](src/forgeIndex.ts)。
 
@@ -1036,9 +1037,9 @@
 
 **对话归属**：同一站点安装多个产品时，只有创建对话的产品可以读取或领取该回复。打开对话后，消息列表滚动到最新一条，仍可向上查看历史消息。
 
-**契约与边界**：新评分需新鲜 pending-save marker 并遵循独立 suppression。3–5 分附带评论时，对话保存失败或超过 1.5 秒仍提交评分并显示感谢。团队回复在同一站点、同一账号的共享横幅中优先于新评分。查找与领取共用 1.5 秒时限，服务端在领取时计数，每条回复最多领取三次。超时响应不显示，但已成功的领取仍计数。回复或解决后停止领取；解决前已在传输中的响应可能仍会显示。对话最多读取最新 50 条消息，评分只显示在开启对话的消息上。评论、对话和邮箱保存在 D1，Mixpanel 继续接收评分。尽管部分事件上报 surface=editor，实际 UI 在 Page banner。
+**契约与边界**：新评分需新鲜 pending-save marker 并遵循独立 suppression。3–5 分附带评论时，对话保存失败或超过 1.5 秒仍提交评分并显示感谢。团队回复在同一站点、同一账号的共享横幅中优先于新评分。查找只读：GET 直接带回提示内容，不计数。提示渲染且标签页可见后，才发一次计数请求（带 reference 和 replyId），同一时刻发送事件 `csat_reply_displayed`；每次挂载各一次，不重试。服务端只在仍是当前回复、状态为已回复、属于本人且未满三次时加 1，每条回复计满三次后不再返回。查找超过 1.5 秒时先让其他横幅选择位置，请求继续：没有横幅占位时，关闭 iframe 前最多等到第 8 秒，结果到了就显示；已有横幅占位时不替换，只在 localStorage 记一个不含内容的标记（按产品、站点、账号区分），下次打开先等到结果或 8 秒再决定位置，提示显示或服务端答复没有回复时清除。付费提醒和 team-share 占位时不查找。例外：几个页面同时打开时，每多一个页面最多多显示一次；计数请求没有送达时，该次显示不计入三次。旧版前端的 `PUT {}` 仍在领取时计数，所有产品的已安装版本都不再发送后删除。解决前已在传输中的响应可能仍会显示。对话最多读取最新 50 条消息，评分只显示在开启对话的消息上。评论、对话和邮箱保存在 D1，Mixpanel 继续接收评分。尽管部分事件上报 surface=editor，实际 UI 在 Page banner。
 
-**代码证据**：[src/components/CSAT/CsatBanner.vue](src/components/CSAT/CsatBanner.vue)；[src/utils/csat.ts](src/utils/csat.ts)；[src/routes/pageBanner.ts](src/routes/pageBanner.ts)；[functions/api/csat-followup.ts](functions/api/csat-followup.ts)。
+**代码证据**：[src/components/CSAT/CsatBanner.vue](src/components/CSAT/CsatBanner.vue)；[src/utils/csat.ts](src/utils/csat.ts)；[src/routes/pageBanner.ts](src/routes/pageBanner.ts)；[src/components/CSAT/csatFollowupTransport.ts](src/components/CSAT/csatFollowupTransport.ts)；[functions/api/csat-followup.ts](functions/api/csat-followup.ts)。慢请求、计数和展示的端到端回归：[src/routes/csatReplyNotice.spec.ts](src/routes/csatReplyNotice.spec.ts)（真实组件、接口和 D1 迁移，模拟网络；未在 staging 或 Confluence 实测）。
 
 <a id="f61"></a>
 ### F61 · 定向调查 — `targeted-survey`

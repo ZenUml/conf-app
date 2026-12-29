@@ -620,6 +620,10 @@ export type AnalyticsProperties = {
   // Feedback
   feedback_score?: number;
   feedback_text?: string;
+  // csat_reply_displayed: time from the start of the reply lookup to the mounted
+  // notice, and whether that passed the 1.5 s banner decision deadline.
+  csat_reply_late?: boolean;
+  csat_reply_wait_ms?: number;
   // In-product support request funnel. These properties describe interaction
   // state only. Never add description text, screenshot bytes, diagram source,
   // or other report content to analytics.

@@ -162,6 +162,8 @@ type Phase = 'hidden' | 'rate' | 'feedback' | 'thanks' | 'dismissed'
 
 const props = defineProps<{
   replyNotice?: CsatFollowupCandidate;
+  /** From the start of the reply lookup to this mount. */
+  replyWaitMs?: number;
   followup?: CsatFollowupTransport;
 }>();
 const transport = props.followup ?? csatFollowupTransport;
@@ -195,8 +197,32 @@ const { checkStateOfCSAT, markSuppressed, clearSuppressed } = useCSATState();
 
 let closeTimer: ReturnType<typeof setTimeout> | null = null;
 
+// The count request for this showing. Dismiss waits for it, because closing the iframe aborts it.
+let counting: Promise<void> | undefined;
+
+/** Runs once per mount, when the notice is on a page the user is looking at. */
+function recordReplyShown() {
+  const notice = props.replyNotice;
+  if (!notice || document.visibilityState !== 'visible') return;
+  document.removeEventListener('visibilitychange', recordReplyShown);
+  // Independent of the count: the event is still sent when the request fails.
+  const waitMs = props.replyWaitMs ?? 0;
+  trackAnalyticsEvent('csat_reply_displayed', {
+    feature_area: 'feedback',
+    surface: 'page_banner',
+    csat_reply_late: waitMs > CSAT_REQUEST_DEADLINE_MS,
+    csat_reply_wait_ms: waitMs,
+  });
+  // Never retried: a lost answer can belong to a showing the server counted.
+  counting = transport.markShown(notice.reference, notice.replyId).catch(() => {});
+}
+
 onMounted(async () => {
-  if (props.replyNotice) return;
+  if (props.replyNotice) {
+    document.addEventListener('visibilitychange', recordReplyShown);
+    recordReplyShown();
+    return;
+  }
   // The pageBanner mounts on every Confluence page. Any failure here must end
   // in view.close() — never a stranded empty banner frame.
   try {
@@ -229,6 +255,7 @@ function ratingValue(): number | undefined {
 }
 
 onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', recordReplyShown);
   if (closeTimer) clearTimeout(closeTimer);
 });
 
@@ -366,8 +393,9 @@ function formatDate(date: string) {
   return shortDate.format(new Date(date.replace(' ', 'T') + 'Z'));
 }
 
-function closeBanner() {
+async function closeBanner() {
   phase.value = 'hidden';
+  if (counting) await withDeadline(counting, CSAT_REQUEST_DEADLINE_MS, undefined);
   return view.close();
 }
 

@@ -167,6 +167,7 @@ export const NOT_DELETED = {
   AnalyticsWeeklyClientActivity: 'totals over all sites',
   AnalyticsSavedQuery: 'our own report settings',
   AppInstance: 'the only link from CustomContent rows without a cloudId to a domain (Connect era)',
+  ConnectSiteProof: 'nothing writes it yet; the tool that fills it must move it to TARGETS',
   DiagramLikes: 'a user and a content id, no site (Connect era)',
   ForgeApp: 'our own apps',
   MacroDashboardFirstIngest: 'one date per product',

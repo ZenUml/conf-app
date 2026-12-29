@@ -335,7 +335,8 @@ async function initializeCriticalPath() {
       let choice = banner.choice;
       // On the app's own page the redesigned usage block replaces the paywall strip.
       if (await paywallYieldsToAppPage(choice, (context as any).extension?.location)) choice = 'none';
-      if (await maybeHandleCsatReply(choice)) {
+      const csatReply = await maybeHandleCsatReply(choice);
+      if (csatReply.shown) {
         reportSkip('csat_reply_priority');
         return { macroData: null };
       }
@@ -372,6 +373,8 @@ async function initializeCriticalPath() {
       } else if (lookupReason) {
         reportSkip(lookupReason, pendingReads);
       }
+      // Nothing took the slot, so a reply that missed the deadline can still use it.
+      if (await csatReply.showLate()) return { macroData: null };
     } catch (error) {
       reportSkip('banner_route_failed');
       throw error;

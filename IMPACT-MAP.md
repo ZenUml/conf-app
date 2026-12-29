@@ -1036,9 +1036,9 @@
 
 **对话归属**：同一站点安装多个产品时，只有创建对话的产品可以读取或领取该回复。打开对话后，消息列表滚动到最新一条，仍可向上查看历史消息。
 
-**契约与边界**：新评分需新鲜 pending-save marker 并遵循独立 suppression。3–5 分附带评论时，对话保存失败或超过 1.5 秒仍提交评分并显示感谢。团队回复在同一站点、同一账号的共享横幅中优先于新评分。查找与领取共用 1.5 秒时限，服务端在领取时计数，每条回复最多领取三次。超时响应不显示，但已成功的领取仍计数。回复或解决后停止领取；解决前已在传输中的响应可能仍会显示。对话最多读取最新 50 条消息，评分只显示在开启对话的消息上。评论、对话和邮箱保存在 D1，Mixpanel 继续接收评分。尽管部分事件上报 surface=editor，实际 UI 在 Page banner。
+**契约与边界**：新评分需新鲜 pending-save marker 并遵循独立 suppression。3–5 分附带评论时，对话保存失败或超过 1.5 秒仍提交评分并显示感谢。团队回复在同一站点、同一账号的共享横幅中优先于新评分。查找只读：GET 直接带回提示内容，不计数。提示渲染且标签页可见后，才发一次计数请求（带 reference 和 replyId），同一时刻发送事件 `csat_reply_displayed`；每次挂载各一次，不重试。服务端只在仍是当前回复、状态为已回复、属于本人且未满三次时加 1，每条回复计满三次后不再返回。查找超过 1.5 秒时先让其他横幅选择位置，请求继续：没有横幅占位时，关闭 iframe 前最多等到第 8 秒，结果到了就显示；已有横幅占位时不替换，只在 localStorage 记一个不含内容的标记（按产品、站点、账号区分），下次打开先等到结果或 8 秒再决定位置，提示显示或服务端答复没有回复时清除。付费提醒和 team-share 占位时不查找。例外：几个页面同时打开时，每多一个页面最多多显示一次；计数请求没有送达时，该次显示不计入三次。旧版前端的 `PUT {}` 仍在领取时计数，所有产品的已安装版本都不再发送后删除。解决前已在传输中的响应可能仍会显示。对话最多读取最新 50 条消息，评分只显示在开启对话的消息上。评论、对话和邮箱保存在 D1，Mixpanel 继续接收评分。尽管部分事件上报 surface=editor，实际 UI 在 Page banner。
 
-**代码证据**：[src/components/CSAT/CsatBanner.vue](src/components/CSAT/CsatBanner.vue)；[src/utils/csat.ts](src/utils/csat.ts)；[src/routes/pageBanner.ts](src/routes/pageBanner.ts)；[functions/api/csat-followup.ts](functions/api/csat-followup.ts)。
+**代码证据**：[src/components/CSAT/CsatBanner.vue](src/components/CSAT/CsatBanner.vue)；[src/utils/csat.ts](src/utils/csat.ts)；[src/routes/pageBanner.ts](src/routes/pageBanner.ts)；[src/components/CSAT/csatFollowupTransport.ts](src/components/CSAT/csatFollowupTransport.ts)；[functions/api/csat-followup.ts](functions/api/csat-followup.ts)。慢请求、计数和展示的端到端回归：[src/routes/csatReplyNotice.spec.ts](src/routes/csatReplyNotice.spec.ts)（真实组件、接口和 D1 迁移，模拟网络；未在 staging 或 Confluence 实测）。
 
 <a id="f61"></a>
 ### F61 · 定向调查 — `targeted-survey`

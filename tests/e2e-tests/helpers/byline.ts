@@ -24,6 +24,9 @@ function installPath(identity: InstallIdentity): string {
 
 function isInstallFrame(frame: Frame, path: string): boolean {
   const url = URL.parse(frame.url());
+  // A local Forge tunnel serves the one tunnelled installation from here, with
+  // no app or environment ID in the URL.
+  if (url?.origin === 'http://localhost:8000') return true;
   return url?.protocol === 'https:'
     && (url.hostname === FORGE_CDN_HOST || url.hostname.endsWith(`.${FORGE_CDN_HOST}`))
     && url.pathname.startsWith(path);

@@ -209,9 +209,7 @@ paths: {}
 
 /**
  * OpenAPI/Swagger editor: type into the YAML editor textarea.
- * `react/Header.tsx` captures the baseline lazily via `window.specListeners`
- * (the first non-empty spec value); typing fires the listener and updates
- * `window.specContent`.
+ * SwaggerPane forwards the latest source to the shared header through Vuex.
  */
 async function dirtyOpenApiEditor(frame: FrameLocator): Promise<void> {
   // Ace keeps its real input in an off-screen `textarea.ace_text-input` and

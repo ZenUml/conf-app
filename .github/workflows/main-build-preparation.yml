@@ -108,10 +108,15 @@ jobs:
         id: pw-cache
         with:
           path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-pw-${{ hashFiles('tests/e2e-tests/pnpm-lock.yaml') }}
+          # Its own key: the other workflows cache Chromium alone. The key names the
+          # browsers below, so a changed list does not hit a cache without them.
+          key: ${{ runner.os }}-pw-chromium-webkit-firefox-${{ hashFiles('tests/e2e-tests/pnpm-lock.yaml') }}
       - name: Install Playwright browsers
         if: steps.pw-cache.outputs.cache-hit != 'true'
-        run: cd tests/e2e-tests && pnpm exec playwright install --with-deps chromium
+        run: cd tests/e2e-tests && pnpm exec playwright install chromium webkit firefox
+      # The cache holds the browsers, not the system libraries they need.
+      - name: Install WebKit and Firefox system libraries
+        run: scripts/ci/install-webkit-libraries.sh
       - name: Verify Mixpanel isolation without network egress
         run: cd tests/e2e-tests && pnpm exec playwright test -c playwright.mixpanel-isolation.config.ts
       # The only tests that run the real Mermaid highlight runtime in a browser.
@@ -121,6 +126,10 @@ jobs:
       # it, and this job ends long before the staging E2E that runs beside it.
       - name: Run the Mermaid highlight runtime tests in Chromium
         run: pnpm test:mermaid-highlights
+      # The only step that uses WebKit. Mermaid sizes text with the browser's own
+      # measurements, so a diagram can render in Chromium and fail in Safari.
+      - name: Render Mermaid labels in WebKit and Chromium
+        run: pnpm test:mermaid-engines
       - name: Run preview specs against a local Vite dev server
         # Server and tests share ONE step so the server cannot outlive or
         # predecease them: a background process started in an earlier step is
@@ -263,9 +272,18 @@ jobs:
     if: ${{ needs.parent.outputs.run == 'true' && (github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) }}
     needs: [build, parent]
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
+      # A checkout normally takes seconds but has taken 227 s: bound it and try once more.
       - uses: actions/checkout@v5
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 2
+        with:
+          ref: ${{ inputs.source-sha }}
+      - uses: actions/checkout@v5
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 3
         with:
           ref: ${{ inputs.source-sha }}
       - uses: pnpm/action-setup@v5

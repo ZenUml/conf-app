@@ -7,23 +7,30 @@ interface Target {
   local?: boolean;
   unassigned?: boolean;
   survey?: boolean;
+  savedDiagram?: 'other' | 'edited' | 'own' | 'sample';
+  coldClose?: boolean;
+  creatorFailure?: 'error' | 'timeout' | 'incomplete';
 }
 
 const experiment = 'lite-welcome-v1';
 
 /** Scope the SDK response fixture to one app install in the test browser. */
 export async function installWelcomeFixture(context: BrowserContext, target: Target) {
-  const calls = { claims: 0, closedBanners: 0, lookups: 0 };
-  await context.exposeBinding('recordLiteWelcomeFixture', ({ frame }, kind: 'claim' | 'close' | 'lookup') => {
+  const calls = { claims: 0, closedBanners: 0, lookups: 0, creatorSearches: 0, diagramReads: 0, listingReads: 0 };
+  type Action = 'claim' | 'close' | 'lookup' | 'creator-search' | 'diagram' | 'listing';
+  await context.exposeBinding('recordLiteWelcomeFixture', ({ frame }, kind: Action) => {
     const url = new URL(frame.url());
     if (!url.pathname.startsWith(`/${target.appId}/${target.environmentId}/`)) return false;
     if (kind === 'lookup') { calls.lookups++; return true; }
+    if (kind === 'creator-search') return ++calls.creatorSearches;
+    if (kind === 'diagram') return ++calls.diagramReads;
+    if (kind === 'listing') return ++calls.listingReads;
     if (kind === 'claim') return ++calls.claims === 1;
     calls.closedBanners++;
     return true;
   });
 
-  await context.addInitScript(({ origin, appId, environmentId, local, unassigned, survey, experiment }) => {
+  await context.addInitScript(({ origin, appId, environmentId, local, unassigned, survey, savedDiagram, creatorFailure, coldClose, experiment }) => {
     if (window === window.top || !Array.from(location.ancestorOrigins).includes(origin)
       || !location.pathname.startsWith(`/${appId}/${environmentId}/`)
       || (local ? location.origin !== origin : !location.hostname.endsWith('.atlassian-dev.net'))) return;
@@ -32,11 +39,15 @@ export async function installWelcomeFixture(context: BrowserContext, target: Tar
     type Call = (operation: string, payload?: Payload) => Promise<unknown>;
     const root = globalThis as typeof globalThis & {
       __bridge?: { callBridge: Call };
-      recordLiteWelcomeFixture(kind: 'claim' | 'close' | 'lookup'): Promise<boolean>;
+      recordLiteWelcomeFixture(kind: Action): Promise<boolean | number>;
     };
     let bridge: { callBridge: Call } | undefined;
     const response = (body: unknown) => ({ success: true, payload: { status: 200, headers: {}, body } });
     const listing = { status: 200, headers: { 'content-type': 'application/json' }, body: '{"results":[]}' };
+    const jsonResponse = (body: unknown, status = 200) => ({ ...listing, status, body: JSON.stringify(body) });
+    const type = 'ac:com.zenuml.confluence-addon-lite:zenuml-content-sequence';
+    const raw = JSON.stringify(savedDiagram === 'sample' ? { samplePageId: '42' } : { title: 'Saved fixture diagram' });
+    const diagram = { id: '522', type, pageId: '42', body: { raw: { value: raw } } };
     let isBanner = false;
     let submissionAttempts = 0;
     const invitation = survey ? {
@@ -84,12 +95,43 @@ export async function installWelcomeFixture(context: BrowserContext, target: Tar
               const method = (payload?.fetchRequestInit?.method ?? 'GET').toUpperCase();
               if (method !== 'GET') throw new Error('The welcome fixture allows only read-only Confluence requests');
               const url = new URL(payload?.restPath ?? '/', origin);
-              if (url.pathname === '/wiki/api/v2/custom-content' || (
+              if (isBanner && url.pathname === '/wiki/rest/api/search') {
+                const attempt = await root.recordLiteWelcomeFixture('creator-search');
+                const cql = url.searchParams.get('cql') ?? '';
+                if (!cql.includes('creator = currentUser()') || !cql.includes('zenuml-content-sequence')
+                  || !cql.includes('zenuml-content-graph') || url.searchParams.get('limit') !== '1') {
+                  return jsonResponse({ message: 'Unexpected creator query' }, 400);
+                }
+                if ((attempt === 1 || coldClose) && creatorFailure === 'error') return jsonResponse({ results: [] }, 503);
+                if ((attempt === 1 || coldClose) && creatorFailure === 'timeout') return new Promise(() => {});
+                if ((attempt === 1 || coldClose) && creatorFailure === 'incomplete') {
+                  return jsonResponse({ results: [], size: 0, totalSize: 1, _links: { next: '/wiki/rest/api/search?cursor=fixture' } });
+                }
+                const results = savedDiagram === 'own' || savedDiagram === 'sample'
+                  ? [{ content: { id: diagram.id, type } }] : [];
+                return jsonResponse({ results, size: results.length, totalSize: results.length, _links: {} });
+              }
+              if (isBanner && url.pathname === '/wiki/api/v2/custom-content/522') {
+                await root.recordLiteWelcomeFixture('diagram');
+                return jsonResponse(diagram);
+              }
+              if (isBanner && url.pathname === '/wiki/api/v2/custom-content') {
+                await root.recordLiteWelcomeFixture('listing');
+                return jsonResponse({ results: savedDiagram ? [diagram] : [] });
+              }
+              if (
                 /^\/wiki\/api\/v2\/pages\/\d+\/properties$/.test(url.pathname)
                 && url.searchParams.get('key')?.startsWith('zenuml-unplaced-diagrams')
-              )) return listing;
+              ) return listing;
             }
-            if (operation === 'close' && isBanner) await root.recordLiteWelcomeFixture('close');
+            if (operation === 'close' && isBanner) {
+              if (coldClose) {
+                // Observe the native close call without holding the bridge open.
+                void root.recordLiteWelcomeFixture('close').catch(() => {});
+                return call(operation, payload);
+              }
+              await root.recordLiteWelcomeFixture('close');
+            }
             return call(operation, payload);
           },
         };
@@ -149,7 +191,8 @@ export async function installLocalWelcomeHost(context: BrowserContext, target: T
               const frame = frameElement;
               parent.onWelcomeClose(payload);
               frame.remove();
-            } else if (operation === 'navigate') parent.location.assign(payload.url);
+            } else if (operation === 'close' && ${Boolean(target.coldClose)} && !gallery) frameElement.remove();
+            else if (operation === 'navigate') parent.location.assign(payload.url);
             else if (operation === 'fetchProduct') return {
               status: 200, body: '{"results":[],"displayName":"Fixture"}', headers: {'content-type':'application/json'}
             };

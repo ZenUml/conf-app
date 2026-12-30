@@ -35,6 +35,20 @@ A separate environment can install `requirements.txt`. Tests inject external
 data providers; they do not need production database or cloud writes.
 The fixture preview is synthetic, not the live board or proof of device delivery.
 
+## MCP servers (read-only)
+
+`board/mcp_servers/serve.py <section>` is a stdio MCP server with one tool, `get_<section>`, for each of
+`tokens`, `waiting`, `figmamcp`, `diagramly`, `sites`, `revenue`, `aws`, `gcp` and `mixpanel`. It answers from the
+cache that `board/cloud_render.py` writes and never reads a source or a credential. The renderer does not call it.
+
+```sh
+~/.local/share/ink-board-cloud/venv/bin/pip install -r board/mcp_servers/requirements.txt
+```
+
+`board/mcp_servers/mcp.example.json` lists the nine servers. Set `INK_BOARD_CHECKOUT` to the checkout whose
+scheduled render writes `ink-display/.cloud-out/`. A tool answer goes into the calling model's context: customer
+names are replaced and free text is left out for `waiting`, `sites` and `revenue`; amounts are returned.
+
 ## External runtime dependencies
 
 The import does not copy these private files or external projects:
@@ -47,6 +61,7 @@ The import does not copy these private files or external projects:
 | Quota provider source | `~/workspaces/remarkable/esp32-quota-display/send_quota.py` |
 | Marketplace / Mixpanel readers | Conf App's existing `.claude/skills/marketplace/scripts/mp_report.py` and `.claude/skills/mixpanel/scripts/mp_query.py` |
 | Marketplace credentials | Conf App's `.env.forge.local` (never copy into this directory) |
+| Forge CLI (new-sites section) | The board's own pinned `@forge/cli` in `~/.local/share/remarkable-board/forge-cli`, installed by `board/forge-cli/install.sh` (re-run it after changing `board/forge-cli/package.json`). It runs from the Conf App root for `manifest.yml` only and never uses Conf App's `node_modules`; `FORGE_EMAIL` and `FORGE_API_TOKEN` come from `.env.forge.local` |
 | D1 query helper | `~/.claude/skills/conf-app/scripts/d1_query.sh` |
 | Cloud command-line readers | Existing authenticated `gcloud` and `bq` |
 | AWS inventory and quotes | Existing AWS CLI profile `amp-runner`; private dated credit and pricing observations in the board data directory |

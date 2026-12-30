@@ -62,7 +62,7 @@ every REST path in the table below is laptop-only; only the **connectors** and *
    Values, by file on the laptop (names only):
    - `FORGE_EMAIL`, `FORGE_API_TOKEN`, `JSM_EMAIL`, `JSM_API_TOKEN` → `.env.forge.local` (Confluence REST v2, Marketplace export, `forge` CLI, service desk).
    - `CLOUDFLARE_ACCOUNT_ID` → `.env`. `CLOUDFLARE_API_TOKEN` is **not on disk** (local `wrangler` uses OAuth login); create a token in the Cloudflare dashboard with D1 read, KV read/write, Pages read.
-   - Mixpanel JQL → `.env.mixpanel` (`API_Secret`, `Token`); export as `MIXPANEL_API_SECRET`. The Mixpanel connector needs none of this.
+   - Mixpanel scripts → `MIXPANEL_SA_USER`, `MIXPANEL_SA_SECRET` (service account; the Project Secret is not supported). The Mixpanel connector needs none of this.
    - `ATLASSIAN_USERNAME`, `ATLASSIAN_PASSWORD`, `ATLASSIAN_OTP` → `tests/e2e-tests/.env` (`ZENUML_STAGE_*` names there); only if headless Playwright smoke tests should run in the cloud.
    Setup script: `pnpm install --frozen-lockfile` (gives `forge` and `wrangler`).
    Also: "Conf App" currently keeps a GitHub PAT in the plain **Environment variables** box, which the editor labels as visible to anyone using the environment. Move it to an API credential for `api.github.com` (or rely on the built-in git proxy, which already answers `200` without it).

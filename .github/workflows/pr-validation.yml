@@ -113,18 +113,6 @@ jobs:
         run: |
           echo "Skipped. Run [$COVERED_BY]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$COVERED_BY) already passed E2E for this commit under the current test decision." >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Record parent candidate provenance
-        env:
-          PR: ${{ steps.gate.outputs.pr-number }}
-          CANDIDATE: ${{ steps.gate.outputs.candidate }}
-        run: |
-          jq -n --arg pr "$PR" --arg candidate "$CANDIDATE" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" '{pr: $pr, candidate: $candidate, run: $run, attempt: $attempt}' > pr-parent-provenance.json
-      - uses: actions/upload-artifact@v6
-        with:
-          name: pr-parent-provenance-${{ github.run_attempt }}
-          path: pr-parent-provenance.json
-          if-no-files-found: error
-
   # ---------------------------------------------------------------------------
   # Atlassian logins at t=0, one per staging site, so the E2E suites below start
   # the moment their deploy is live instead of queueing for a bootstrap behind it.
@@ -151,8 +139,9 @@ jobs:
     # Creds via `secrets:` (GitHub masks them as ***), not `with:` (echoed in logs).
     secrets:
       username: ${{ vars.ZENUML_STAGE_USERNAME }}
-      password: ${{ vars.ZENUML_STAGE_PASSWORD }}
-      otp: ${{ vars.ATLASSIAN_OTP }}
+      password: ${{ secrets.ZENUML_STAGE_PASSWORD }}
+      otp: ${{ secrets.ATLASSIAN_OTP }}
+      artifact-key: ${{ secrets.E2E_ARTIFACT_KEY }}
 
   select:
     needs: gate
@@ -249,6 +238,47 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr-number }}
           EXPECTED_SHA: ${{ needs.gate.outputs.head-sha }}
         run: node scripts/ci/pr-head-current.mjs
+      # The child reads these two artifacts by this run's CURRENT attempt. A partial
+      # re-run does not execute `gate` or `select` again, so this job, which runs in
+      # every attempt that dispatches a child, writes them.
+      - name: Record parent candidate provenance
+        if: ${{ steps.current.outputs.current != 'false' }}
+        env:
+          PR: ${{ needs.gate.outputs.pr-number }}
+          CANDIDATE: ${{ needs.gate.outputs.candidate }}
+        run: |
+          jq -n --arg pr "$PR" --arg candidate "$CANDIDATE" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" '{pr: $pr, candidate: $candidate, run: $run, attempt: $attempt}' > pr-parent-provenance.json
+      # Authorize again, not copy: a superseded or edited decision fails here.
+      - name: Authorize the test decision for this attempt
+        if: ${{ steps.current.outputs.current != 'false' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ needs.gate.outputs.pr-number }}
+          CANDIDATE: ${{ needs.gate.outputs.candidate }}
+          DECISION_ID: ${{ needs.select.outputs.decision-id }}
+          MODE: ${{ needs.select.outputs.mode }}
+          GREP: ${{ needs.select.outputs.grep }}
+        run: node scripts/test-selection/pr-decision.mjs check --pr "$PR" --candidate "$CANDIDATE" --decision-id "$DECISION_ID" --mode "$MODE" --grep "$GREP"
+      # This job also handles the login state artifact name, so every upload is checked.
+      - name: Check the child inputs before upload
+        id: child-inputs
+        if: ${{ steps.current.outputs.current != 'false' }}
+        run: node scripts/ci/e2e-artifact.mjs check pr-parent-provenance.json test-selection.json
+      - uses: actions/upload-artifact@v6
+        if: ${{ steps.child-inputs.outcome == 'success' }}
+        with:
+          name: pr-parent-provenance-${{ github.run_attempt }}
+          path: pr-parent-provenance.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v6
+        if: ${{ steps.child-inputs.outcome == 'success' }}
+        with:
+          name: test-selection-${{ github.run_id }}-${{ github.run_attempt }}
+          path: test-selection.json
+          if-no-files-found: error
+          retention-days: 30
+          # `select` wrote this name already when it ran in this same attempt.
+          overwrite: true
       - name: Dispatch and wait for E2E
         if: ${{ !cancelled() && steps.current.outputs.current != 'false' }}
         env:

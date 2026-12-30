@@ -1,5 +1,5 @@
 <template>
-  <DiagramTransformViewport v-if="type === DiagramType.Sequence" ref="transform" macro-type="sequence" label="Sequence" content-selector=".sequence-diagram">
+  <DiagramTransformViewport v-if="type === DiagramType.Sequence" ref="transform" macro-type="sequence" label="Sequence" content-selector=".zenuml > div" center-on-fit>
     <div ref="host" class="repair-sequence" />
   </DiagramTransformViewport>
   <div v-else-if="type === DiagramType.OpenApi" ref="host" class="repair-openapi" />
@@ -50,7 +50,11 @@ onMounted(async () => {
         abort.signal.addEventListener('abort', cancelled, { once: true });
         finish();
       });
-      await nextTick(); transform.value?.layout();
+      // As in Sequence.vue, fit the entire Core wrapper after participants settle.
+      // The inner .sequence-diagram excludes margins and the outer frame.
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      if (disposed) return;
+      await transform.value?.layout();
     } else if (props.type === DiagramType.Mermaid) {
       const { renderMermaid } = await import('@/utils/mermaid/renderMermaid');
       const result = await renderMermaid('repair-' + uuid(), props.code);
@@ -87,6 +91,7 @@ onMounted(async () => {
 onBeforeUnmount(() => { disposed = true; abort.abort(); core?.destroy?.(); swaggerRoot?.replaceChildren(); });
 </script>
 <style scoped>
-.repair-sequence { padding: 24px; }
+.repair-sequence { position: relative; }
+.repair-sequence :deep(.zenuml) { overflow: visible; }
 .repair-openapi { height: 100%; overflow: auto; padding: 16px; }
 </style>

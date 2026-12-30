@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import yaml from 'js-yaml';
 import {
   pagesSecretCommand,
   resolvePagesBranch,
@@ -57,6 +59,65 @@ describe('Pages deploy branch: wrangler-publish action', () => {
     expect(publish).toContain('--branch "$PAGES_BRANCH"');
     expect(publish).toContain('PAGES_BRANCH: ${{ inputs.pages-branch }}');
     expect(publish).not.toContain('--branch production');
+  });
+
+  describe('publish output', () => {
+    const publish = (yaml.load(action) as any).runs.steps.find((s: any) => s.name === 'Publish');
+    // GitHub runs `shell: bash` with these flags; a shell function stands in for wrangler.
+    const runPublish = (fakeWrangler: string, setup = '') => spawnSync(
+      'bash',
+      ['--noprofile', '--norc', '-eo', 'pipefail', '-c',
+        `${setup}\npnpm() { ${fakeWrangler}; }\n${publish.run.replaceAll('${{ inputs.project }}', 'conf-lite')}`],
+      { encoding: 'utf8', env: { ...process.env, PAGES_BRANCH: 'production' } },
+    );
+
+    it('shortens deployment addresses on stdout and stderr and keeps other lines', () => {
+      expect(publish.shell).toBe('bash');
+      const result = runPublish([
+        'echo "Uploaded 3 files"',
+        'echo "Deployment complete! Take a peek over at https://0a1b2c3d.conf-lite.pages.dev"',
+        'echo "Alias https://my-branch.conf-full.pages.dev/x" >&2',
+      ].join('; '));
+      expect(result.status).toBe(0);
+      expect(result.stdout).toBe([
+        'Uploaded 3 files',
+        'Deployment complete! Take a peek over at [hidden]',
+        'Alias [hidden]/x',
+        '',
+      ].join('\n'));
+      expect(result.stderr).toBe('');
+    });
+
+    it('matches complete hosts with ports and paths but leaves unrelated hosts intact', () => {
+      const unrelated = [
+        'https://fixture.conf-lite.pages.dev.example.org',
+        'https://alias.conf-full.pages.dev-extra.org/x',
+        'https://conf-lite.pages.dev',
+        'https://fixture.conf-stg-lite.pages.dev',
+      ].join(' ');
+      const result = runPublish([
+        'echo "https://fixture.conf-lite.pages.dev:8443/path https://alias-1.conf-full.pages.dev/x"',
+        'echo "https://alias-2.conf-full.pages.dev?test=1" >&2',
+        `echo "${unrelated}" >&2`,
+      ].join('; '));
+      expect(result.status).toBe(0);
+      expect(result.stdout).toBe(`[hidden]:8443/path [hidden]/x\n[hidden]?test=1\n${unrelated}\n`);
+      expect(result.stderr).toBe('');
+    });
+
+    const failingFilter = 'sed() { cat >/dev/null; return 23; }';
+
+    it('prefers deploy status 7 when the filter also fails with 23', () => {
+      expect(runPublish('return 7', failingFilter).status).toBe(7);
+    });
+
+    it('returns filter status 23 when the deploy succeeds', () => {
+      expect(runPublish('return 0', failingFilter).status).toBe(23);
+    });
+
+    it('keeps the exit code of a failed deploy', () => {
+      expect(runPublish('echo "deploy failed"; return 7').status).toBe(7);
+    });
   });
 
   it('adds --env preview to secret commands only for a non-production branch', () => {

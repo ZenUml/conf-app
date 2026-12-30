@@ -100,6 +100,12 @@ def viewer_failure_kind(reason):
         return "diagram_syntax_error"
     if "dynamically imported module" in r or "requested module" in r or "Importing a module script failed" in r:
         return "chunk_load_failed"
+    # Raw browser text from older releases, and the fixed text from
+    # src/utils/mermaid/moduleFailure.ts. The minified variable name changes per build.
+    if "has no initialize()" in r or re.match(r"\w{1,3}\.initialize is not a function", r):
+        return "mermaid_no_initialize"
+    if "layout module has no render()" in r or re.match(r"\w{1,3}\.render is not a function", r):
+        return "mermaid_layout_no_render"
     return _norm(r, 50)
 
 
@@ -161,13 +167,13 @@ def _auth():
     return "Basic " + base64.b64encode(f"{user}:{secret}".encode()).decode()
 
 
-def fetch_export(since_ms, until_ms, retries=4):
+def fetch_export(since_ms, until_ms, retries=4, events=None):
     """Fetch rows directly from Mixpanel's Raw Export API."""
     day = lambda ms: dt.datetime.fromtimestamp(ms / 1000, dt.timezone.utc).strftime("%Y-%m-%d")
     to_date = day(until_ms + 86400000)
     for attempt in range(retries):
         q = urllib.parse.urlencode({"project_id": PROJECT_ID, "from_date": day(since_ms - 86400000),
-                                    "to_date": to_date, "event": json.dumps(EVENTS)})
+                                    "to_date": to_date, "event": json.dumps(events or EVENTS)})
         req = urllib.request.Request(EXPORT_URL + "?" + q)
         req.add_header("Authorization", _auth())
         try:

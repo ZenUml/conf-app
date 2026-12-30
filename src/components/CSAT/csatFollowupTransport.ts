@@ -1,10 +1,13 @@
 import forgeGlobal from '@/model/globals/forgeGlobal';
 import { callRemote } from '@/utils/requestUtil';
-import { withDeadline } from '@/lib/withTimeout';
 import { CSAT_REFERENCE_PATTERN } from '../../../shared/csatFollowup';
 
 const ENDPOINT = '/api/csat-followup';
 export const CSAT_REQUEST_DEADLINE_MS = 1500;
+/** The longest Send waits for the save before it asks the user to retry. */
+export const CSAT_SAVE_DEADLINE_MS = 8000;
+/** The longest the page-banner iframe stays open for a late reply: the renderer prefetch's limit in the same iframe. */
+export const CSAT_REPLY_MAX_WAIT_MS = 8000;
 
 export interface CsatFollowupCandidate {
   reference: string;
@@ -22,11 +25,14 @@ export interface CsatConversation {
 }
 
 export interface CsatFollowupTransport {
+  /** Resolves once saved, with the conversation reference when there is one. */
   start(input: { submissionId: string; score: number; comment: string }): Promise<string | undefined>;
   saveEmail(reference: string, email: string): Promise<void>;
   read(reference: string): Promise<CsatConversation>;
   reply(reference: string, replyId: number, submissionId: string, body: string): Promise<void>;
   resolve(reference: string, replyId: number): Promise<void>;
+  /** The user can see the notice: count one showing. */
+  markShown(reference: string, replyId: number): Promise<void>;
 }
 
 function parseBody(body: unknown) {
@@ -41,7 +47,8 @@ async function patch(payload: object) {
 export const csatFollowupTransport: CsatFollowupTransport = {
   async start(input) {
     const body = parseBody(await callRemote(ENDPOINT, 'POST', input));
-    if (body?.disabled === true) return undefined;
+    // Saved without a conversation: the product's conversation switch is off.
+    if (body?.disabled === true && body.saved === true) return undefined;
     if (typeof body?.reference !== 'string' || !CSAT_REFERENCE_PATTERN.test(body.reference)) {
       throw new Error('Invalid CSAT conversation reference');
     }
@@ -55,30 +62,59 @@ export const csatFollowupTransport: CsatFollowupTransport = {
   },
   reply: (reference, replyId, submissionId, body) => patch({ reference, action: 'reply', replyId, submissionId, body }),
   resolve: (reference, replyId) => patch({ reference, action: 'resolve', replyId }),
+  async markShown(reference, replyId) {
+    forgetWaitingCsatReply();
+    await callRemote(ENDPOINT, 'PUT', { reference, replyId });
+  },
 };
 
-export async function claimCsatReply<T>(prepare: () => Promise<T>) {
+// Set when a reply arrived too late to take the banner slot. It holds no content:
+// it only makes the next page load wait for the reply before choosing a banner.
+function waitingReplyKey() {
+  const { accountId, cloudId } = forgeGlobal.forgeContext ?? {};
+  return `zenuml.csatReplyWaiting:${import.meta.env.PRODUCT_TYPE}:${cloudId}:${accountId}`;
+}
+
+export function isCsatReplyWaiting(): boolean {
+  try {
+    return localStorage.getItem(waitingReplyKey()) !== null;
+  } catch {
+    return false;
+  }
+}
+
+export function rememberWaitingCsatReply() {
+  try {
+    localStorage.setItem(waitingReplyKey(), '1');
+  } catch {
+    // Without storage the next page load decides at the normal deadline.
+  }
+}
+
+function forgetWaitingCsatReply() {
+  try {
+    localStorage.removeItem(waitingReplyKey());
+  } catch {
+    // Storage that cannot be written holds no marker.
+  }
+}
+
+/** Look up a team reply to show. Reads only; the notice counts itself with `markShown`. */
+export async function findCsatReply(): Promise<CsatFollowupCandidate | null> {
   const { accountId, cloudId } = forgeGlobal.forgeContext ?? {};
   if (!accountId || !cloudId) return null;
-  const deadline = Date.now() + CSAT_REQUEST_DEADLINE_MS;
-  const claim = async () => {
+  try {
     const lookup = parseBody(await callRemote(ENDPOINT, 'GET'));
-    if (lookup?.pending !== true || Date.now() >= deadline) return null;
-    const prepared = await prepare();
-    if (Date.now() >= deadline) return null;
-    const followup = parseBody(await callRemote(ENDPOINT, 'PUT', {}))?.followup;
-    if (Date.now() >= deadline) return null;
+    if (lookup?.pending === false) forgetWaitingCsatReply();
+    // A backend older than this client answers `pending` without the notice.
+    const followup = lookup?.followup;
     if (typeof followup?.reference === 'string' && CSAT_REFERENCE_PATTERN.test(followup.reference)
       && typeof followup.product === 'string' && typeof followup.preview === 'string'
       && Number.isSafeInteger(followup.replyId)) {
-      return { followup: followup as CsatFollowupCandidate, prepared };
+      return followup;
     }
-    return null;
-  };
-  try {
-    return await withDeadline(claim(), CSAT_REQUEST_DEADLINE_MS, null);
   } catch {
     // A failed lookup leaves the slot available to the other banners.
-    return null;
   }
+  return null;
 }

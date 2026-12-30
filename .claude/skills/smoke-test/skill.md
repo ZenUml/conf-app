@@ -21,7 +21,7 @@ A(){ agent-browser --session conf-app --restore=stg "$@"; }
 **Verification status (2026-08-17 migration from Playwright MCP).** Verified by running them:
 `frame` into the Forge modal OOPIF and into the nested DrawIO frame, `eval` in both layers,
 `console` reaching the macro OOPIF's logs. Translated from the Playwright steps but **not yet
-re-run end-to-end under agent-browser**: the slash-menu keystroke path, the Browse-dialog search,
+re-run end-to-end under agent-browser**: the slash-menu keystroke path, the element-browser search,
 the mark-then-click selections, the DrawIO shape insert, and both Publish steps. The selectors,
 waits, and gotchas are unchanged from the Playwright version that did run; the command spellings
 are new. Treat a failure in those steps as a possible translation defect and fix this file.
@@ -91,6 +91,8 @@ The wrong variant produces a successful save with the wrong app's bundle, debug 
 
 ### The mark-then-click pattern (use this instead of role/name matching)
 
+The example picks a macro in the element browser, after § step 2 has tagged it `data-ab-dialog`.
+
 agent-browser has no locator-filter chain, and role-based name matching is unreliable across this
 app (see Troubleshooting). Select the element in JavaScript, tag it with an attribute, then issue a
 real click against that attribute. The click is a genuine CDP mouse event, so DrawIO and ProseMirror
@@ -98,7 +100,7 @@ handlers fire:
 
 ```bash
 A eval "(() => {
-  const dlg = document.querySelector('[role=dialog][aria-label=\"Browse\"]');
+  const dlg = document.querySelector('[data-ab-dialog]');
   const opts = [...dlg.querySelectorAll('[role=option], [role=gridcell] button')];
   const m = opts.find(o => o.textContent.includes('Diagram (Mermaid')
                         && o.textContent.includes('ZenUML for Confluence')
@@ -320,15 +322,26 @@ A batch --bail \
   "find text \"View more\" click" \
   "wait 2000"
 
-# 2. Search the Browse dialog. The input needs real keystrokes too.
+# 2. Search the "Insert elements" dialog (formerly "Browse"). Tag it first, by
+#    either title; the later steps address it as [data-ab-dialog].
+A wait --fn "(() => {
+  const d = [...document.querySelectorAll(\"[role=dialog]\")].find(d => {
+    const by = (d.getAttribute(\"aria-labelledby\") || \"\").split(\" \").map(id => document.getElementById(id)?.textContent || \"\").join(\" \");
+    return /^(Insert elements|Browse)$/.test((d.getAttribute(\"aria-label\") || by).trim());
+  });
+  if (!d) return false;
+  d.setAttribute(\"data-ab-dialog\", \"1\");
+  return true;
+})()"
+#    The input needs real keystrokes too.
 A batch --bail \
-  "click [role=dialog][aria-label=\"Browse\"] input" \
+  "click [data-ab-dialog] input" \
   "keyboard type zenuml" \
   "wait 2000"
 
 # 3. Pick the right variant (mark-then-click; see § The mark-then-click pattern)
 A eval "(() => {
-  const dlg = document.querySelector('[role=dialog][aria-label=\"Browse\"]');
+  const dlg = document.querySelector('[data-ab-dialog]');
   const opts = [...dlg.querySelectorAll('[role=option], [role=gridcell] button')];
   //   Lite:      t.includes('Lite')
   //   Full:      t.includes('ZenUML for Confluence') && !t.includes('Lite')
@@ -346,7 +359,7 @@ A batch --bail \
   "wait 5000"
 ```
 
-> The Browse dialog **selects** on click but needs the Insert button to confirm. Skipping it leaves
+> The dialog **selects** on click but needs the Insert button to confirm. Skipping it leaves
 > the dialog open with nothing inserted.
 
 ```bash

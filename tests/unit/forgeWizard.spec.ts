@@ -377,6 +377,16 @@ describe('forge-wizard manifest preview helpers', () => {
     expect(drops('asyncapi')).toBe(true)
   })
 
+  // Same for the opt-out leg on "View as diagram": AsyncAPI has no such entry.
+  it('only Lite keeps the byline opt-out condition on the newuser byline', () => {
+    const DROP =
+      'del(.modules["confluence:contentBylineItem"][] | select(.key == "zenuml-byline-newuser") | .displayConditions.not)'
+    const drops = (v: string) => getManifestEditYqArgs(v).some(({ expr }: { expr: string }) => expr === DROP)
+    expect(drops('lite')).toBe(false)
+    expect(drops('full')).toBe(true)
+    expect(drops('diagramly')).toBe(true)
+  })
+
   it('full strips asyncapi bits and the Connect lifecycle module', () => {
     // Full is the "base" variant — it shares all the ZenUML/Mermaid/Graph/
     // OpenAPI/Embed macros with the base manifest, and only needs to strip

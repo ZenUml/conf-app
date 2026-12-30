@@ -1,7 +1,11 @@
 import { describe, it, expect, vi } from 'vitest';
 import { EditorState, Transaction } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
+import { history, undo } from '@codemirror/commands';
 import { diagramPasteExtension, pasteFence } from './diagramPaste';
+import Example, { LegacyMermaid } from '@/utils/sequence/Example';
+import { DiagramType } from '@/model/Diagram/Diagram';
+import { BYLINE_EXAMPLE_SOURCES } from '@/utils/byline/exampleSources';
 
 // jsdom has no layout; CodeMirror measures through Range.
 document.createRange = () => {
@@ -85,6 +89,7 @@ describe('diagramPasteExtension update listener', () => {
       pastedText: BODY,
       fenceRemoved: true,
       fenceLanguage: 'mermaid',
+      replacedExample: false,
       docBefore: '',
       docAfter: BODY,
     });
@@ -117,6 +122,58 @@ describe('diagramPasteExtension update listener', () => {
     expect(() => view.dispatch({ changes: { from: 0, insert: FENCED }, userEvent: 'input.paste' })).not.toThrow();
     expect(view.state.doc.toString()).toBe(BODY);
     warn.mockRestore();
+    view.destroy();
+  });
+});
+
+describe('a whole Mermaid diagram pasted into the untouched example of a new diagram', () => {
+  const PASTED = 'flowchart LR\n  A[Draft] --> B[Review]';
+  const paste = (doc: string, at: number, text = PASTED, { isNew = true, editorType = 'mermaid' as 'mermaid' | 'sequence' } = {}) => {
+    const onPaste = vi.fn();
+    const view = new EditorView({
+      state: EditorState.create({ doc, extensions: [history(), diagramPasteExtension(editorType, onPaste, () => isNew)] }),
+      parent: document.createElement('div'),
+    });
+    view.dispatch({ changes: { from: at, insert: text }, userEvent: 'input.paste' });
+    return { view, onPaste };
+  };
+  const firstLineEnd = (doc: string) => (doc.indexOf('\n') === -1 ? doc.length : doc.indexOf('\n'));
+
+  it.each([
+    ['the seeded example', Example.Mermaid],
+    ['the legacy example', LegacyMermaid],
+    ['the byline example', BYLINE_EXAMPLE_SOURCES[DiagramType.Mermaid]],
+  ])('replaces %s wherever the cursor is, and one undo brings it back', (_name, example) => {
+    for (const at of [0, firstLineEnd(example), example.length]) {
+      const { view, onPaste } = paste(example, at);
+      expect(view.state.doc.toString()).toBe(PASTED);
+      expect(view.state.selection.main.head).toBe(PASTED.length);
+      expect(onPaste).toHaveBeenCalledWith(
+        expect.objectContaining({ replacedExample: true, pastedText: PASTED, docBefore: example, docAfter: PASTED }),
+      );
+      undo(view);
+      expect(view.state.doc.toString()).toBe(example);
+      view.destroy();
+    }
+  });
+
+  it('replaces it with the body of a fenced diagram', () => {
+    const { view } = paste(Example.Mermaid, 0, FENCED);
+    expect(view.state.doc.toString()).toBe(BODY);
+    view.destroy();
+  });
+
+  it.each([
+    ['the example was edited', Example.Mermaid + '\n%% mine', PASTED, {}],
+    ['only some lines are pasted', Example.Mermaid, '  A --> B\n  B --> C', {}],
+    ['only a header line is pasted', Example.Mermaid, 'flowchart LR', {}],
+    ['the diagram already exists', Example.Mermaid, PASTED, { isNew: false }],
+    ['the paste is another diagram language', Example.Mermaid, '@startuml\nA -> B\n@enduml', {}],
+    ['the editor is not the Mermaid one', Example.Sequence, PASTED, { editorType: 'sequence' as const }],
+  ])('inserts as before when %s', (_name, doc, text, options) => {
+    const { view, onPaste } = paste(doc, 0, text, options);
+    expect(view.state.doc.toString()).toBe(text + doc);
+    expect(onPaste).toHaveBeenCalledWith(expect.objectContaining({ replacedExample: false }));
     view.destroy();
   });
 });

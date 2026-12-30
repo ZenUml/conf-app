@@ -30,6 +30,10 @@ export type FeatureArea =
   // modal, then one macro at the top of the page. Its own area because it runs
   // on pages that carry no diagram yet and measures first contact.
   | "title_draft"
+  // Diagram comments (#1047): page footer comments that link to one diagram,
+  // listed and posted from the viewer's Comment button. Its own area because it
+  // measures reader-to-author discussion, not a macro lifecycle step.
+  | "diagram_comments"
   // Full variant: the "no active license" watermark and upgrade strip in the
   // viewer. Its own area because it measures a licensing notice, not a macro
   // lifecycle step.
@@ -494,7 +498,8 @@ export type InlineEditRejection =
 // `feedback_dialog` records the Feedback modal iframe itself, which starts at
 // 100% on init (the viewer's `feedback` source covers only the trigger click).
 // `license_notice` records the explicit start requested when the Full
-// "No active license" notice is shown (license_notice_shown).
+// "No active license" notice or the Lite site-policy notice is shown
+// (license_notice_shown): 5% of browser x site x UTC days, one per day at most.
 // `timeout` means the Forge flag download did not settle within
 // SESSION_REPLAY_CONFIG_TIMEOUT_MS (#707) so replay was forced off; `off` is
 // reserved for "the flag/policy said off".
@@ -517,13 +522,14 @@ export type SessionReplayEventSource =
 // asynchronously. `returned` records only that the call did not synchronously
 // throw; it is not proof that a replay was uploaded. `$mp_replay_id` on a later
 // event is the outcome evidence. `skipped_sampled` means the call was never
-// made for this event: authoring replay is sampled, and this event was outside
-// the current sample. It does not prove that a recorder is inactive (an earlier
-// event or an SDK-resumed recording may already have started one). Its share
-// of authoring events is the live measurement of the sampling rate.
+// made for this event: authoring replay and the license notice are sampled, and
+// this event was outside the current sample. It does not prove that a recorder
+// is inactive (an earlier event or an SDK-resumed recording may already have
+// started one). Its share of authoring events is the live measurement of the
+// authoring sampling rate.
 // `skipped_daily_cap` means a license notice did not force a recording because
-// this browser already had its one forced license-notice replay for the site
-// today (or cannot remember the day).
+// this browser already made its one license-notice replay decision for the site
+// today, whether that decision was to record or not (or cannot remember the day).
 export type SessionReplayStartCallOutcome =
   | "returned"
   | "threw"
@@ -924,6 +930,8 @@ export type AnalyticsEventName =
   | "ai_repair_requested"
   | "ai_repair_succeeded"
   | "ai_repair_failed"
+  // Explicitly closing a failed attempt is separate from declining a valid suggestion.
+  | "ai_repair_failure_dismissed"
   | "ai_repair_applied"
   | "ai_repair_dismissed"
   // Pasted-code repair funnel. Eligible is recorded once per qualifying real
@@ -933,6 +941,10 @@ export type AnalyticsEventName =
   // source hashes or backend job identifiers may be sent.
   | "ai_repair_paste_eligible"
   | "ai_repair_suggestion_shown"
+  // Compact reminder (automatic or reopened) and explicit full-size review.
+  | "ai_repair_preview_shown"
+  | "ai_repair_preview_closed"
+  | "ai_repair_preview_opened"
   | "ai_repair_cancelled"
   | "ai_repair_diff_opened"
   | "ai_repair_diff_navigated"
@@ -1041,6 +1053,8 @@ export type AnalyticsEventName =
   // `bundle_checkout_continued` (server): the page sent the buyer on to Stripe;
   //   `checkout_trigger` is auto (3 s countdown) or button, and
   //   `countdown_stopped` says whether Stop was used first.
+  //   `checkout_target` is session (server-created Checkout Session) or
+  //   payment_link (the fallback).
   // `bundle_checkout_open_result` (client): router.open did not open the page
   //   (`checkout_open_outcome: declined | error`). Opens are not sent; the
   //   server event counts them.
@@ -1082,6 +1096,11 @@ export type AnalyticsEventName =
   | "csat_displayed"
   | "csat_submitted"
   | "csat_dismissed"
+  // A team reply notice became visible (page banner), once per mount, at the
+  // moment the browser asks the server to count the showing. The two are
+  // separate evidence: this is sent even when the count request fails. Never
+  // add the reply text, the conversation reference or an email address.
+  | "csat_reply_displayed"
   // "Share it with your team" strip (page banner), Lite/Full, once per account
   // per site after a first diagram create on a site with at most 5 diagrams.
   // shown = committed to display; copied = a copy action completed; dismissed =
@@ -1123,6 +1142,8 @@ export type AnalyticsEventName =
   | "page_editor_opened"
   // Lite welcome and read-only gallery. A live, visible dialog counts once
   // per participant. Gallery views and example choices are bounded client-side.
+  // Terminal Lite pilot exclusion. Properties: reason, welcome_experiment, welcome_arm.
+  | "welcome_skipped"
   | "welcome_shown"
   | "welcome_tab_changed"
   | "welcome_gallery_clicked"
@@ -1277,6 +1298,16 @@ export type AnalyticsEventName =
   // viewer_source_opened splits inline from Fullscreen opens (2026-11-18).
   | "viewer_source_opened"
   | "viewer_source_copied"
+  // Published macro Versions, from the inline viewer or fullscreen. Only
+  // successful loads count as opens/selections. Restore and Undo each have
+  // one write outcome, with restore_action distinguishing failed attempts.
+  | "version_history_opened"
+  | "version_history_selected"
+  | "version_history_mode_changed"
+  | "version_history_code_copied"
+  | "version_restore_succeeded"
+  | "version_restore_failed"
+  | "version_restore_undone"
   // Inline title rename from the viewer's top edge (no editor modal). Gated by
   // the same predicate as the Edit button plus the click-time same-page
   // duplicate guard (utils/guardEditClick.ts). started = the title entered
@@ -1396,6 +1427,9 @@ export type AnalyticsEventName =
   // "Add a diagram" clicked. Splits from byline_editor_deeplinked so an
   // intent-to-create that fails to route is still visible.
   | "byline_create_clicked"
+  // A type picked in the empty panel: it swaps the large example and does not
+  // open the editor. `macro_type` is the previewed type.
+  | "byline_example_previewed"
   // The modal routed the user to the page editor (router.navigate). Phase 1's
   // create path ends here: the macro itself is inserted with the editor's own
   // insert menu. North star = a first-ever macro_create_succeeded by an
@@ -1627,6 +1661,26 @@ export type AnalyticsEventName =
   // the round trip took; a value near the TTL is a page slow enough that the
   // next one would have missed it.
   | "diagram_revealed"
+  // Diagram comments (#1047, pins; feature_area "diagram_comments"; surface
+  // "viewer" in the macro, "modal" in the small-macro Forge modal).
+  // thread_opened: a pin or list row opened a thread. load_failed: the
+  // comments, the page property or the authors could not be read (http_status
+  // when Confluence answered); failure_reason "permissions" when the reader's
+  // operations read failed before anything else loaded. posted: comment_kind thread | reply; a thread
+  // also carries has_pin (false for list-only types), has_element_anchor
+  // (the pin follows a diagram element) and has_creator_mention;
+  // is_read_back is true when the post got a 5xx or no answer and the
+  // read-back found it. post_failed: comment_kind and failure_reason rejected
+  // (4xx, nothing saved), not_saved (uncertain answer, read-back did not find
+  // it), unconfirmed (the read-back itself failed). state_changed and
+  // state_change_failed: state_change resolved | reopened | pin_moved (the
+  // page property write). Never the comment text, an author or an account id.
+  | "diagram_comment_thread_opened"
+  | "diagram_comment_load_failed"
+  | "diagram_comment_posted"
+  | "diagram_comment_post_failed"
+  | "diagram_comment_state_changed"
+  | "diagram_comment_state_change_failed"
   // Two independent producers, disambiguated by `failure_stage` (reliability
   // audit 2026-08-06 §3/§4/§12 items 1-2, conf-app#149/#150):
   // - unset/'syntax': GenericViewer's `$store.state.error` watcher — client-
@@ -1741,6 +1795,10 @@ export type AnalyticsEventName =
   // per-site cooldown. Properties: page_id, custom_content_id,
   // attachment_name, http_status, failed_request, retry_after_source,
   // retry_after_s, cooldown_ms.
+  // Also the JSON source snapshot, only when its lookup got the 429
+  // (attachment_name ends in .json; lookup_http_status 429). Those rows carry
+  // the snapshot_* properties instead of failed_request and the cooldown ones:
+  // the snapshot does not start a cooldown.
   | "attachment_upload_rate_limited"
   // A view-time backfill skipped without sending any request because this
   // site's rate-limit cooldown is still running. Properties: page_id,
@@ -2424,6 +2482,13 @@ export type AnalyticsEventName =
   // and later pastes in that editor session are no longer moved.
   | "diagram_paste_handled"
   | "diagram_paste_move_undone"
+  // A whole Mermaid or PlantUML diagram pasted into the untouched example of a
+  // new diagram replaces the example (`macro_type` says which). `diagram_example_replaced` fires once per such paste
+  // (`has_markdown_fence`, `paste_chars`; never the pasted text), and
+  // `diagram_example_restored` when the user clicks Undo on the toast that
+  // follows. Keyboard undo is not counted.
+  | "diagram_example_replaced"
+  | "diagram_example_restored"
   // Confluence Home page "Create a diagram" card (confluence:homepageFeed —
   // see manifest.yml). The only onboarding surface a non-admin end user
   // encounters without first inserting a macro; the pre-existing
@@ -2525,7 +2590,11 @@ export type AnalyticsEventName =
   // (it used to wait up to 3 s for them and lost visitors who left first).
   // `app_page_context_loaded` follows once per mount when the facts load or
   // 3 s pass, carrying them; section and click events carry them once known.
-  | "app_page_context_loaded";
+  | "app_page_context_loaded"
+  // Lite Apps page, once per mount: the line that says we hid both links under
+  // page titles on this site (components/AppPage/BylineHiddenNotice.vue).
+  // Separate from app_page_*, whose sections the A/B test compares.
+  | "byline_hidden_notice_shown";
 
 /**
  * How one Diagram-locations batch resolved. `ok` listed at least one row;

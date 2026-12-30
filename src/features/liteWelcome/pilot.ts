@@ -1,7 +1,5 @@
 export const WELCOME_EXPERIMENT = 'lite-welcome-v1'
 export const WELCOME_GALLERY_ROUTE = 'zenuml-diagram-gallery'
-// The installation sample has four diagrams. A fifth result closes the gate.
-export const WELCOME_CANDIDATE_LIMIT = 5
 
 export interface WelcomePilot {
   arm: 'welcome' | 'control'

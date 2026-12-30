@@ -119,7 +119,7 @@ export const NewDiagramCardOnSavedTab: Story = {
  */
 export const GalleryCoversCard: Story = {
   decorators: [() => {
-    prepare({ id: '', isNew: true, code: '', galleryAlreadyOpened: false })
+    prepare({ id: '', isNew: true, code: '', preferredType: DiagramType.Sequence, galleryAlreadyOpened: false })
     return { template: '<div style="height: 760px;"><story /></div>' }
   }],
   play: async () => {

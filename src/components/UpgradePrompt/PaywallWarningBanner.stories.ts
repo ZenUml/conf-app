@@ -4,6 +4,8 @@ import PaywallWarningBanner from './PaywallWarningBanner.vue'
 import forgeGlobal from '@/model/globals/forgeGlobal'
 import { targetingMarkerKey, macroActivityMarkerKey, impressionMarkerKey } from '@/utils/paywall/warningBanner'
 import { spaceAdminProbeKey } from '@/utils/paywall/spaceAdminProbe'
+import { stubResponses } from '@/stubs/forge-bridge'
+
 
 type Story = StoryObj<typeof PaywallWarningBanner>
 
@@ -79,6 +81,7 @@ function installSpaceAdminMarkers() {
  * any attempt to import @forge/bridge or call window.location.reload().
  */
 function installForgeMocks() {
+  stubResponses.remote = [{ match: '/api/space-status', body: { isPaid: false, decisionKnown: true, paywallExempt: false } }]
   forgeGlobal.isForge = false
   forgeGlobal.isLite = true
   forgeGlobal.forgeContext = {
@@ -139,8 +142,7 @@ const meta: Meta<typeof PaywallWarningBanner> = {
           'surface. Two audiences: recent macro authors and eligible space admins get different ' +
           'copy, and both get one action, View plan and usage. The banner carries no purchase ' +
           'control (Forge pageBanner guideline). The gate reads localStorage markers ' +
-          'synchronously in <script setup> — targeting written by the macro iframe, activity by ' +
-          'the editor save path — so the banner never flashes. It stays visible on ' +
+          'to find candidates, then checks the server before displaying. It stays visible on ' +
           'each qualifying page load and records impressions for analytics.',
       },
     },
@@ -266,4 +268,21 @@ export const SpaceAdmin: Story = {
     await expect(canvas.queryByTestId('paywall-banner-unlock-space')).toBeNull()
     await expect(await canvas.findByTestId('paywall-banner-plan-usage')).toBeVisible()
   },
+}
+
+/** An admin has not viewed a diagram since this space became exempt. */
+export const StaleMarkerExemptSite: Story = {
+  args: { isSpaceAdmin: true },
+  decorators: [() => {
+    installForgeMocks()
+    installSpaceAdminMarkers()
+    const key = targetingMarkerKey({ clientDomain: DOMAIN, spaceKey: SPACE })
+    const marker = JSON.parse(localStorage.getItem(key)!)
+    localStorage.setItem(key, JSON.stringify({ ...marker, updatedAt: '2026-12-01T00:00:00Z' }))
+    stubResponses.remote = [{
+      match: '/api/space-status?spaceKey=ENG',
+      body: { isPaid: false, decisionKnown: true, paywallExempt: true },
+    }]
+    return { template: '<story />' }
+  }],
 }

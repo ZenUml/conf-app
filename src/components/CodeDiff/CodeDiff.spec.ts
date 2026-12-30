@@ -23,24 +23,144 @@ function setMetrics(element: HTMLElement, metrics: Metrics) {
 describe('CodeDiff', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  it('targets a whole aligned block from either pane and leaves other diff consumers read-only', async () => {
+  it('limits read-only review to Close and highlights changed words without interpreting markup', () => {
     const wrapper = mount(CodeDiff, { props: {
-      originalCode: 'a\nb\nkeep\nend', repairedCode: 'x\ny\nz\nkeep\nnew',
+      readOnly: true,
+      originalCode: 'Save order\nkeep\n<old>',
+      repairedCode: 'Submit order\nkeep\n<new>',
     } })
-    expect(wrapper.find('.undo-change').exists()).toBe(false)
-    await wrapper.setProps({ canUndo: true, fullscreen: true })
-    const buttons = wrapper.findAll('.undo-change')
-    expect(buttons).toHaveLength(2)
-    expect(wrapper.find('.undo-target').exists()).toBe(false)
-    await wrapper.findAll('.code-row')[2].trigger('mouseenter')
-    expect(wrapper.findAll('.undo-target')).toHaveLength(6)
-    expect(wrapper.findAll('.undo-target .undo-change')).toHaveLength(1)
-    await wrapper.get('.code-columns').trigger('mouseleave')
-    expect(wrapper.find('.undo-target').exists()).toBe(false)
-    await buttons[1].trigger('focus')
-    expect(wrapper.findAll('.undo-target')).toHaveLength(2)
-    await buttons[1].trigger('click')
-    expect(wrapper.emitted('undo')).toEqual([[1]])
+    expect(wrapper.findAll('button').map(b => b.attributes('aria-label'))).toEqual(['Close'])
+    expect(wrapper.find('footer').exists()).toBe(false)
+    expect(wrapper.get('.removed-row .changed-text').text()).toBe('Save')
+    expect(wrapper.get('.added-row .changed-text').text()).toBe('Submit')
+    expect(wrapper.get('.right-column').text()).toContain('<new>')
+    expect(wrapper.find('new').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('selects saved deletions across blocks, ignoring common rows', async () => {
+    const wrapper = mount(CodeDiff, { props: {
+      readOnly: true, originalCode: 'a\nb\nc\nkeep\nd\ne\nf\n', repairedCode: 'keep\nnew\n', canRevert: true,
+    } })
+    const left = wrapper.findAll('.code-pane')[0].findAll('.code-row')
+    await left[2].trigger('pointerdown', { button: 0, pointerId: 3 })
+    await left[5].trigger('pointerover', { pointerId: 3 })
+    window.dispatchEvent(new Event('pointerup'))
+    expect(wrapper.findAll('.selected-row')).toHaveLength(3)
+    expect(wrapper.get('.selected-lines').text()).toContain('3 changed lines selected')
+    await wrapper.get('[data-testid="review-undo-2"]').trigger('click')
+    expect(wrapper.emitted('revert')).toEqual([[[2, 4, 5]]])
+    await left[0].trigger('pointerdown', { button: 0, pointerId: 4 })
+    await left[3].trigger('pointerdown', { button: 0, pointerId: 5 })
+    expect(wrapper.find('.selected-lines').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('supports keyboard ranges and clears the transient selection on changing documents', async () => {
+    const wrapper = mount(CodeDiff, { props: {
+      readOnly: true, originalCode: 'keep\n', repairedCode: 'a\nb\nc\nkeep\n', canRevert: true,
+    } })
+    const action = wrapper.get('.row-action button')
+    await action.trigger('keydown', { key: 'ArrowDown', shiftKey: true })
+    expect(action.text()).toBe('Revert 2 lines')
+    await wrapper.setProps({ repairedCode: 'different\nkeep\n', viewKey: 'openapi' })
+    expect(wrapper.find('.selected-lines').exists()).toBe(false)
+    expect(wrapper.get('.row-action button').text()).toBe('Revert 1 line')
+    wrapper.unmount()
+  })
+
+  it('aligns short repair markers with their rows without showing an unusable thumb', async () => {
+    const wrapper = mount(CodeDiff, { props: {
+      originalCode: 'old\nkeep\nend', repairedCode: 'new\nkeep\nfixed', previewActive: true,
+    } })
+    const pane = wrapper.get<HTMLElement>('[data-testid="code-diff-right-pane"]')
+    setMetrics(pane.element, { clientHeight: 480, scrollHeight: 480 })
+    Object.defineProperties(pane.get('.code-row').element, { offsetHeight: { value: 28 }, offsetTop: { value: 12 } })
+    expect(wrapper.find('.minimap').exists()).toBe(false)
+    await wrapper.setProps({ previewActive: false })
+    await flushPromises()
+    const marks = wrapper.findAll<HTMLElement>('.change-marker-button')
+    expect(marks.map(mark => mark.attributes('aria-label'))).toEqual(['Line 1 · Modified', 'Line 3 · Modified'])
+    expect(marks[0].element.style.top).toBe('12px')
+    expect(wrapper.find('.minimap-viewport').exists()).toBe(false)
+    await marks[1].trigger('click')
+    expect(wrapper.get('.change-nav').text()).toContain('2 / 2')
+    expect(wrapper.emitted('navigate')).toEqual([[1]])
+    expect(wrapper.emitted('apply')).toBeUndefined()
+    await wrapper.setProps({ previewActive: true })
+    expect(wrapper.find('.minimap').exists()).toBe(false)
+    await wrapper.setProps({ previewActive: false, repairedCode: 'old\nkeep\nend' })
+    await flushPromises()
+    expect(wrapper.find('.minimap').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('jumps to a repair block in both panes and scrolls the rail by the repair row height', async () => {
+    const before = Array.from({ length: 72 }, (_, i) => 'step ' + (i + 1))
+    const after = [...before]
+    after[0] = 'changed'
+    after[35] = 'fixed'
+    const wrapper = mount(CodeDiff, { props: { originalCode: before.join('\n'), repairedCode: after.join('\n') } })
+    const panes = wrapper.findAll<HTMLElement>('.code-pane')
+    for (const pane of panes) {
+      setMetrics(pane.element, { clientHeight: 400, scrollHeight: 2040 })
+      Object.defineProperties(pane.findAll('.code-row')[35].element, { offsetTop: { value: 992 }, offsetHeight: { value: 28 } })
+    }
+    window.dispatchEvent(new Event('resize'))
+    await flushPromises()
+    await wrapper.get('[aria-label="Line 36 · Modified"]').trigger('click')
+    expect(panes.map(pane => pane.element.scrollTop)).toEqual([806, 806])
+    expect(wrapper.get('.change-nav').text()).toContain('2 / 2')
+    await wrapper.get('.minimap').trigger('wheel', { deltaMode: 1, deltaY: 1 })
+    expect(panes.map(pane => pane.element.scrollTop)).toEqual([834, 834])
+    expect(wrapper.find('.row-action').exists()).toBe(false)
+    expect(wrapper.emitted('apply')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('maps changed blocks to the right source lines and centers both panes without applying anything', async () => {
+    const before = Array.from({ length: 72 }, (_, i) => 'step ' + (i + 1))
+    const after = [...before]
+    after[5] = 'changed'
+    after.splice(66, 1)
+    after.splice(35, 0, 'inserted')
+    const wrapper = mount(CodeDiff, { props: {
+      readOnly: true, originalCode: before.join('\n'), repairedCode: after.join('\n'), canRevert: true,
+    } })
+    const panes = wrapper.findAll<HTMLElement>('.code-pane')
+    for (const pane of panes) setMetrics(pane.element, { scrollHeight: 2500, clientHeight: 400 })
+    window.dispatchEvent(new Event('resize'))
+    await flushPromises()
+    const marks = wrapper.findAll('.change-marker-button')
+    expect(marks.map(mark => mark.attributes('aria-label'))).toEqual(['Line 6 · Modified', 'Line 36 · Added', 'Line 67 · Deleted'])
+    expect(marks.map(mark => mark.findAll('i').length)).toEqual([2, 1, 1])
+    const target = panes[0].findAll('.code-row')[35].element
+    Object.defineProperties(target, { offsetTop: { value: 1200 }, offsetHeight: { value: 34 } })
+    await marks[1].trigger('click')
+    expect(panes.map(pane => pane.element.scrollTop)).toEqual([1017, 1017])
+    expect(wrapper.emitted('apply')).toBeUndefined()
+    expect(wrapper.emitted('revert')).toBeUndefined()
+    await wrapper.get('.minimap-viewport').trigger('keydown', { key: 'Home' })
+    expect(panes.map(pane => pane.element.scrollTop)).toEqual([0, 0])
+    for (const pane of panes) setMetrics(pane.element, { scrollHeight: 400 })
+    window.dispatchEvent(new Event('resize'))
+    await flushPromises()
+    expect(wrapper.find('.minimap').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('recomputes the review markers across tabs and handles uneven replacements at both edges', async () => {
+    const wrapper = mount(CodeDiff, { props: {
+      readOnly: true, originalCode: 'old\nextra\nkeep\nlast\n', repairedCode: 'new\nkeep\nlast\n', viewKey: 'mermaid',
+    } })
+    for (const pane of wrapper.findAll<HTMLElement>('.code-pane')) setMetrics(pane.element, { scrollHeight: 160, clientHeight: 100 })
+    window.dispatchEvent(new Event('resize'))
+    await flushPromises()
+    expect(wrapper.get('.change-marker-button').attributes('aria-label')).toBe('Line 1 · Modified')
+    await wrapper.setProps({ viewKey: 'openapi', repairedCode: 'old\nextra\nkeep\nlast\none\ntwo\n' })
+    await flushPromises()
+    expect(wrapper.get('.change-marker-button').attributes('aria-label')).toBe('Lines 5–6 · Added')
+    expect(wrapper.find('.removed-tick').exists()).toBe(false)
     wrapper.unmount()
   })
 
@@ -191,31 +311,30 @@ describe('CodeDiff', () => {
     expect(wrapper.findAll('.change-marker').map((marker) => marker.text())).toContain('+')
   })
 
-  it('places fullscreen review controls around the column headings', () => {
+  it('places the type selector and document title above the raw comparison', () => {
     const wrapper = mount(CodeDiff, {
-      props: { originalCode: 'old', repairedCode: 'new', fullscreen: true, context: 'Document title' },
+      props: { originalCode: 'old', repairedCode: 'new', readOnly: true, context: 'Document title' },
       slots: {
         tabs: '<button type="button">Mermaid</button>',
         summary: '<p class="properties">Title changed</p>',
-        'right-action': '<button type="button">Discard changes</button>',
+        'document-title': '<div class="title-comparison">Title</div>',
         comparison: '<div class="plain-text">Raw comparison</div>',
       },
     })
-    expect(wrapper.classes()).toContain('fullscreen')
+    expect(wrapper.classes()).toContain('read-only')
     expect(wrapper.get('.context').attributes('title')).toBe('Document title')
     expect(wrapper.get('.dialog-tabs button').text()).toBe('Mermaid')
-    expect(wrapper.get('.column-headings .right-action button').text()).toBe('Discard changes')
     expect(wrapper.get('.column-headings').attributes('aria-hidden')).toBeUndefined()
     expect(Array.from(wrapper.get('.diff-body').element.children, element => element.className))
-      .toEqual(['properties', 'column-headings', 'plain-text'])
+      .toEqual(['properties', 'column-headings', 'title-comparison', 'plain-text'])
     wrapper.unmount()
   })
 
-  it('renders a supplied alignment and preserves the default modal when fullscreen is omitted', () => {
+  it('renders a supplied alignment and preserves the default modal for AI repair', () => {
     const wrapper = mount(CodeDiff, {
       props: { originalCode: '', repairedCode: '', alignedDiff: buildDiffRows('before', 'after') },
     })
-    expect(wrapper.classes()).not.toContain('fullscreen')
+    expect(wrapper.classes()).not.toContain('read-only')
     expect(wrapper.findAll('.code-row code').map(row => row.text())).toEqual(['before', 'after'])
     wrapper.unmount()
   })
@@ -227,7 +346,6 @@ describe('CodeDiff', () => {
         originalCode: 'first\nb\nc\nd\ne\nlast',
         repairedCode: 'FIRST\nb\nc\nd\ne\nLAST',
         viewKey: 'sequence',
-        fullscreen: true,
       },
     })
     const panes = wrapper.findAll('.code-pane')
@@ -294,22 +412,22 @@ describe('CodeDiff', () => {
     host.remove()
   })
 
-  it('wraps keyboard focus through the fullscreen controls and restores focus on dismissal', async () => {
+  it('wraps keyboard focus through the read-only controls and restores focus on dismissal', async () => {
     const opener = document.createElement('button')
     document.body.appendChild(opener)
     opener.focus()
     const wrapper = mount(CodeDiff, {
       attachTo: document.body,
-      props: { originalCode: 'old', repairedCode: 'new', fullscreen: true },
+      props: { originalCode: 'old', repairedCode: 'new', readOnly: true },
       slots: { tabs: '<button type="button" class="review-tab">Mermaid</button>' },
     })
     const tab = wrapper.get<HTMLButtonElement>('.review-tab')
-    const apply = wrapper.get<HTMLButtonElement>('.apply-button')
+    const lastPane = wrapper.get<HTMLElement>('[data-testid="code-diff-right-pane"]')
     expect(document.activeElement).toBe(wrapper.get('.close-button').element)
     tab.element.focus()
     await tab.trigger('keydown', { key: 'Tab', shiftKey: true })
-    expect(document.activeElement).toBe(apply.element)
-    await apply.trigger('keydown', { key: 'Tab' })
+    expect(document.activeElement).toBe(lastPane.element)
+    await lastPane.trigger('keydown', { key: 'Tab' })
     expect(document.activeElement).toBe(tab.element)
     wrapper.unmount()
     expect(document.activeElement).toBe(opener)

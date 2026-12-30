@@ -4,6 +4,7 @@ import { testConfig, TIMEOUTS } from '../../config/test-config.js';
 import { ConfluenceEditorPage } from '../../pages/EditorPage.js';
 import { MacroPage } from '../../pages/MacroPage.js';
 import { DiagramTestHelper } from '../../helpers/DiagramTestHelper.js';
+import { mermaidPreviewState, watchRequests, withDiagnostics } from '../../helpers/failureDiagnostics.js';
 
 /**
  * Mermaid inline edit, sequence and flowchart (docs/features/mermaid-inline-edit.md,
@@ -74,18 +75,23 @@ async function expectRingOn(ring: Locator, target: Locator, other: Locator): Pro
  * three-way equality holds (rendered code = source map = store) and no layer
  * is open. Waiting for it replaces a sleep before every double-click.
  */
-async function waitEditable(frame: FrameLocator): Promise<void> {
-  await expect(frame.locator('.mie-enabled').first()).toBeAttached({ timeout: TIMEOUTS.FRAME_LOAD });
+async function waitEditable(frame: FrameLocator, requests?: ReturnType<typeof watchRequests>): Promise<void> {
+  await withDiagnostics(
+    'mermaid-editable',
+    () => expect(frame.locator('.mie-enabled').first()).toBeAttached({ timeout: TIMEOUTS.FRAME_LOAD }),
+    async () => ({ preview: await mermaidPreviewState(frame), requests: requests?.() }),
+  );
 }
 
 async function setupSequence(page: Page, testName: string, source = SOURCE) {
   const editorPage = new ConfluenceEditorPage(page);
   const helper = new DiagramTestHelper(page, editorPage);
+  const requests = watchRequests(page);
   await helper.createPageWithDiagramMacro(testName);
   await editorPage.switchToMacroTab('Mermaid');
   await helper.enterCodeInEditor(source);
   const frame = editorPage.getMacroEditorFrame();
-  await waitEditable(frame);
+  await waitEditable(frame, requests);
   await expect(actorLabel(frame, 'Bob').first()).toBeAttached({ timeout: TIMEOUTS.FRAME_LOAD });
   const before = await readCode(frame);
   // Sanity: the typed source landed (indentation may differ, see file header).
@@ -315,7 +321,7 @@ test.describe('Mermaid sequence inline edit', { tag: ['@test:mermaid', '@variant
 
     await test.step('Publish the macro and the page', async () => {
       // Tab is already Mermaid; this fills the title, clicks Publish and waits for the modal to close.
-      await editorPage.interactWithDiagramMacro(`Mermaid Inline Edit ${Date.now()}`);
+      await editorPage.interactWithDiagramMacro(`Mermaid Inline Edit ${Date.now()}`, 'Mermaid');
       await editorPage.publishPage();
     });
 
@@ -355,11 +361,12 @@ function edgeLabel(frame: FrameLocator, text: string): Locator {
 async function setupFlowchart(page: Page, testName: string, source = FLOW_SOURCE) {
   const editorPage = new ConfluenceEditorPage(page);
   const helper = new DiagramTestHelper(page, editorPage);
+  const requests = watchRequests(page);
   await helper.createPageWithDiagramMacro(testName);
   await editorPage.switchToMacroTab('Mermaid');
   await helper.enterCodeInEditor(source);
   const frame = editorPage.getMacroEditorFrame();
-  await waitEditable(frame);
+  await waitEditable(frame, requests);
   await expect(nodeLabel(frame, 'Start').first()).toBeAttached({ timeout: TIMEOUTS.FRAME_LOAD });
   const before = await readCode(frame);
   expect(before).toContain(source.split('\n')[1].trim());

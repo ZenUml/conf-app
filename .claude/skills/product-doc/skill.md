@@ -71,9 +71,10 @@ Domains and their profiles (from `tests/e2e-tests/config/apps.ts`):
 
 **To find a stable page with macros**, use the Confluence REST API with the saved auth:
 ```bash
-# List pages in the ZEN space that have a ZenUML macro
+# List pages in the ZEN space; open one to check that it has a ZenUML macro
+# 32987 is the ZEN space ID (GET /wiki/api/v2/spaces?keys=ZEN)
 curl -s --cookie <cookies-from-auth-state> \
-  "https://zenuml.atlassian.net/wiki/rest/api/content?spaceKey=ZEN&type=page&limit=20" \
+  "https://zenuml.atlassian.net/wiki/api/v2/spaces/32987/pages?limit=20" \
   | python3 -m json.tool | grep title
 ```
 

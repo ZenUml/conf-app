@@ -1,7 +1,7 @@
 <template>
   <section class="welcome" aria-labelledby="welcome-title" @keydown.tab="wrapFocus">
     <div class="copy">
-      <h1 id="welcome-title">Welcome to ZenUML Lite</h1>
+      <h1 id="welcome-title" ref="title" tabindex="-1" @keydown.space.prevent>Welcome to ZenUML Lite</h1>
       <p>Your team added ZenUML to Confluence.</p>
       <p>Keep diagrams and API details on the same page as your team’s decisions.</p>
       <p>A macro is a content block.</p>
@@ -17,8 +17,8 @@
     </div>
     <div class="examples">
       <button
-        ref="closeButton" class="close" type="button" aria-label="Close welcome" :disabled="busy"
-        @click="$emit('dismiss', 'close_button')"
+        class="close" type="button" aria-label="Close welcome" :disabled="busy"
+        @click="$emit('dismiss', $event.detail === 0 ? 'close_button_keyboard' : 'close_button_pointer')"
       >×</button>
       <div class="tabs" role="tablist" aria-label="Diagram previews" @keydown="navigateTabs">
         <button
@@ -64,7 +64,7 @@ const emit = defineEmits<{
   gallery: []
 }>()
 const galleryButton = ref<HTMLButtonElement>()
-const closeButton = ref<HTMLButtonElement>()
+const title = ref<HTMLHeadingElement>()
 const tabs = ['mermaid', 'drawio', 'openapi'] as const
 const selected = ref<WelcomeTab>(props.initialTab ?? 'mermaid')
 const previews = {
@@ -107,7 +107,7 @@ function wrapFocus(event: KeyboardEvent) {
   const tab = document.getElementById(`preview-tab-${selected.value}`)
   const first = galleryButton.value
   if (!first || !tab || props.busy) return
-  if (event.target !== (event.shiftKey ? first : tab)) return
+  if (event.shiftKey ? event.target !== first && event.target !== title.value : event.target !== tab) return
   event.preventDefault()
   const destination = event.shiftKey ? tab : first
   destination.focus()
@@ -121,7 +121,7 @@ function escape(event: KeyboardEvent) {
   }
 }
 onMounted(() => {
-  closeButton.value?.focus({ preventScroll: true })
+  title.value?.focus({ preventScroll: true })
   window.addEventListener('keydown', escape)
 })
 onBeforeUnmount(() => window.removeEventListener('keydown', escape))

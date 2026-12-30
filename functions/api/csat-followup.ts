@@ -8,10 +8,12 @@ import { CSAT_COMMENT_MAX_LENGTH, CSAT_REFERENCE_PATTERN, isCsatEmail, shouldSta
 interface Env { DB?: D1Database; KV_FEATURE_FLAGS?: KVNamespace }
 type Context = Parameters<PagesFunction<Env, string, ForgeRequestData>>[0];
 type Identity = { cloudId: string; accountId: string; installationId: string; product: ProductType };
-type Operation = (db: D1Database, identity: Identity, input: Record<string, unknown>) => Promise<Response>;
+type Operation = (db: D1Database, identity: Identity, input: Record<string, unknown>, enabled: boolean) => Promise<Response>;
 const CUTOFF = "datetime('now', '-90 days')";
 const OWNED = `cloudId = ? AND accountId = ? AND product = ? AND updatedAt >= ${CUTOFF}`;
 const AVAILABLE_REPLY = "status = 'replied' AND showCount < 3";
+const NOTICE = `reference, product, replyId,
+  (SELECT substr(body, 1, 121) FROM CsatMessage WHERE id = CsatConversation.replyId) AS preview`;
 const MESSAGE_HISTORY_LIMIT = 50;
 
 function response(payload: object, status = 200) {
@@ -23,10 +25,10 @@ async function handle({ request, env, data }: Context, operation: Operation) {
   if (!cloudId || !accountId?.trim() || !installationId || !forgeAppId) return response({ error: 'unauthorized' }, 401);
   const product = productTypeForAppId(forgeAppId);
   if (!product) return response({ error: 'unauthorized' }, 401);
-  if (await env.KV_FEATURE_FLAGS?.get(`csat-conversation:${product}`, { cacheTtl: 30 }) !== 'on') {
-    // The Forge bridge passes through successful response bodies. Old clients
-    // treat this POST as a failed save because it has no conversation reference.
-    if (request.method === 'POST') return response({ disabled: true });
+  // The switch gates the conversation and the reply notice. A rating's comment
+  // is saved either way, so POST always goes through.
+  const enabled = await env.KV_FEATURE_FLAGS?.get(`csat-conversation:${product}`, { cacheTtl: 30 }) === 'on';
+  if (!enabled && request.method !== 'POST') {
     if (request.method === 'PUT') return response({ followup: null });
     if (request.method === 'GET' && !new URL(request.url).searchParams.has('reference')) {
       return response({ pending: false });
@@ -39,14 +41,14 @@ async function handle({ request, env, data }: Context, operation: Operation) {
     : await request.json().catch(() => null);
   if (!input || typeof input !== 'object' || Array.isArray(input)) return response({ error: 'invalid_input' }, 400);
   try {
-    return await operation(env.DB, { cloudId, accountId, installationId, product }, input as Record<string, unknown>);
+    return await operation(env.DB, { cloudId, accountId, installationId, product }, input as Record<string, unknown>, enabled);
   } catch {
     // Database errors can contain private message text.
     return response({ error: 'storage_unavailable', retryable: true }, 503);
   }
 }
 
-export const onRequestPost = (context: Context) => handle(context, async (db, identity, input) => {
+export const onRequestPost = (context: Context) => handle(context, async (db, identity, input, enabled) => {
   const { submissionId, score, comment } = input;
   if (!isUuid(submissionId, { strictVersion: true })
     || typeof score !== 'number' || !Number.isInteger(score) || score < 1 || score > 5
@@ -56,29 +58,34 @@ export const onRequestPost = (context: Context) => handle(context, async (db, id
   const { cloudId, accountId, installationId, product } = identity;
   const key = JSON.stringify([installationId, cloudId, accountId, submissionId]);
   const reference = 'CSF-' + (await sha256Hex(key)).slice(0, 12).toUpperCase();
+  // The client keeps one submissionId across retries, so a retry updates the
+  // record of an earlier attempt instead of adding one.
   await db.batch([
     db.prepare(`
       INSERT INTO CsatConversation (reference, cloudId, accountId, product, score)
-      VALUES (?, ?, ?, ?, ?) ON CONFLICT (reference) DO NOTHING
+      VALUES (?, ?, ?, ?, ?) ON CONFLICT (reference) DO UPDATE SET score = excluded.score
     `).bind(reference, cloudId, accountId, product, score),
     db.prepare(`
       INSERT INTO CsatMessage (conversationId, submissionId, author, body)
       SELECT id, ?, 'user', ? FROM CsatConversation
       WHERE reference = ? AND ${OWNED}
-      ON CONFLICT (conversationId, submissionId) DO NOTHING
+      ON CONFLICT (conversationId, submissionId) DO UPDATE SET body = excluded.body WHERE author = 'user'
     `).bind(submissionId, comment.trim(), reference, cloudId, accountId, product),
   ]);
-  return response({ reference }, 201);
+  // No reference while the switch is off: the client then offers no conversation.
+  return response(enabled ? { reference } : { disabled: true, saved: true }, 201);
 });
 
 export const onRequestGet = (context: Context) => handle(context, async (db, identity, input) => {
   const { reference } = input;
   const owner = [identity.cloudId, identity.accountId, identity.product];
   if (reference === undefined) {
-    const found = await db.prepare(`
-      SELECT 1 FROM CsatConversation WHERE ${OWNED} AND ${AVAILABLE_REPLY} LIMIT 1
+    // Read only: a lookup whose answer is late or lost must not use up a showing.
+    const followup = await db.prepare(`
+      SELECT ${NOTICE} FROM CsatConversation WHERE ${OWNED} AND ${AVAILABLE_REPLY}
+      ORDER BY updatedAt DESC, id DESC LIMIT 1
     `).bind(...owner).first();
-    return response({ pending: Boolean(found) });
+    return response(followup ? { pending: true, followup } : { pending: false });
   }
   if (typeof reference !== 'string' || !CSAT_REFERENCE_PATTERN.test(reference)) {
     return response({ error: 'invalid_reference' }, 400);
@@ -98,18 +105,35 @@ export const onRequestGet = (context: Context) => handle(context, async (db, ide
   return response({ ...metadata, messages: messages.reverse() });
 });
 
-/** Count each successful claim in the same write that returns its preview. */
-export const onRequestPut = (context: Context) => handle(context, async (db, identity) => {
-  const followup = await db.prepare(`
+/** Count one showing, sent by the notice once the user can see it. */
+export const onRequestPut = (context: Context) => handle(context, async (db, identity, input) => {
+  const { reference, replyId } = input;
+  const owner = [identity.cloudId, identity.accountId, identity.product];
+  if (reference === undefined && replyId === undefined) {
+    // Clients before the read-only lookup send `PUT {}` before they show the
+    // notice and take its content from this answer. Delete this branch, and the
+    // `pending` field of the lookup, when no installed version of Lite, Full,
+    // Diagramly or AsyncAPI sends `PUT {}` any more.
+    const followup = await db.prepare(`
+      UPDATE CsatConversation SET showCount = showCount + 1
+      WHERE id = (
+        SELECT id FROM CsatConversation WHERE ${OWNED} AND ${AVAILABLE_REPLY}
+        ORDER BY updatedAt DESC, id DESC LIMIT 1
+      )
+      RETURNING ${NOTICE}
+    `).bind(...owner).first();
+    return response({ followup });
+  }
+  if (typeof reference !== 'string' || !CSAT_REFERENCE_PATTERN.test(reference)
+    || typeof replyId !== 'number' || !Number.isSafeInteger(replyId) || replyId < 1) {
+    return response({ error: 'invalid_showing' }, 400);
+  }
+  // The reply ID keeps a notice that is still open from using up a newer reply.
+  const row = await db.prepare(`
     UPDATE CsatConversation SET showCount = showCount + 1
-    WHERE id = (
-      SELECT id FROM CsatConversation WHERE ${OWNED} AND ${AVAILABLE_REPLY}
-      ORDER BY updatedAt DESC, id DESC LIMIT 1
-    )
-    RETURNING reference, product, replyId,
-      (SELECT substr(body, 1, 121) FROM CsatMessage WHERE id = CsatConversation.replyId) AS preview
-  `).bind(identity.cloudId, identity.accountId, identity.product).first();
-  return response({ followup });
+    WHERE reference = ? AND ${OWNED} AND replyId = ? AND ${AVAILABLE_REPLY} RETURNING id
+  `).bind(reference, ...owner, replyId).first();
+  return response({ counted: Boolean(row) });
 });
 
 export const onRequestPatch = (context: Context) => handle(context, async (db, identity, input) => {

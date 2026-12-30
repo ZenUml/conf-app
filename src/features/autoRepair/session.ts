@@ -42,7 +42,9 @@ function createRepairSession(store: Store<any>) {
   const scope = effectScope(true);
   const state = reactive({ phase: 'idle' as 'idle' | 'preparing' | 'previewing' | 'ready' | 'failed' | 'applied',
     candidate: '', original: '', sessionId: '', trigger: 'manual' as Trigger,
-    reviewOpen: false, applying: false, revision: 0, startedAt: 0,
+    reviewOpen: false, reviewView: 'preview' as 'preview' | 'diff',
+    reviewPath: 'direct' as NonNullable<AnalyticsProperties['repair_review_path']>,
+    applying: false, revision: 0, startedAt: 0,
     featureEnabled: false, failureMessage: '', metrics: {} as Partial<AnalyticsProperties> });
   const type = computed<DiagramType>(() => store.state.diagram.diagramType);
   const code = computed(() => getCodeFromDiagram(store.state.diagram, type.value));
@@ -64,11 +66,14 @@ function createRepairSession(store: Store<any>) {
     repair_source_revision: state.revision, auto_repair_enabled: autoRepairEnabled.value });
   const track = (event: AnalyticsEventName, properties: Partial<AnalyticsProperties> = {}) => trackAnalyticsEvent(event, { ...base(), ...properties });
   const stop = () => { controller?.abort(); controller = null; clearTimeout(previewTimer); previewTimer = undefined; };
+  function reset() {
+    stop(); snapshot = null; state.candidate = ''; state.reviewOpen = false; state.applying = false; state.phase = 'idle';
+    state.sessionId = ''; state.failureMessage = ''; state.metrics = {};
+  }
   function cancel(reason: NonNullable<AnalyticsProperties['repair_cancel_reason']>) {
     if (['preparing','previewing','ready'].includes(state.phase)) track('ai_repair_cancelled', { repair_cancel_reason: reason,
       duration_ms: Date.now() - state.startedAt, macro_type: String(snapshot?.type || type.value).toLowerCase() as MacroTypeValue });
-    stop(); snapshot = null; state.candidate = ''; state.reviewOpen = false; state.applying = false; state.phase = 'idle';
-    state.sessionId = ''; state.failureMessage = ''; state.metrics = {};
+    reset();
   }
   // Only forward registered timing and outcome fields from the repair job.
   function outcomeMetrics(overrides: Partial<AnalyticsProperties> = {}) {
@@ -93,8 +98,9 @@ function createRepairSession(store: Store<any>) {
   function fail(reason: string, metrics: Partial<AnalyticsProperties> = {}) {
     stop();
     track('ai_repair_failed', { ...outcomeMetrics(metrics), failure_reason: reason });
+    state.metrics = { failure_reason: reason, failure_phase: metrics.failure_phase };
     state.candidate = ''; state.phase = 'failed'; state.reviewOpen = false;
-    state.failureMessage = 'Couldn’t prepare a fix. You can try AI Repair or continue editing.';
+    state.failureMessage = 'Couldn’t prepare a fix';
   }
   async function request(trigger: Trigger = 'manual') {
     if (disposed || !state.featureEnabled || !REPAIR_TYPES.includes(type.value) || !store.state.error || !code.value.trim()
@@ -103,7 +109,7 @@ function createRepairSession(store: Store<any>) {
     const source = currentSnapshot(); snapshot = source; pendingPaste = null;
     state.original = source.code; state.candidate = ''; state.phase = 'preparing'; state.failureMessage = '';
     state.trigger = trigger; state.sessionId = uuid(); state.startedAt = Date.now();
-    state.metrics = {}; state.applying = false;
+    state.metrics = {}; state.applying = false; state.reviewPath = 'direct';
     const active = new AbortController(); controller = active;
     const selectedModel = retry ? AI_REPAIR_RETRY_MODEL : resolveConfiguredAiModel(AI_REPAIR_MODEL_STORAGE_KEY, model || DEFAULT_AI_REPAIR_MODEL);
     track('ai_repair_requested', { prompt_length: source.code.length, retry_after_failure: retry, ai_model: selectedModel,
@@ -120,12 +126,13 @@ function createRepairSession(store: Store<any>) {
       }, Math.max(1, REPAIR_TIMEOUT_MS - (Date.now() - state.startedAt)));
       const candidate = matchSourceLineEndings(source.code, result.code);
       if (candidate === source.code) { fail('no_change'); return; }
+      state.phase = 'previewing';
       if (!await validateRepairCandidate(candidate, source.type)) {
         if (!active.signal.aborted && matches(source)) fail('candidate_invalid');
         return;
       }
       if (active.signal.aborted || !matches(source)) return;
-      state.phase = 'previewing'; state.candidate = candidate;
+      state.candidate = candidate;
     } catch (err) {
       if (active.signal.aborted || !matches(source)) return;
       fail(err instanceof RepairJobError ? err.reason : 'request_failed', err instanceof RepairJobError ? err.metrics : {});
@@ -174,12 +181,11 @@ function createRepairSession(store: Store<any>) {
     if (state.phase !== 'ready' || state.applying || !matches(source)) return;
     state.applying = true;
     const candidate = state.candidate;
-    if (!await validateRepairCandidate(candidate, type.value)) {
-      if (matches(source)) fail('candidate_invalid');
-      state.applying = false; return;
-    }
-    if (!matches(source) || !source || state.phase !== 'ready') { state.applying = false; return; }
-    track('ai_repair_applied', { result: 'applied_as_is' });
+    const valid = await validateRepairCandidate(candidate, type.value);
+    // An older validation must not apply to a retry on the same source.
+    if (!source || snapshot !== source || !matches(source) || state.phase !== 'ready') return;
+    if (!valid) { state.applying = false; fail('candidate_invalid'); return; }
+    track('ai_repair_applied', { result: 'applied_as_is', repair_review_path: state.reviewPath });
     applying = true;
     try {
       store.dispatch(getStoreUpdateAction(type.value), candidate);
@@ -197,12 +203,36 @@ function createRepairSession(store: Store<any>) {
     finally { applying = false; }
     undoSnapshot = null; state.phase = 'idle';
   }
-  function dismiss() { if (state.phase === 'ready') track('ai_repair_dismissed', { repair_dismiss_reason: 'dismiss_button' }); cancelWithoutTracking(); }
-  function cancelWithoutTracking() { stop(); snapshot = null; state.phase = 'idle'; state.candidate = ''; state.reviewOpen = false; }
-  return { state, type, code, track, request, recordPaste, previewReady, apply, undo, dismiss,
+  function dismiss() {
+    if (state.phase !== 'ready') return;
+    track('ai_repair_dismissed', { repair_dismiss_reason: 'dismiss_button', repair_review_path: state.reviewPath });
+    reset();
+  }
+  function dismissFailure(minimized: boolean) {
+    if (state.phase !== 'failed') return;
+    track('ai_repair_failure_dismissed', {
+      repair_dismiss_reason: 'dismiss_button', error_bar_minimized: minimized,
+      failure_reason: state.metrics.failure_reason, failure_phase: state.metrics.failure_phase,
+    });
+    // Preserve attemptedRevision so the same paste cannot re-arm after dismissal.
+    pendingPaste = null;
+    reset();
+  }
+  function openReview(view: 'preview' | 'diff', from: 'bar' | 'thumbnail' = 'bar') {
+    if (state.phase !== 'ready' || !matches(snapshot) || (state.reviewOpen && state.reviewView === view)) return;
+    const source = state.reviewOpen ? 'switch' : from;
+    state.reviewPath = state.reviewPath === 'direct' || state.reviewPath === view ? view : 'both';
+    state.reviewView = view;
+    state.reviewOpen = true;
+    track(view === 'preview' ? 'ai_repair_preview_opened' : 'ai_repair_diff_opened', { repair_review_source: source });
+  }
+  return { state, type, code, track, request, recordPaste, previewReady, apply, undo, dismiss, dismissFailure,
     previewFailed: (id: string) => { if (id === state.sessionId && state.phase === 'previewing' && matches(snapshot)) fail('preview_failed'); },
     configure: (enabled: boolean, configuredModel?: string, reasoning?: boolean) => { state.featureEnabled = enabled; model = configuredModel; disableReasoning = reasoning; if (!enabled) cancel('preference_disabled'); schedule(); },
-    openDiff: () => { if (state.phase === 'ready' && matches(snapshot)) { state.reviewOpen = true; track('ai_repair_diff_opened'); } },
+    cancelRequest: () => { if (state.phase === 'preparing' || state.phase === 'previewing') cancel('user_cancelled'); },
+    openPreview: (from?: 'bar' | 'thumbnail') => openReview('preview', from),
+    openDiff: () => openReview('diff'),
+    closeReview: () => { state.reviewOpen = false; },
     clearApplied: () => { undoSnapshot = null; if (state.phase === 'applied') state.phase = 'idle'; },
     dispose: () => { if (disposed) return; disposed = true; clearTimeout(armTimer); cancel('editor_closed'); scope.stop(); sessions.delete(store); },
   };

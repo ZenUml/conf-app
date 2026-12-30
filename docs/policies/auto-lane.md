@@ -7,8 +7,8 @@ patches, small documentation fixes, long-standing low-volume errors.
 **Status (2026-11-13): policy, classifier and one automation, switched off.** The only automation is
 `.github/workflows/auto-lane-merge.yml`: once a day it merges at most one open Dependabot PR that the
 classifier calls `auto-merge` and whose checks are all green. It does nothing until the repository variable
-`AUTO_LANE_ENABLED` is `true`. No workflow opens PRs yet. Production releases are always started by a
-person; the auto lane never releases.
+`AUTO_LANE_ENABLED` is `true`. No workflow opens PRs yet. The auto lane never
+releases to production.
 
 ## The rule
 
@@ -151,8 +151,11 @@ checks (`Build and Unit Test`, `E2E validation`, `Pipeline outcome`) passed, hea
 `.claude/skills/auto-lane/scripts/classify-pr.sh <PR>`: it checks those and lists files on paths
 that need the destructive reading (`migrations/`, `manifest.yml`, release and deploy workflows).
 Merge with a merge commit and `--match-head-commit`, then watch `main` CI. The normal staging
-deploy that every merge to `main` starts is not "deploying directly". A production release still
-needs the owner's explicit trigger.
+deploy that every merge to `main` starts is not "deploying directly". A production release is
+decided by the Conf App division and does not wait for the owner (owner, 2026-12-23: "发布是各个事业部的事情。").
+Every release gate stays: CI, staging, release order, the 8-hour Lite soak, spot checks, `RELEASE_HOLD`, and any
+GitHub environment that asks for the owner's own approval. There is no fixed release time: when the gates pass and
+the previous release is verified, the next one can start. Any other session hands the release to the division.
 
 ### What the merge job checks
 

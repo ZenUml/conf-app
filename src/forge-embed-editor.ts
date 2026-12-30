@@ -1,3 +1,4 @@
+import { captureMacroDashboardEvent } from '@/utils/analytics/captureMacroDashboardEvent';
 import globals from "@/model/globals";
 import { viewSubmitFailedProps } from '@/utils/analytics/legacyErrorProps';
 import forgeGlobal, { getView, getContext as initForgeContext } from './model/globals/forgeGlobal';
@@ -141,6 +142,7 @@ async function saveEmbedAndExit(selectedCustomContentId: string) {
         updatedAt: new Date().toISOString(),
         ...(originalConfigUuid && { uuid: originalConfigUuid }),
       }});
+      captureMacroDashboardEvent('macro_save_succeeded');
       markRecentMacroActivity(isNew ? 'create' : 'edit');
       // Notify listeners after the macro state is durable; on submit
       // failure the catch path intentionally does NOT emit so any local

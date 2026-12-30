@@ -137,7 +137,7 @@ describe('app page analytics', () => {
       await expect(loadAppPageFacts('lite')).resolves.toEqual({
         isSiteAdmin: false, usageState: 'over_limit', overLimitSpaceCount: 1, siteMacroCount: 131, hasOwnDiagrams: true,
       })
-      expect(getPlanUsage).toHaveBeenCalledWith('example-tenant')
+      expect(getPlanUsage).toHaveBeenCalledWith()
       const url = decodeURIComponent(forgeRequest.mock.calls[0][0])
       expect(url).toContain('contributor = currentUser()')
       expect(url).toContain('limit=1')

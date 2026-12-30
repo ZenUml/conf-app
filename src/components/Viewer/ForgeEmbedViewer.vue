@@ -21,6 +21,7 @@
 </template>
 
 <script>
+import { loadFailedReason } from '@/utils/loadFailedReason';
 import { loadForgeViewerComponent } from "@/model/Diagram/DiagramTypeConfig";
 import { DiagramType } from "@/model/Diagram/Diagram";
 
@@ -65,6 +66,14 @@ export default {
     }
   },
   methods: {
+    missingDocumentMessage() {
+      const loadError = this.effectiveDoc?.loadError;
+      const anonymous = !window.forgeGlobal?.forgeContext?.accountId;
+      if (loadError && loadFailedReason(loadError, { anonymous }) === 'temporary') {
+        return "Confluence couldn't load this embedded diagram just now. Reload the page to try again.";
+      }
+      return "This embedded diagram couldn't be loaded. It may be stored on another page or site, have been deleted or moved, or be a draft or in a space you can't access. Edit the macro to pick a different diagram.";
+    },
     async initializeViewer() {
       const type = this.effectiveDiagramType;
 
@@ -91,7 +100,7 @@ export default {
         // embed). Surface a terminal error rather than spinning forever.
         this.error = type && type !== DiagramType.Unknown
           ? `Unknown diagram type: ${type}`
-          : "This embedded diagram couldn't be loaded. It may have been deleted or moved, or it's a draft or in a space you can't access. Edit the macro to pick a different diagram.";
+          : this.missingDocumentMessage();
         this.loading = false;
         return;
       }

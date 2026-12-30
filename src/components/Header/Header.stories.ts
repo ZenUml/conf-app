@@ -48,6 +48,7 @@ function setupStore({
   store.commit('updateTitle', title)
   // isNew and id live directly on the diagram state object.
   ;(store.state as any).diagram.isNew = isNew
+  ;(store.state as any).diagram.typeRequested = false
   ;(store.state as any).diagram.id = id
   store.commit('setPublishBlock', null)
 }
@@ -92,6 +93,8 @@ export const SequenceNoTitle: Story = {
   decorators: [
     () => {
       setupStore({ diagramType: DiagramType.Sequence, title: '', isNew: true })
+      // Asked for, like the byline picker does: a new diagram opens in Mermaid otherwise.
+      ;(store.state as any).diagram.typeRequested = true
       return { template: '<story />' }
     },
   ],
@@ -227,7 +230,8 @@ export const NewDiagram: Story = {
 export const AutoOpenStarterGallery: Story = {
   decorators: [
     () => {
-      localStorage.removeItem('zenuml.starterGalleryAutoOpened.unknown-cloud.sequence')
+      localStorage.removeItem('zenuml-preferred-diagram-type')
+      for (const type of [DiagramType.Sequence, DiagramType.Mermaid]) localStorage.removeItem(`zenuml.starterGalleryAutoOpened.unknown-cloud.${type}`)
       setupStore({
         diagramType: DiagramType.Sequence,
         title: '',

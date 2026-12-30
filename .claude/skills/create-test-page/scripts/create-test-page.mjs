@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// Create a Confluence test page with one or more ZenUML macros via the REST API.
-// No browser, no editor — three HTTPS calls and you have a rendered page.
+// Create a Confluence test page with one or more ZenUML macros via the Confluence
+// REST API v2. No browser, no editor. (Confluence answers the v1 /rest/api/content
+// routes with 410 Gone.)
 //
 // Usage:
 //   node create-test-page.mjs --app lite --environment development --site lite-dev --space SD --title "..." \
@@ -91,27 +92,26 @@ const createdRecords = [];
 let page;
 
 try {
-  // 1. Create empty page
-  const pageReq = {
-    type: "page", title, space: { key: args.space },
-    body: { storage: { value: "<p>Auto-created test page.</p>", representation: "storage" } },
-  };
-  if (args.parent) pageReq.ancestors = [{ id: args.parent }];
-  page = await api("POST", "/rest/api/content", pageReq);
+  // 1. Create empty page (v2 takes the numeric space ID, not the key)
+  const spaces = await api("GET", `/api/v2/spaces?keys=${encodeURIComponent(args.space)}`);
+  const spaceId = spaces.results?.[0]?.id;
+  if (!spaceId) throw new Error(`Space '${args.space}' not found on ${site.host}, or this account cannot view it`);
+  page = await api("POST", "/api/v2/pages", {
+    spaceId, status: "current", title, parentId: args.parent,
+    body: { representation: "storage", value: "<p>Auto-created test page.</p>" },
+  });
 
   // 2. Create custom content per macro and build ADF nodes
   const adfNodes = [];
   for (const { type, info, content } of parsedMacros) {
     const wrapped = info.wrap(content);
     const fullType = `ac:${site.connectKey}:${site.contentTypes[info.contentKey]}`;
-    const cc = await api("POST", "/rest/api/content", {
-    type: fullType,
-    title: `${type} test content`,
-    container: { id: page.id, type: "page" },
-    space: { key: args.space },
-    body: { raw: { value: wrapped, representation: "raw" } },
+    const cc = await api("POST", "/api/v2/custom-content", {
+      type: fullType, status: "current", pageId: page.id,
+      title: `${type} test content`,
+      body: { representation: "raw", value: wrapped },
     });
-    createdRecords.push({ id: String(cc.id), contentType: fullType, diagramType: info.diagramType });
+    createdRecords.push({ id: String(cc.id), contentType: fullType, body: wrapped });
     adfNodes.push(makeExtension(type, cc.id));
   }
 
@@ -133,14 +133,13 @@ const adf = {
     ...adfNodes,
   ],
 };
-  await api("PUT", `/rest/api/content/${page.id}`, {
-  type: "page",
-  title,
-  version: { number: 2 },
-  body: { atlas_doc_format: { value: JSON.stringify(adf), representation: "atlas_doc_format" } },
+  await api("PUT", `/api/v2/pages/${page.id}`, {
+    id: page.id, status: "current", title,
+    version: { number: page.version.number + 1 },
+    body: { representation: "atlas_doc_format", value: JSON.stringify(adf) },
   });
 
-  await verifyPage(page.id, adfNodes, createdRecords);
+  await verifyPage({ id: page.id, spaceId, title }, adfNodes, createdRecords);
   console.log(base + page._links.webui);
   console.log(`pageId=${page.id} customContentIds=${createdRecords.map(({ id }) => id).join(",")}`);
 } catch (error) {
@@ -185,8 +184,11 @@ function makeExtension(type, ccId) {
   };
 }
 
-async function verifyPage(pageId, nodes, contentIds) {
-  const result = await api("GET", `/rest/api/content/${pageId}?expand=body.atlas_doc_format`);
+async function verifyPage(expected, nodes, contentIds) {
+  const pageId = expected.id;
+  const result = await api("GET", `/api/v2/pages/${pageId}?body-format=atlas_doc_format`);
+  if (result.title !== expected.title) throw new Error(`Verification failed: page ${pageId} title mismatch, got '${result.title}'`);
+  if (String(result.spaceId) !== String(expected.spaceId)) throw new Error(`Verification failed: page ${pageId} is in space ${result.spaceId}, expected ${expected.spaceId}`);
   const raw = result.body?.atlas_doc_format?.value;
   if (!raw) throw new Error(`Verification failed: page ${pageId} has no atlas_doc_format body`);
   const adf = typeof raw === "string" ? JSON.parse(raw) : raw;
@@ -198,21 +200,18 @@ async function verifyPage(pageId, nodes, contentIds) {
       ?? actual[i].attrs?.parameters?.guestParams?.["custom-content-id"] ?? "");
     if (actualId !== expectedId) throw new Error(`Verification failed: extension ${i + 1} points to ${actualId || "no custom content"}, expected ${expectedId}`);
     if (actual[i].attrs?.extensionKey !== nodes[i].attrs?.extensionKey) throw new Error(`Verification failed: extension ${i + 1} key mismatch`);
-    const cc = await api("GET", `/rest/api/content/${expectedId}?expand=body.raw`);
+    const cc = await api("GET", `/api/v2/custom-content/${expectedId}?body-format=raw`);
     if (cc.type !== contentIds[i].contentType) throw new Error(`Verification failed: custom content ${expectedId} type mismatch`);
-    const body = cc.body?.raw?.value;
-    if (!body) throw new Error(`Verification failed: custom content ${expectedId} has no raw body`);
-    const parsed = typeof body === "string" ? JSON.parse(body) : body;
-    if (parsed.diagramType !== contentIds[i].diagramType) throw new Error(`Verification failed: custom content ${expectedId} diagramType mismatch`);
+    if (cc.body?.raw?.value !== contentIds[i].body) throw new Error(`Verification failed: custom content ${expectedId} body mismatch`);
   }
 }
 
 async function cleanup(pageId, records) {
   for (const { id } of records.slice().reverse()) {
-    try { await api("DELETE", `/rest/api/content/${id}`); } catch { /* best effort */ }
+    try { await api("DELETE", `/api/v2/custom-content/${id}`); } catch { /* best effort */ }
   }
   if (pageId) {
-    try { await api("DELETE", `/rest/api/content/${pageId}`); } catch { /* best effort */ }
+    try { await api("DELETE", `/api/v2/pages/${pageId}`); } catch { /* best effort */ }
   }
 }
 

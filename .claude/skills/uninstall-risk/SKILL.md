@@ -26,11 +26,14 @@ python3 -m unittest discover -s .claude/skills/uninstall-risk/scripts -p 'test_*
 | `--no-usage` | skip Mixpanel (usage columns show `-`) |
 | `--state PATH` / `UNINSTALL_RISK_STATE` | state file; default `private/operations/uninstall-risk/state.json` (untracked; names tenants) |
 | `--no-save` | compare with state, do not update it. Use with any test or replay run |
-| `--snapshot FILE` | use a saved Forge snapshot instead of a fresh read (marked "not refreshed") |
+| `--snapshot FILE` | use a saved Forge snapshot instead of a fresh read (marked "not refreshed", and "not count-checked" when it has no total) |
 | `--db PATH` / `--today YYYY-MM-DD` | other Marketplace SQLite / reference date for replays |
 
-The script runs `forge-installs/scripts/check.py lite` itself. If that read fails it exits 2 and names the
-newest cached snapshot; it never treats a cached snapshot as the current install list on its own.
+The script runs `forge-installs/scripts/check.py lite` itself. That read counts only when it is complete (see the
+`forge-installs` skill). If it fails, the script exits 2, says that the installation status is unknown and why, names
+the last snapshot, and leaves the state as it was. No site is removed or at risk because of that run: do not delete a
+notice key or draft a message from it. It never treats a cached snapshot as the current install list on its own. A
+`--snapshot` file saved without a total is marked "not count-checked": it may miss installed sites, so use `--no-save`.
 A Forge snapshot older than the one the state was built from is refused.
 
 ## Read the output
@@ -44,6 +47,8 @@ A Forge snapshot older than the one the state was built from is refused.
   `$insert_id`, events tagged with another `product_type` dropped): `viewers 30d`, `viewers all`,
   `diagrams` (distinct diagrams viewed; not the stored count), `spaces`, `last view`.
   `unknown` = the read failed; it is never shown as 0. A 0 is a successful read with no views.
+  One export request reads all listed sites, so a failed or incomplete read makes every one `unknown`.
+  stderr gives the number of requests sent (429 is retried) and the outcome.
 - **follow-up** `yes` when seats > 100 or 30-day viewers >= 10; `unknown` when usage is unknown and
   seats do not decide it.
 - **Changes**: newly at risk; first time within 21 / 14 / 7 days (only the tightest tier if several are
@@ -63,8 +68,23 @@ schedule. It was checked for Lite only; do not apply it to other apps without th
 Every Lite macro on a site shows a one-row notice ("This diagram may stop displaying around
 <date> …", Figma 06.23) while `KV_FEATURE_FLAGS` holds
 `lite-licence-inactive:<cloudId>` = `{"predictedUninstall":"YYYY-MM-DD"}`. `/api/space-status`
-reads it; every Lite macro render already makes that call. The patrol keeps the key in step with
-the **At risk** list:
+reads it; every Lite macro render already makes that call.
+
+**The `conf-first-touch` worker writes these keys**, daily at 23:00 UTC (`workers/first-touch/liteNotice.ts`,
+`LITE_NOTICE_WRITE = "1"` in its `wrangler.toml`). The patrol does not put or delete them.
+
+The worker reads the Lite install list itself and applies the **At risk** rule by cloudId: it writes installed sites,
+deletes keys of sites that are active or no longer installed, and changes nothing when the list or the licence export
+is incomplete. Each key also expires 14 whole days after its date (or after today), as a backstop.
+
+The script below is only for a fallback or an exception, never a second writer beside the worker:
+
+- **Fallback:** set `LITE_NOTICE_WRITE = "0"`, merge, and confirm the deploy succeeded. Then the patrol keeps the keys
+  in step with the **At risk** list again. The worker's keys expire by themselves; the script writes no expiry, so it
+  must delete what it writes.
+- **Exception:** the worker gives a site without a key one only when its licence ended at most 14 days ago (a
+  reinstall shows its new licence about a day late). For an older installed site, one `put`, outside the 23:00 UTC
+  run, creates the key; the worker keeps it from then on.
 
 ```bash
 S=.claude/skills/uninstall-risk/scripts/lite_licence_inactive_kv.py

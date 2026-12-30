@@ -39,6 +39,7 @@ export interface Licence {
   licenseType?: string;
   status?: string;
   maintenanceStartDate?: string;
+  maintenanceEndDate?: string;
   latestEvaluationStartDate?: string;
   contactDetails?: { technicalContact?: Contact; billingContact?: Contact };
   partnerDetails?: { partnerName?: string; billingContact?: Contact };

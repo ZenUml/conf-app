@@ -4,7 +4,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
-from sampling_boundary import WEIGHT_JS, boundary_note, weight  # noqa: E402
+from sampling_boundary import boundary_note, weight  # noqa: E402
 
 
 class SamplingBoundaryTest(unittest.TestCase):
@@ -14,7 +14,6 @@ class SamplingBoundaryTest(unittest.TestCase):
         self.assertEqual(weight({"sample_rate": 0.01}), 100.0)
         self.assertEqual(weight({"sample_rate": "bad"}), 1.0)
         self.assertEqual(weight({"sample_rate": 0}), 1.0)
-        self.assertIn("1/r", WEIGHT_JS)
 
     def test_note_only_when_window_and_event_overlap(self):
         self.assertIsNone(boundary_note(["macro_viewed"], "2026-11-01", "2026-11-30"))

@@ -55,7 +55,7 @@ export interface OpenApiEditorBaseline {
 }
 
 /**
- * Capture primitive values before Swagger and the React Header mutate the
+ * Capture primitive values before Swagger and the editor header mutate the
  * shared diagram. The Header reads every YAML document's explicit info.title,
  * preserving empty strings and whitespace; if there is no string title it
  * leaves the loaded diagram title alone.
@@ -138,7 +138,7 @@ export interface BuildOpenApiSaveDiagramArgs {
 /**
  * Build the OpenAPI custom-content body from the live editor state. Parsing
  * info.title is a fallback for create flows so the persisted title cannot be
- * lost even if React's title field and the shared diagram state briefly race.
+ * lost even if the title field and the shared diagram state briefly race.
  */
 export function buildOpenApiSaveDiagram({
   existing,

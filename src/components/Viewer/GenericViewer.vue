@@ -10,6 +10,15 @@
          "Submit a ticket" error panel here. -->
     <!-- Embed/portal hosts request a chrome-less surface — render the diagram only. -->
     <template v-if="!isDisplayMode || hideHeader">
+      <!-- Diagram comments (Figma 07.10): with no header row, a 32px strip
+           above the drawing holds the Comment button and the comment-mode
+           hint. Only once comments have started (flag on, signed-in reader); a
+           read-only reader (F26) gets only the open count, no hint. -->
+      <div v-if="commentEntry && isDisplayMode" class="viewer-comment-strip" :class="{ 'viewer-comment-strip--commenting': !!commentHint }" data-testid="viewer-comment-strip">
+        <span v-if="commentEntry.canComment" class="viewer-comment-hint" role="status" aria-live="polite" data-testid="diagram-comments-hint" :title="commentHint || undefined">{{ commentHint }}</span>
+        <span v-if="commentHint" class="viewer-comment-hint-visible viewer-comment-hint-visible--strip" aria-hidden="true" :title="commentHint">{{ commentHint }}</span>
+        <DiagramCommentEntry :store="commentEntry" class="viewer-act-comment" />
+      </div>
       <div class="screen-capture-content" ref="captureNode" :class="{'w-full': isWide, 'screen-capture-content--uncapped': fullscreenUncappedDiagram}">
         <slot></slot>
       </div>
@@ -28,8 +37,16 @@
                collapse in stages as the title runs out of room — see
                updateHeaderStage() and src/utils/viewerHeaderLayout.ts; the
                stage is published as data-stage on .viewer-frame. -->
-          <div class="viewer-edge-top" :style="headerTitleSpace == null || isFullscreenMode ? null : { '--viewer-title-max': `${headerTitleSpace}px` }">
+          <div class="viewer-edge-top" :class="{ 'viewer-edge-top--commenting': !!commentHint }" :style="headerTitleSpace == null || isFullscreenMode ? null : { '--viewer-title-max': `${headerTitleSpace}px` }">
             <div class="viewer-title-area">
+              <!-- Diagram comments (Figma 07.10): in comment mode the title
+                   area is the hint bar. The live region exists from the start
+                   so the hint is announced when comment mode starts. -->
+              <span v-if="commentEntry && commentEntry.canComment" class="viewer-comment-hint" role="status" aria-live="polite" data-testid="diagram-comments-hint" :title="commentHint || undefined">{{ commentHint }}</span>
+              <!-- What is seen: the full sentence, a short form, or the icon
+                   and "Esc", whichever fits (updateHeaderStage picks it). The
+                   live region above keeps the full sentence for screen readers. -->
+              <span v-if="commentEntry && commentHint && commentHintForm !== 'none'" class="viewer-comment-hint-visible" aria-hidden="true" data-testid="diagram-comments-hint-visible" :title="commentHint"><template v-if="commentHintForm === 'icon'"><CursorArrowRaysIcon class="viewer-comment-hint-icon" />Esc</template><CursorArrowRaysIcon v-else-if="commentHintForm === 'mark'" class="viewer-comment-hint-icon" /><template v-else-if="commentHintForm === 'short'">{{ commentHintShort }}</template><template v-else>{{ commentHint }}</template></span>
               <span v-if="isEmbedded" class="viewer-embed-chip" title="Content is embedded from another page">EMBED</span>
               <LiveBadge
                 v-if="showAgentLinkBadge"
@@ -222,7 +239,7 @@
                 <span class="viewer-btn-label">{{ connectMcpLabel }}</span>
               </button>
               <span v-if="showViewSource && !isFullscreenMode" class="viewer-header-sep viewer-act-sep" aria-hidden="true"></span>
-              <OverflowMenu ref="moreMenu" class="viewer-act-more" trigger-label="More" menu-label="More actions"
+              <OverflowMenu v-if="!leaveInMoreSlot" ref="moreMenu" class="viewer-act-more" trigger-label="More" menu-label="More actions"
                 @opened="onMoreMenuOpened" @closed="moreMenuOpen = false">
                 <template #default="{ close }">
                   <!-- Lead items from the diagram-type wrapper (the Mermaid
@@ -259,7 +276,7 @@
                           <path :d="moreMenuMeta[item].icon" />
                         </svg>
                       </span>
-                      <span>{{ moreMenuMeta[item].label }}</span>
+                      <span>{{ moreMenuItemLabel(item) }}</span>
                       <!-- Refined keeps its pressed state as a check mark (#1600). -->
                       <svg v-if="item === 'refined' && magicActive" class="overflow-menu-item-check" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <path d="m4.5 12.75 6 6 9-13.5" />
@@ -291,6 +308,9 @@
                 </svg>
                 <span class="viewer-btn-label">{{ connectMcpLabel }}</span>
               </button>
+              <!-- Diagram comments (Figma 07.10): last in the row, visible at
+                   rest, fixed width; the title truncates first. -->
+              <DiagramCommentEntry v-if="commentEntry && (!headerSpilled.includes('comment') || leaveInMoreSlot)" :store="commentEntry" :compact="headerStage >= 2" :hide-count="leaveInMoreSlot" class="viewer-act-comment" @ready="scheduleHeaderLayout" />
             </div>
           </div>
 
@@ -354,41 +374,39 @@
               </div>
 
               <h3 class="viewer-lf-heading">
-                {{ hasRetryableFailure ? "This diagram isn't available" : 'The diagram data is no longer available' }}
+                This diagram isn't available
               </h3>
 
               <p class="viewer-lf-body">
-                <template v-if="hasRetryableFailure">
-                  You may not have permission to view it, or the source content has been removed.
-                  Other people on this page might still see it.
+                <template v-if="retryOffered">
+                  Confluence couldn't load this diagram just now. Try again.
+                </template>
+                <template v-else-if="failureReason === 'log_in'">
+                  This diagram may be stored on another page or site.
+                  Log in to Confluence, then open this page again.
+                </template>
+                <template v-else-if="failureReason === 'ask_author'">
+                  This diagram may be stored on another page or site.
+                  Ask the author of this page to check it.
                 </template>
                 <template v-else>
-                  The original diagram data couldn't be recovered. Contact support; the details we need are included.
+                  This diagram may be stored on another page or site.
+                  Contact support; the details we need are included.
                 </template>
               </p>
 
               <div class="viewer-lf-actions">
-                <button v-if="hasRetryableFailure" type="button" class="viewer-lf-btn-primary" data-testid="load-failed-retry" @click="retry">
+                <button v-if="retryOffered" type="button" class="viewer-lf-btn-primary" data-testid="load-failed-retry" @click="retry">
                   <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" width="14" height="14" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182m0-4.991v4.99"/></svg>
                   Try again
                 </button>
                 <button
-                  v-else
                   type="button"
-                  class="viewer-lf-btn-primary"
+                  :class="retryOffered ? 'viewer-lf-btn-secondary' : 'viewer-lf-btn-primary'"
                   data-testid="load-failed-support-link"
                   @click="contactSupport"
                 >
-                  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" width="14" height="14" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 6H5.25A2.25 2.25 0 0 0 3 8.25v10.5A2.25 2.25 0 0 0 5.25 21h10.5A2.25 2.25 0 0 0 18 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25"/></svg>
-                  Contact support
-                </button>
-                <button
-                  v-if="hasRetryableFailure"
-                  type="button"
-                  class="viewer-lf-btn-secondary"
-                  data-testid="load-failed-support-link"
-                  @click="contactSupport"
-                >
+                  <svg v-if="!retryOffered" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" width="14" height="14" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 6H5.25A2.25 2.25 0 0 0 3 8.25v10.5A2.25 2.25 0 0 0 5.25 21h10.5A2.25 2.25 0 0 0 18 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25"/></svg>
                   Contact support
                 </button>
               </div>
@@ -415,10 +433,13 @@
               class="viewer-footer-row"
             >
               <DiagramAttributionFooter
+                ref="attributionFooter"
                 :attribution="diagramAttribution"
                 :macro-type="diagramType"
                 :ready="viewerLoadState === 'ready'"
+                :drawn="diagramDrawn"
                 :diagram-host="getCaptureNode"
+                @history="showContentVersions('attribution_list')"
               />
             </div>
             <!-- Inline macro only. Fullscreen opens from the inline macro, where
@@ -458,6 +479,9 @@
           </div>
         </div>
         <slot name="viewer-sidebar"></slot>
+        <!-- Diagram comments (#1047, panel D): the list teleports in here, and
+             the diagram re-fits to the remaining width. Empty otherwise. -->
+        <div v-if="!isFullscreenMode" id="zenuml-comments-sidebar" class="viewer-comments-sidebar"></div>
         <!-- Fullscreen Connect rail (design §5.1, §9) — only mounted when the
              relay sessions are on, the diagram type is MVP-supported, and we're actually
              in the Fullscreen modal. See connectToAgent()'s comment: this
@@ -529,17 +553,25 @@
     :surface="isFullscreenMode ? 'fullscreen' : 'viewer'"
     @close="onExportModalClose"
   />
+  <VersionActions v-if="versionsRequest && diagram?.id" :key="versionsRequest"
+    :content-id="String(diagram.id)" :in-place="isFullscreenMode"
+    :read-only="!!(hideEdit || isEmbedded || editDisabledReason || isLoadFailed || !currentAccountId)"
+    :link-base="versionLinkBase" :initial="initialVersion" @done="versionsRequest = 0; initialVersion = undefined" />
 </div>
 </template>
 
 <script>
+import { historyLinkBase, linkedVersion } from '@/features/diagramLink/versionLink';
 import {trackEvent} from "@/utils/window";
 import { trackAnalyticsEvent, trackAnalyticsEventBeforeUnload } from "@/utils/analytics/trackAnalyticsEvent";
 
-import { computed, markRaw } from 'vue'
+import { computed, defineAsyncComponent, markRaw } from 'vue'
 import { VIEWER_ZOOM_HEADER } from '@/utils/viewport/headerZoom'
 import {mapState, mapGetters} from "vuex";
 import EventBus from '@/EventBus'
+import { viewerView } from '@/features/diagramComments/viewerView'
+import { headerComments, commentModeHint, commentModeHintShort, pickCommentHintForm, HINT_ICON_WIDTH } from '@/features/diagramComments/headerEntry'
+import CursorArrowRaysIcon from '@heroicons/vue/24/outline/CursorArrowRaysIcon'
 import Debug from '@/components/Debug/Debug.vue'
 import globals from '@/model/globals';
 import {DataSource, DiagramType} from "@/model/Diagram/Diagram";
@@ -576,9 +608,11 @@ import LicenseNoticeStrip from '@/components/Viewer/LicenseNoticeStrip.vue'
 import forgeGlobal, { getContext, openUrl } from '@/model/globals/forgeGlobal'
 import { getClientDomain, getSpaceKey } from '@/utils/ContextParameters/ContextParameters'
 import { getForgeCustomContentId } from '@/utils/viewerLoadOutcome'
+import { loadFailedReason } from '@/utils/loadFailedReason'
 import { readRetryMarker, startRetryMarker, settleRetryMarker, clearRetryMarker, reloadViewer } from '@/utils/loadFailedRetry'
 import { deeplinkHostForProductType, buildEmbedDeeplink } from '@/utils/embedDeeplink'
 import DiagramAttributionFooter from '@/components/Viewer/DiagramAttributionFooter.vue'
+import { onVisibleContentPainted } from '@/utils/fullscreenReady'
 import { recordSuccessfulCopyAttribution } from '@/utils/analytics/copyAttribution'
 import SecondDiagramPrompt from '@/components/Viewer/SecondDiagramPrompt.vue'
 import { renameDiagramTitle } from '@/utils/renameDiagramTitle'
@@ -593,16 +627,12 @@ import { viewerAccountKind } from '@/utils/magic/viewerAccount'
 import { parseMermaidFlowchart } from '@/utils/mermaid/renderMermaid'
 import { normalizeMermaidWhitespace } from '@/utils/mermaid/normalizeWhitespace'
 import { attachPreparedSvgHighlights } from '../../../tools/mermaid-highlights/src/mermaid-highlights.mjs'
-import { controlsWidth, moreMenuItems, pickHeaderRow, spillOrder } from '@/utils/viewerHeaderLayout'
+import { controlsWidth, moreMenuItems, overflowSteps, pickHeaderRow, resolveOverflow, spillOrder } from '@/utils/viewerHeaderLayout'
+import { isValidCustomContentId } from '@/utils/customContentId'
 import { writeClipboard } from '@/utils/clipboard'
 import { errorMessage } from '@/lib/errors.js'
 
 const DEFAULT_TITLE = 'Untitled diagram'
-// Developer-only menu items (Versions) follow the same switch as the Debug
-// panel (components/Debug/Debug.vue). Storage can throw in a sandboxed iframe.
-function readDeveloperMode() {
-  try { return !!localStorage.getItem('zenumlDebug') } catch { return false }
-}
 // Where the click that opened an inline rename landed (rename_trigger).
 // A click synthesised by Enter/Space on the focused button has detail 0.
 function renameTriggerFromClick(event) {
@@ -647,9 +677,12 @@ const ICON_PATHS = {
   // Official Model Context Protocol mark, as its three stroke centerlines
   // scaled to this 24px grid so it takes the same stroke weight as the rest.
   mcp: 'M2.05 11.25L11.49 1.81C12.79 0.51 14.91 0.51 16.21 1.81C17.51 3.11 17.51 5.23 16.21 6.53L9.08 13.66M9.18 13.56L16.21 6.53C17.51 5.23 19.63 5.23 20.93 6.53L20.98 6.58C22.28 7.88 22.28 10 20.98 11.3L12.44 19.84C12.01 20.27 12.01 20.98 12.44 21.41L14.19 23.17M13.85 4.17L6.87 11.15C5.56 12.46 5.56 14.57 6.87 15.87C8.17 17.18 10.28 17.18 11.59 15.87L18.57 8.89',
+  // heroicons 24/outline chat-bubble-left-right, as in DiagramCommentEntry.
+  comment: 'M20.25 8.511c.884.284 1.5 1.128 1.5 2.097v4.286c0 1.136-.847 2.1-1.98 2.193-.34.027-.68.052-1.02.072v3.091l-3-3c-1.354 0-2.694-.055-4.02-.163a2.115 2.115 0 0 1-.825-.242m9.345-8.334a2.126 2.126 0 0 0-.476-.095 48.64 48.64 0 0 0-8.048 0c-1.131.094-1.976 1.057-1.976 2.192v4.286c0 .837.46 1.58 1.155 1.951m9.345-8.334V6.637c0-1.621-1.152-3.026-2.76-3.235A48.455 48.455 0 0 0 11.25 3c-2.115 0-4.198.137-6.24.402-1.608.209-2.76 1.614-2.76 3.235v6.226c0 1.621 1.152 3.026 2.76 3.235.577.075 1.157.14 1.74.194V21l4.155-4.155',
   bug: 'M9 4.5a3 3 0 0 1 6 0M5 8h14M7 8v6a5 5 0 0 0 10 0V8M4 11h3M17 11h3M5 17l-1.5 2M19 17l1.5 2M12 14v6m0 0-2.25-2.25M12 20l2.25-2.25',
 };
 const MORE_MENU_META = {
+  'comment': { label: 'Comment', icon: ICON_PATHS.comment },
   // Spilled from an overflowing row (#1600); same icons as their buttons.
   'refined': { label: 'Refined', icon: 'm4.5 19.5 11-11 2 2-11 11a1.4 1.4 0 0 1-2-2Z M18 2l.55 1.75L20.3 4.3l-1.75.55L18 6.6l-.55-1.75-1.75-.55 1.75-.55L18 2ZM21 10l.35 1.15L22.5 11.5l-1.15.35L21 13l-.35-1.15-1.15-.35 1.15-.35L21 10Z' },
   'edit': { label: 'Edit', icon: 'm16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0 1 15.75 21H5.25A2.25 2.25 0 0 1 3 18.75V8.25A2.25 2.25 0 0 1 5.25 6H10' },
@@ -660,7 +693,7 @@ const MORE_MENU_META = {
   'connect-mcp': { label: 'Connect MCP', icon: ICON_PATHS.mcp },
   'copy-diagram-link': { label: 'Copy diagram link', icon: ICON_PATHS.share },
   'export-png': { label: 'Export PNG', icon: ICON_PATHS.download },
-  'versions': { label: 'Versions', icon: ICON_PATHS.clock },
+  'versions': { label: 'Version history', icon: ICON_PATHS.clock },
   'debug': { label: 'Download debug info', icon: ICON_PATHS.bug },
 };
 
@@ -678,7 +711,8 @@ export default {
   },
   emits: ['capture-mode-change', 'magic-highlight-ready', 'magic-highlight-used'],
   data: () => ({
-    developerMode: readDeveloperMode(),
+    versionsRequest: 0,
+    initialVersion: undefined,
     zoomHeaderTarget: null,
     isHovering: false,
     // Staged header (see updateHeaderStage): collapse stage 0-3 of the inline
@@ -693,8 +727,12 @@ export default {
     // fit-content frame an uncapped nowrap title is the header's min-content
     // and would widen the card past the page column.
     headerTitleSpace: null,
+    // Comment mode: which hint form fits the header (full, short, icon + Esc).
+    commentHintForm: 'full',
     headerFocusWithin: false,
     moreMenuOpen: false,
+    // The renderer has painted and the diagram is on screen.
+    diagramDrawn: false,
     showExportModal: false,
     // Export-entry auto-open bookkeeping (see mounted / openExportOnce).
     exportAutoOpened: false,
@@ -808,6 +846,10 @@ export default {
     };
   },
   components: {
+    CursorArrowRaysIcon,
+    // Loaded only once diagram comments have started (headerComments set).
+    DiagramCommentEntry: defineAsyncComponent(() => import('@/features/diagramComments/DiagramCommentEntry.vue')),
+    VersionActions: defineAsyncComponent(() => import('./VersionActions.vue')),
     SyncStatusIcon,
     Debug,
     ExportModal,
@@ -826,6 +868,30 @@ export default {
     LicenseNoticeStrip,
   },
   computed: {
+    // Diagram comments in the header (Figma 07.10): null unless comments
+    // started; never in Fullscreen. A read-only reader (F26, Figma 07.08) gets
+    // the entry only while there are open threads: the count opens the list.
+    commentEntry() {
+      const entry = headerComments.value;
+      if (!entry || this.isFullscreenMode) return null;
+      if (!entry.canComment && entry.open.value.length === 0) return null;
+      return entry;
+    },
+    commentHint() {
+      return commentModeHint(this.commentEntry);
+    },
+    // N7: once the overflowing row moves the Comment entry into More, comment mode had no
+    // Leave button. While placing, the active button takes More's 28px slot
+    // (More then only cancels); the row keeps its width.
+    leaveInMoreSlot() {
+      return !!this.commentEntry?.state.placing && this.headerSpilled.includes('comment');
+    },
+    commentHintShort() {
+      return commentModeHintShort(this.commentEntry);
+    },
+    commentCount() {
+      return this.commentEntry ? this.commentEntry.open.value.length : 0;
+    },
     ...mapState({
       diagramType: state => state.diagram.diagramType,
       diagram: state => state.diagram,
@@ -861,6 +927,8 @@ export default {
         hasEdit: this.showEdit && !this.isFullscreenMode,
         connectMcp: this.showAgentLinkConnect && !this.isFullscreenMode,
         connectMcpLabel: this.connectMcpLabel,
+        // Flag off: no key at all, so the model and its stages stay as before.
+        ...(this.commentEntry ? { comments: { count: this.commentCount, ...(this.commentEntry.canComment ? {} : { readOnly: true }) } } : {}),
         zoom: this.headerZoomWidth > 0 && !this.isFullscreenMode,
         zoomWidth: this.headerZoomWidth,
       };
@@ -869,7 +937,8 @@ export default {
     headerLayoutSignature() {
       const { zoomWidth: _zoomWidth, ...model } = this.headerModel;
       return JSON.stringify([this.title, model, this.showAgentLinkConnect,
-        this.showAgentLinkBadge, this.isEmbedded, !!this.diagram?.recoveredFromOrphan, this.isLoadFailed]);
+        this.showAgentLinkBadge, this.isEmbedded, !!this.diagram?.recoveredFromOrphan, this.isLoadFailed,
+        ...(this.commentEntry ? [this.commentCount, !!this.commentHint] : [])]);
     },
     moreMenuEntries() {
       return moreMenuItems({
@@ -879,7 +948,6 @@ export default {
         isCustomContent: this.isCustomContent,
         hasDeeplinkHost: !!this.deeplinkHost,
         fullscreen: this.isFullscreenMode,
-        developer: this.developerMode,
         spilled: this.headerSpilled,
       });
     },
@@ -918,6 +986,16 @@ export default {
     hasRetryableFailure() {
       return this.viewerLoadState === 'failed_with_source';
     },
+    // null for failed_without_source, which keeps its own wording.
+    failureReason() {
+      if (!this.hasRetryableFailure) return null;
+      return loadFailedReason(this.loadError, {
+        anonymous: this.accountResolved && !this.currentAccountId,
+      });
+    },
+    retryOffered() {
+      return this.failureReason === 'temporary';
+    },
     failedCustomContentId() {
       return getForgeCustomContentId();
     },
@@ -953,6 +1031,13 @@ export default {
     isEmbedded() {
       const moduleKey = window.forgeGlobal?.forgeContext?.moduleKey || ''
       return /embed-macro/.test(moduleKey)
+    },
+    versionLinkBase() {
+      return historyLinkBase(window.forgeGlobal?.forgeContext, String(this.diagram?.id));
+    },
+    linkedRevision() {
+      if (!this.isDisplayMode || this.hideHeader || !this.diagram?.id || !this.isCustomContent || this.isLoadFailed) return undefined;
+      return linkedVersion(window.forgeGlobal?.forgeContext, String(this.diagram.id));
     },
     isCustomContent() {
       return this.diagram.source === DataSource.CustomContent;
@@ -1278,6 +1363,18 @@ export default {
     },
   },
   watch: {
+    // Diagram comments (#1047): a pin placed on the Refined layout belongs to that picture.
+    magicActive(on) {
+      viewerView.refined = !!on;
+    },
+    linkedRevision: {
+      immediate: true,
+      handler(selection) {
+        if (!selection || this.versionsRequest) return;
+        this.initialVersion = selection;
+        this.versionsRequest++;
+      },
+    },
     // This page load's answer decides Edit, rename (see
     // editBlockedByPermission) and the Connect MCP pin (connectMcpPinned).
     // One request per page load, shared by the page's macros.
@@ -1416,6 +1513,8 @@ export default {
     },
   },
   created() {
+    // Before the renderer in the slot mounts, so its first paint is not missed.
+    this.stopDrawnWatch = onVisibleContentPainted(() => this.getCaptureNode(), () => { this.diagramDrawn = true; });
     // One useAgentLinkSession() instance per GenericViewer mount, shared by
     // the Connect button / live badge / Fullscreen rail below (whichever
     // template branch is active in THIS mount — see the cross-iframe note
@@ -1598,6 +1697,7 @@ export default {
     }
   },
   beforeUnmount() {
+    this.stopDrawnWatch();
     this.licenseNoticeRequestId++;
     clearTimeout(this.licenseNoticeExpiryTimer);
     this.connectMcpUnmounted = true;
@@ -1968,11 +2068,11 @@ export default {
     // capture-phase listener. Yields to the More menu while it is open so one
     // Escape dismisses one layer.
     onEscapeKeydown(e) {
-      if (e.key !== 'Escape') return;
+      if (e.key !== 'Escape' || this.$el.querySelector?.('dialog[open]')) return;
       // The rename input's own keydown.esc handler owns Escape while it is
       // open — cancelling the rename must not also close the source panel.
       if (this.isRenaming) return;
-      if (this.$refs.moreMenu?.open) return;
+      if (this.$refs.moreMenu?.open || this.$refs.attributionFooter?.open) return;
       if (this.showConnectMcpDialog) {
         this.closeConnectMcpDialog('escape');
         return;
@@ -1996,6 +2096,10 @@ export default {
       if (this.isFullscreenMode || typeof ResizeObserver === 'undefined' || !(root instanceof Element)) return;
       this.headerResizeObserver = new ResizeObserver(() => this.scheduleHeaderLayout());
       this.headerResizeObserver.observe(root);
+      // The docked comments list narrows the surface, not the viewer (F13); its
+      // width is not fed by the header, so observing it cannot feed back.
+      const sidebar = root.querySelector('#zenuml-comments-sidebar');
+      if (sidebar) this.headerResizeObserver.observe(sidebar);
       // Web fonts change every text width the stage was computed from.
       document.fonts?.ready?.then(() => this.scheduleHeaderLayout()).catch(() => {});
       // Decide before the first paint (#1608 F2): the row a reader can see
@@ -2057,19 +2161,18 @@ export default {
       const measureTitle = (text) => { ctx.font = titleFont; return ctx.measureText(text).width; };
       const measureLabel = (text, size) => { ctx.font = `500 ${size}px ${edgeStyle.fontFamily}`; return ctx.measureText(text).width; };
       const chrome = (frame.offsetWidth - frame.clientWidth)
-        + parseFloat(edgeStyle.paddingLeft) + parseFloat(edgeStyle.paddingRight)
+        + (parseFloat(edgeStyle.paddingLeft) || 0) + (parseFloat(edgeStyle.paddingRight) || 0)
         + (parseFloat(getComputedStyle(area).marginRight) || 0);
-      const titleNeighbours = Math.max(0, area.getBoundingClientRect().width - titleEl.getBoundingClientRect().width);
+      // The hint is not a neighbour of the title: it takes the title's place.
+      const hintEl = area.querySelector('.viewer-comment-hint-visible');
+      const titleNeighbours = Math.max(0, area.getBoundingClientRect().width - titleEl.getBoundingClientRect().width
+        - (hintEl ? hintEl.getBoundingClientRect().width + (parseFloat(getComputedStyle(area).columnGap) || 0) : 0));
       const model = this.headerModel;
       // The width of everything in the row that is not modelled: the same
       // at every stage and spill, so the passes agree whatever row is shown.
       const unmodelled = actions.getBoundingClientRect().width
         - controlsWidth(model, this.headerStage, measureLabel, this.headerSpill);
-      // Main's stage, then, where the frame clips the row, the overflow level
-      // (pickHeaderRow). A wide (100%) frame clips at the column; an auto
-      // frame is fit-content and grows with the row while the page scrolls
-      // sideways, so main's row is reachable there and stays.
-      const { stage, spill, titleSpace } = pickHeaderRow({
+      const rowInputs = {
         title: this.title,
         model,
         measureTitle,
@@ -2078,7 +2181,41 @@ export default {
         fixed: chrome + titleNeighbours + unmodelled,
         edgePaddingRight: parseFloat(edgeStyle.paddingRight) || 0,
         clipsRow: this.isWide,
-      });
+      };
+      // Comment mode (#1575, Figma 07.10): the hint replaces the title and
+      // truncates on its own; the controls keep the row they had so nothing
+      // moves under the pointer, as long as the narrowest hint form (icon +
+      // "Esc") fits. If it stops fitting (the list docks, the first comment
+      // adds a count) the row goes up overflow levels until it fits, never
+      // down. Re-picked when comment mode ends (the hint is in the layout
+      // signature).
+      if (this.commentHint) {
+        const measureHint = (text) => measureLabel(text, 13);
+        const hintFloor = HINT_ICON_WIDTH(measureHint);
+        const spaceAt = (s, n) => column - rowInputs.fixed - controlsWidth(model, s, measureLabel, n);
+        if (spaceAt(this.headerStage, this.headerSpill) < hintFloor) {
+          const mainStage = pickHeaderRow({ ...rowInputs, clipsRow: false }).stage;
+          const max = overflowSteps(model, mainStage);
+          const levels = [...Array(max + 1).keys()].map(level => resolveOverflow(model, mainStage, level));
+          const current = levels.findIndex(r => r.stage === this.headerStage && r.spill === this.headerSpill);
+          const later = levels.slice(current + 1);
+          const up = later.find(r => spaceAt(r.stage, r.spill) >= hintFloor) ?? later[later.length - 1];
+          if (up) {
+            this.headerStage = up.stage;
+            this.headerSpill = up.spill;
+          }
+        }
+        // The visible hint takes the widest form that fits, or none; never clipped.
+        const space = Math.max(0, Math.floor(spaceAt(this.headerStage, this.headerSpill)));
+        const form = pickCommentHintForm(space, this.commentHint, this.commentHintShort, measureHint);
+        if (form !== this.commentHintForm) this.commentHintForm = form;
+        return;
+      }
+      // Main's stage, then, where the frame clips the row, the overflow level
+      // (pickHeaderRow). A wide (100%) frame clips at the column; an auto
+      // frame is fit-content and grows with the row while the page scrolls
+      // sideways, so main's row is reachable there and stays.
+      const { stage, spill, titleSpace } = pickHeaderRow(rowInputs);
       if (stage !== this.headerStage) this.headerStage = stage;
       if (spill !== this.headerSpill) this.headerSpill = spill;
       if (titleSpace !== this.headerTitleSpace) this.headerTitleSpace = titleSpace;
@@ -2094,8 +2231,6 @@ export default {
     },
     onMoreMenuOpened() {
       this.moreMenuOpen = true;
-      // Re-read on every open so setting zenumlDebug needs no reload.
-      this.developerMode = readDeveloperMode();
       trackAnalyticsEvent('viewer_more_menu_opened', {
         feature_area: 'macro',
         surface: this.isFullscreenMode ? 'fullscreen' : 'viewer',
@@ -2105,6 +2240,15 @@ export default {
     },
     // The action runs inside the click (clipboard writes need the user
     // activation); closing returns focus to the More trigger.
+    // "Comment (N)" when the overflowing row moves the Comment entry into More.
+    // In comment mode it cancels, like Esc (Conf App division, 2026-12-11).
+    moreMenuItemLabel(item) {
+      if (item !== 'comment' || !this.commentEntry) return MORE_MENU_META[item].label;
+      if (this.commentEntry.state.moving) return 'Cancel move';
+      if (this.commentEntry.state.placing) return 'Cancel comment';
+      const base = this.commentEntry.setup.pins && this.commentEntry.canComment ? 'Comment' : 'Comments';
+      return this.commentCount > 0 ? `${base} (${this.commentCount})` : base;
+    },
     moreMenuItemDisabled(item) {
       if (item === 'debug') return this.isDownloadingDebug;
       if (item === 'edit') return this.editPending || !!this.editDisabledReason || this.isSavingRename;
@@ -2118,6 +2262,14 @@ export default {
     onMoreMenuSelect(item, close) {
       const where = 'header_more_menu';
       switch (item) {
+        case 'comment': {
+          close();
+          const store = this.commentEntry;
+          if (store?.state.moving) store.state.moving = false;
+          else if (store?.setup.pins && store.canComment) store.togglePlacing();
+          else if (store) store.state.listOpen = !store.state.listOpen;
+          return;
+        }
         case 'edit': close(); this.edit(); return;
         case 'refined': close(); this.toggleMagic('manual'); return;
         case 'fullscreen': close(); this.fullscreen({ actionLocation: where }); return;
@@ -2718,15 +2870,11 @@ export default {
     showContentVersions(actionLocation) {
       if (actionLocation) trackEvent('show_content_versions', 'click', 'viewing', { action_location: actionLocation });
       else trackEvent('show_content_versions', 'click', 'viewing');
-      if (!this.diagram.id) {
+      if (!isValidCustomContentId(this.diagram.id)) {
         toast({ message: 'Version history unavailable', duration: 2000 });
         return;
       }
-      // READ BY tests/e2e-tests/tests/fullscreen/viewer-actions.spec.ts:55,87,119
-      console.log(`Getting versions for content ID: ${this.diagram.id}`);
-      globals.apWrapper.getAndPrintContentVersions(this.diagram.id)
-        .catch(error => console.error('Error retrieving content versions:', error));
-      toast({ message: 'Version history printed to developer console (F12)', duration: 2200 });
+      this.versionsRequest++;
     },
     copyToClipboard(text) {
       return writeClipboard(text);
@@ -3304,9 +3452,19 @@ export default {
    macro, or an open header menu (headerRevealed). The page navigation and a
    pressed Refined toggle stay visible at rest. Opacity only — a hidden control still takes focus, which reveals. */
 .viewer-top-actions > * { transition: opacity 200ms ease; }
-.viewer-frame:not(.viewer-frame--fullscreen) .viewer-surface:not(.viewer-surface--revealed) .viewer-top-actions > :not(.viewer-header-nav):not(.viewer-refined-toggle--pressed):not(.viewer-act-edit--pinned):not(.viewer-act-connect-mcp--pinned) {
+.viewer-frame:not(.viewer-frame--fullscreen) .viewer-surface:not(.viewer-surface--revealed) .viewer-top-actions > :not(.viewer-header-nav):not(.viewer-refined-toggle--pressed):not(.viewer-act-edit--pinned):not(.viewer-act-connect-mcp--pinned):not(.viewer-act-comment) {
   opacity: 0;
 }
+/* Diagram comments (Figma 07.10). Comment mode: the title area becomes the
+   hint bar; the hint is empty (and takes no room) outside comment mode. */
+.viewer-comment-hint { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.viewer-comment-hint-visible { display: inline-flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; white-space: nowrap; font-size: 13px; font-weight: 500; color: #0055cc; }
+.viewer-comment-hint-icon { width: 16px; height: 16px; flex: none; }
+.viewer-comment-hint-visible--strip { display: block; text-overflow: ellipsis; }
+.viewer-edge-top--commenting { background: #e9f2ff; }
+.viewer-edge-top--commenting .viewer-title-area > :not(.viewer-comment-hint):not(.viewer-comment-hint-visible) { display: none; }
+.viewer-comment-strip { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 32px; box-sizing: border-box; padding: 2px 8px; }
+.viewer-comment-strip--commenting { background: #e9f2ff; }
 /* Inline order (prototype), in DOM order so Tab follows what is seen:
    Refined, page nav, slot actions, Source, Connect MCP, |, More,
    Edit, Fullscreen. */
@@ -3646,7 +3804,6 @@ export default {
   justify-content: space-between;
   width: 100%;
 }
-.viewer-footer-row :deep(.diagram-attribution) { margin-left: auto; }
 /* Fullscreen Viewer v2: the byline belongs to the diagram, not to the window.
    It used to be a full-width white bar pinned to the bottom of the viewport,
    which read as a status bar and left it stranded far below a short diagram.
@@ -3657,10 +3814,18 @@ export default {
   flex: 0 0 auto;
 }
 .viewer-frame--fullscreen .viewer-footer-row :deep(.diagram-attribution) {
-  padding: 10px 0 0;
+  padding: 0;
+  justify-content: flex-end;
 }
+/* The MCP promo card is fixed bottom-left and would cover names there. */
+.viewer-frame--fullscreen .viewer-footer-row :deep(.authors) { flex: 0 1 auto; }
+.viewer-frame--fullscreen .viewer-footer-row :deep(.list) { left: auto; right: 0; }
 
 .viewer-body--with-sidebar { display: flex; }
+.viewer-body:has(> .viewer-comments-sidebar:not(:empty)) { display: flex; }
+.viewer-body:has(> .viewer-comments-sidebar:not(:empty)) > .viewer-surface { flex: 1 1 auto; min-width: 0; }
+.viewer-comments-sidebar:empty { display: none; }
+.viewer-comments-sidebar { flex: none; display: flex; }
 .viewer-frame--fullscreen .viewer-body--with-sidebar { flex-direction: row; }
 .viewer-body--with-sidebar > .viewer-surface { flex: 1 1 auto; min-width: 0; }
 </style>

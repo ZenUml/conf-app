@@ -1,7 +1,7 @@
 import type { ForgeRequestContext, ForgeRequestData } from '../utils/authenticate';
 import { json } from '../OkResponse';
 import { isUuid } from '../utils/ids';
-import { liteMember, readAssignment, readPilot, type WelcomeEnv } from '../service/welcomePilot';
+import { liteMember, readAssignment, readPilot, type VerificationProbe, type WelcomeEnv } from '../service/welcomePilot';
 import { hasForgeUserToken } from '../utils/forgeUserToken';
 import { withDeadline } from '../../src/lib/withTimeout';
 
@@ -13,6 +13,10 @@ const FULL_APP_ID = 'd9e4002b-120b-426b-834b-402a4a5adce7';
 const LITE_APP_ID = '8ad26115-211f-4216-971b-0540f606303d';
 const ACTIVE_KEY = 'targeted-survey:active';
 const LEASE_MS = 15_000;
+// Per step. Production cold KV reads take up to 340 ms at P99.
+const PILOT_STEP_MS = 500;
+// Server deadline from handler start; the browser stops waiting at 2500 ms.
+const PILOT_BUDGET_MS = 1800;
 const OPTION_IDS = ['performance', 'editing', 'display', 'export', 'missing_feature', 'other'] as const;
 const OPTION_SET = new Set<string>(OPTION_IDS);
 
@@ -94,18 +98,35 @@ async function eligible(env: Env, fit: ForgeRequestContext, excludeTerminal = fa
 export const onRequestGet: PagesFunction<Env, string, ForgeRequestData> = async ({ request, env, data }) => {
   if (!identity(data.forgeContext)) return json({ survey: null }, { status: 200, headers: NO_STORE });
   try {
+    const started = Date.now();
     const fit = data.forgeContext;
-    // Overlap the KV reads. A match never waits. An empty response gives
-    // already queued KV completions until the next timer turn, then skips
-    // this page. Only a positive assignment gets a verification budget.
+    // Overlap the KV reads. A matching survey never waits for the assignment.
+    // The survey key is hot at every edge and a site's assignment is often
+    // cold, so without a survey the assignment gets its own bounded wait.
     const assignment = liteMember(fit) && hasForgeUserToken(request)
-      ? readAssignment(env, fit).catch(() => null) : null;
+      ? readAssignment(env, fit).catch(() => 'pilot_assignment_failed' as const) : null;
+    // Verify as soon as the assignment arrives, alongside the survey reads.
+    const probe: VerificationProbe = { pending: new Set() };
+    const verification = assignment?.then(async (found) => found && typeof found === 'object'
+      ? readPilot(env, fit, found, probe) : found)
+      .catch(() => 'pilot_verification_failed' as const);
     const survey = await eligible(env, fit, true);
-    const record = !survey && assignment ? await withDeadline(assignment, 0, null) : null;
-    const pilot = record
-      ? await withDeadline(readPilot(env, fit, record), 500, null).catch(() => null)
-      : null;
-    return json({ ...(pilot && { WELCOME_PILOT: pilot }), survey: survey ? {
+    // A slow survey read never leaves verification less than two steps.
+    const deadline = Math.max(started + PILOT_BUDGET_MS, Date.now() + 2 * PILOT_STEP_MS);
+    const record = !survey && assignment ? await withDeadline(assignment, PILOT_STEP_MS, 'pilot_assignment_timeout' as const) : null;
+    const pilot = record && typeof record === 'object'
+      ? await withDeadline(verification!, deadline - Date.now(), 'pilot_verification_timeout' as const)
+      : record;
+    const diagnostics = typeof pilot === 'string' ? {
+      WELCOME_SKIP: {
+        reason: pilot,
+        ...(record && typeof record === 'object' ? { assignment: record.pilot } : {}),
+        ...(pilot === 'pilot_verification_timeout' ? { pending: [...probe.pending] } : {}),
+      },
+    } : {};
+    return json({ ...diagnostics, ...(pilot && typeof pilot === 'object' && { WELCOME_PILOT: pilot }),
+      ...(record && typeof record === 'object' && probe.fullStatusMs !== undefined
+        && { WELCOME_FULL_STATUS_MS: probe.fullStatusMs }), survey: survey ? {
       uuid: survey.uuid,
       revision: survey.revision,
       expiresAt: survey.expiresAt,

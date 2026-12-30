@@ -13,11 +13,13 @@ import sqlite3
 import sys
 import tempfile
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import timeline as t  # noqa: E402
+from export_fake import FakeExport, ms, row  # noqa: E402  (mp_export's test double)
 
 UTC = timezone.utc
 T0 = datetime(2026, 11, 10, 1, 0, 0, tzinfo=UTC)
@@ -224,6 +226,8 @@ class FakeD1:
             if isinstance(self.schema, Exception):
                 raise self.schema
             return self.schema
+        if "AS reason" in sql:
+            return []  # nothing withheld
         for table, res in self.results.items():
             if f"FROM {table} " in sql:
                 if isinstance(res, Exception):
@@ -396,25 +400,175 @@ class D1Collection(unittest.TestCase):
         self.assertEqual(cov["d1:lifecycle_touchpoint"]["status"], "missing")
 
 
+# ---- Rows whose site is not proven ---------------------------------------
+
+OTHER = "00000000-0000-4000-8000-00000000000b"
+MIGRATIONS = Path(__file__).resolve().parents[4] / "functions" / "migrations"
+MADE = {CID: "2026-10-05T08:00:00.123Z", OTHER: "2026-10-07T09:30:00.456Z"}
+PROOF_SPECS = [s for s in t.TABLE_SPECS if s["table"] in ("CustomContent", "ArchitectureTokenOccurrence")]
+
+
+class SqliteD1:
+    """The real migrations in memory. Two sites, one app, the same content ID."""
+
+    def __init__(self):
+        self.db = sqlite3.connect(":memory:", check_same_thread=False)
+        self.db.row_factory = sqlite3.Row
+        for path in sorted(MIGRATIONS.glob("*.sql")):
+            self.db.executescript(path.read_text())
+        self.db.execute("CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY, name TEXT, applied_at TIMESTAMP)")
+        self.db.execute("INSERT INTO d1_migrations VALUES (1, '0023_backfill_custom_content_cloud_id.sql', '2026-08-28 12:00:00')")
+
+    def query(self, sql):
+        return [dict(r) for r in self.db.execute(sql)]
+
+    def version(self, site, content_id, number=1, saved_at=None, made=None):
+        self.db.execute("INSERT INTO CustomContentVersion (contentId, body, authorId, createdAt, versionNumber, appId, title) VALUES (?, 'x', 'u', ?, ?, 'app', ?)",
+                        (content_id, saved_at or made or MADE[site], number, f"title of {site}"))
+
+    def row(self, site, content_id, made=None, page_of=None):
+        self.db.execute("INSERT INTO CustomContent (contentId, type, latestVersionNumber, body, createdAt, appId, spaceId, title, pageId, status, cloudId) "
+                        "VALUES (?, 't', 1, 'x', ?, 'app', '7', ?, ?, 'current', ?)",
+                        (content_id, made or MADE[site], f"title of {site}", f"page of {page_of or site}", site))
+
+    def token(self, content_id, run_id):
+        self.db.execute("INSERT INTO ArchitectureTokenOccurrence VALUES (?, '7', ?, '1', 1, 'a', 'label', 'key', 'participant', 1, ?, '2026-10-05T00:00:00Z')",
+                        (CID, content_id, run_id))
+
+
+class SiteProof(unittest.TestCase):
+    def setUp(self):
+        self.d1 = SqliteD1()
+
+    def collect(self):
+        rows, covs, content = t.collect_d1(self.d1, {"cloud": [CID], "domain": []}, (None, None), specs=PROOF_SPECS, workers=1)
+        return rows, {c["source"]: c for c in covs}, content
+
+    def test_a_correct_row_is_returned_unchanged_also_after_an_edit(self):
+        self.d1.version(CID, "100")
+        self.d1.version(CID, "100", 2, saved_at="2026-12-26T00:00:00.000Z")
+        self.d1.row(CID, "100")
+        rows, cov, content = self.collect()
+        self.assertEqual([(r["event"], r["props"]) for r in rows], [("custom_content_created", {
+            "content_id": "100", "title": f"title of {CID}", "latest_version": 1, "page_id": f"page of {CID}", "space_id": "7", "status": "current", "type": "t"})])
+        self.assertEqual((cov["d1:CustomContent"]["status"], content), ("found", ["100"]))
+        self.assertNotIn("WITHHELD", cov["d1:CustomContent"]["detail"])
+
+    def test_unproven_rows_are_counted_by_reason_and_nothing_of_them_is_returned(self):
+        old = "2026-05-01T00:00:00.789Z"
+        self.d1.version(OTHER, "100", made=old)  # older than the saved cloudId
+        self.d1.row(CID, "100", made=old)
+        self.d1.version(OTHER, "200")  # the first version is not of CID
+        self.d1.version(CID, "200", 2)
+        self.d1.row(CID, "200", page_of=OTHER)
+        self.d1.version(CID, "300")  # another site viewed the same ID
+        self.d1.row(CID, "300")
+        self.d1.db.execute("INSERT INTO DiagramAudience VALUES (?, 'app', '300', 'u', 'x', 'x', 1)", (OTHER,))
+        rows, cov, content = self.collect()
+        self.assertEqual((rows, content), ([], []))
+        self.assertEqual(cov["d1:CustomContent"]["status"], "withheld")
+        label = t.coverage_label(cov["d1:CustomContent"])
+        for text in ("WITHHELD 3 row(s)", "cloudid-unproven 1", "other-site-evidence 1", "version-unproven 1"):
+            self.assertIn(text, label)
+        self.assertNotIn("empty", label)
+        for text in ("title of", "page of", "'100'"):
+            self.assertNotIn(text, str(cov))
+
+    def test_proven_and_unproven_rows_together(self):
+        self.d1.version(CID, "100")
+        self.d1.row(CID, "100")
+        self.d1.row(CID, "200", made="2026-05-01T00:00:00.789Z")
+        rows, cov, content = self.collect()
+        self.assertEqual([r["props"]["content_id"] for r in rows], ["100"])
+        self.assertEqual((cov["d1:CustomContent"]["status"], cov["d1:CustomContent"]["n"], content), ("found", 1, ["100"]))
+        self.assertIn("WITHHELD 1 row(s)", t.coverage_label(cov["d1:CustomContent"]))
+
+    def test_the_diagram_type_is_not_returned_because_a_save_can_keep_that_of_another_site(self):
+        self.d1.version(CID, "100")
+        self.d1.row(CID, "100")
+        self.d1.db.execute("UPDATE CustomContent SET diagramType = 'type of the other site'")
+        rows, _, _ = self.collect()
+        self.assertNotIn("diagram_type", rows[0]["props"])
+
+    def test_a_missing_index_is_an_error_and_not_a_scan(self):
+        self.d1.db.execute("DROP INDEX idx_diagram_audience_content")
+        with self.assertRaisesRegex(sqlite3.OperationalError, "no such index"):
+            self.collect()
+
+    def test_no_row_at_all_is_still_empty(self):
+        _, cov, _ = self.collect()
+        self.assertEqual(cov["d1:CustomContent"]["status"], "empty")
+
+    def test_token_rows_of_the_batch_tool_are_withheld(self):
+        self.d1.token("100", "save:3")
+        self.d1.token("200", "2026-10-05")
+        rows, cov, _ = self.collect()
+        self.assertEqual([r["props"]["content_id"] for r in rows], ["100"])
+        self.assertIn("batch-indexed 1", cov["d1:ArchitectureTokenOccurrence"]["detail"])
+
+    def test_a_whole_space_of_the_other_site_indexed_by_the_batch_tool_is_withheld(self):
+        for n in range(3):  # the batch run did not check the site of a diagram
+            self.d1.version(OTHER, str(200 + n))
+            self.d1.row(OTHER, str(200 + n))
+            self.d1.token(str(200 + n), "2026-10-05")
+        rows, cov, content = self.collect()
+        self.assertEqual((rows, content), ([], []))
+        self.assertEqual((cov["d1:CustomContent"]["status"], cov["d1:ArchitectureTokenOccurrence"]["status"]), ("empty", "withheld"))
+        self.assertIn("batch-indexed 3", cov["d1:ArchitectureTokenOccurrence"]["detail"])
+
+    def test_a_withheld_row_is_not_reported_as_missing_in_d1(self):
+        self.d1.row(CID, "200", made="2026-05-01T00:00:00.789Z")
+        _, cov, content = self.collect()
+        covs = [t.coverage("mixpanel", "found", 1), *cov.values()]
+        gaps = t.compute_gaps([mrow(0, "macro_create_succeeded", custom_content_id="200")], covs, None, content, (None, None))
+        flag = next(g for g in gaps if g["flag"] == "d1_vs_mixpanel_content")
+        self.assertIsNone(flag["mixpanel_create_without_d1_content"])
+        self.assertTrue(flag["d1_withheld"])
+
+
 # ---- Mixpanel -------------------------------------------------------------
 
 class MixpanelCollection(unittest.TestCase):
     W = (datetime(2026, 11, 1, tzinfo=UTC), datetime(2026, 11, 20, tzinfo=UTC))
     TODAY = datetime(2026, 11, 20, tzinfo=UTC).date()
 
-    def test_jql_filters_by_domain_and_keeps_a_property_subset(self):
-        js = t.jql_script(["example-tenant"], datetime(2026, 11, 1).date(), datetime(2026, 11, 3).date())
-        self.assertIn('var DOMAINS = ["example-tenant"]', js)
-        self.assertIn("from_date: '2026-11-01'", js)
-        self.assertIn("to_date: '2026-11-03'", js)
-        for key in ("sample_rate", "session_replay_source", "creation_origin", "macro_type"):
-            self.assertIn(f'"{key}"', js)
-        with self.assertRaises(ValueError):
-            t.jql_script(["x'];alert(1);//"], datetime(2026, 11, 1).date(), datetime(2026, 11, 3).date())
+    def read(self, rows, call):
+        export = FakeExport(rows)
+        with mock.patch.object(t.mp_export, "export_rows", export):
+            return call(), export.calls
 
-    def test_range_is_chunked_inclusively(self):
-        chunks = t.split_range(datetime(2026, 11, 1).date(), datetime(2026, 11, 30).date(), 14)
-        self.assertEqual([(a.day, b.day) for a, b in chunks], [(1, 14), (15, 28), (29, 30)])
+    def test_reads_the_tenant_rows_and_keeps_a_property_subset(self):
+        rows = [row("macro_viewed", "0123456789abcdef", "2026-11-02 01:00", "i1", client_domain="example-tenant",
+                    user_account_id="0123456789abcdef", macro_type="mermaid", sample_rate=0.1, render_ms=120,
+                    fetch_duration=5, secret_text="no", mp_processing_time_ms=1, **{"$mp_api_timestamp_ms": 2}),
+                row("macro_viewed", "x", "2026-11-02", client_domain="other-tenant")]
+        rows.append(rows[0])
+        out, calls = self.read(rows, lambda: t.run_mp_chunk(("example-tenant",), (), date(2026, 11, 1), date(2026, 11, 3)))
+        self.assertEqual(out, [{"n": "macro_viewed", "t": ms("2026-11-02 01:00"), "d": "0123456789abcdef",
+                                "u": "0123456789abcdef", "p": {"macro_type": "mermaid", "sample_rate": 0.1,
+                                                               "render_ms": 120, "fetch_duration": 5}}])
+        self.assertNotIn("event", calls[0])
+        self.assertEqual(calls[0]["where"], 'properties["client_domain"] == "example-tenant"')
+
+    def test_dates_are_project_days(self):
+        # 2026-11-01 starts at 10-31 13:00Z (AEDT).
+        rows = [row("e", "a", "2026-10-31 12:59", client_domain="example-tenant"),
+                row("f", "a", "2026-10-31 13:00", client_domain="example-tenant")]
+        out, _ = self.read(rows, lambda: t.run_mp_chunk(("example-tenant",), (), date(2026, 11, 1), date(2026, 11, 1)))
+        self.assertEqual([r["n"] for r in out], ["f"])
+
+    def test_unsafe_identifiers_are_refused(self):
+        with self.assertRaises(ValueError):
+            t.run_mp_chunk(("x'];alert(1);//",), (), date(2026, 11, 1), date(2026, 11, 3))
+        with self.assertRaises(ValueError):
+            t.run_mp_chunk((), ("x'];1;//",), date(2026, 11, 1), date(2026, 11, 3))
+
+    def test_export_failure_is_an_mp_error(self):
+        def export(params):
+            raise t.mp_export.ToolError("DATA_MISSING [credentials] none")
+            yield
+        with mock.patch.object(t.mp_export, "export_rows", export), self.assertRaisesRegex(t.MPError, "DATA_MISSING"):
+            t.run_mp_chunk(("example-tenant",), (), date(2026, 11, 1), date(2026, 11, 3))
 
     def test_rows_and_anonymous_identity(self):
         recs = [{"n": "macro_viewed", "t": 1794187305007, "d": "abc", "u": "0123456789abcdef01234567", "p": {"macro_type": "mermaid", "render_ms": 120}},
@@ -427,14 +581,14 @@ class MixpanelCollection(unittest.TestCase):
 
     def test_pre_tracking_window_is_not_queried(self):
         rows, cov = t.collect_mixpanel(["example-tenant"], (datetime(2026, 1, 1, tzinfo=UTC), datetime(2026, 3, 1, tzinfo=UTC)),
-                                       lambda s: self.fail("must not run"), self.TODAY)
+                                       lambda *a: self.fail("must not run"), self.TODAY)
         self.assertEqual(cov["status"], "not_queried")
 
     def test_no_subdomain_is_not_queried(self):
-        self.assertEqual(t.collect_mixpanel([], self.W, lambda s: [], self.TODAY)[1]["status"], "not_queried")
+        self.assertEqual(t.collect_mixpanel([], self.W, lambda *a: [], self.TODAY)[1]["status"], "not_queried")
 
     def test_all_chunks_failing_is_unavailable_never_empty(self):
-        def boom(script):
+        def boom(*a):
             raise t.MPError("Cannot find .env.mixpanel")
         rows, cov = t.collect_mixpanel(["example-tenant"], self.W, boom, self.TODAY)
         self.assertEqual((rows, cov["status"]), ([], "unavailable"))
@@ -443,7 +597,7 @@ class MixpanelCollection(unittest.TestCase):
     def test_partial_failure_is_flagged_incomplete(self):
         calls = []
 
-        def flaky(script):
+        def flaky(*a):
             calls.append(1)
             if len(calls) == 2:
                 raise t.MPError("HTTP Error 429")
@@ -454,7 +608,7 @@ class MixpanelCollection(unittest.TestCase):
         self.assertIn("INCOMPLETE: 1 of 3", cov["detail"])
 
     def test_zero_rows_on_success_is_empty(self):
-        self.assertEqual(t.collect_mixpanel(["example-tenant"], self.W, lambda s: [], self.TODAY)[1]["status"], "empty")
+        self.assertEqual(t.collect_mixpanel(["example-tenant"], self.W, lambda *a: [], self.TODAY)[1]["status"], "empty")
 
 
 # ---- Sampling parser ------------------------------------------------------
@@ -773,19 +927,28 @@ class MixpanelByAccount(unittest.TestCase):
                 {"n": "e", "t": 1794187305009, "d": "acct-aaaa1111", "u": None, "p": {}}]
         self.assertEqual(t.known_accounts(t.rows_from_mixpanel(recs)), ["acct-aaaa1111"])
 
-    def test_jql_filters_empty_or_unknown_domain_and_listed_accounts(self):
-        js = t.jql_account_script(["acct-aaaa1111", "712020:abc-def"], datetime(2026, 11, 1).date(), datetime(2026, 11, 3).date())
-        self.assertIn("unknown_atlassian_domain", js)
-        self.assertIn('"712020:abc-def"', js)
-        self.assertIn("from_date: '2026-11-01'", js)
-        with self.assertRaises(ValueError):
-            t.jql_account_script(["x'];1;//"], datetime(2026, 11, 1).date(), datetime(2026, 11, 3).date())
+    def test_account_pass_keeps_empty_or_unknown_domain_events_of_listed_accounts(self):
+        a = "acct-aaaa1111"
+        export = FakeExport([
+            row("no_domain", a, "2026-11-02"),
+            row("empty_domain", a, "2026-11-02", client_domain=""),
+            row("unknown_domain", "device", "2026-11-02", client_domain="unknown_atlassian_domain", user_account_id=a),
+            row("other_site", a, "2026-11-02", client_domain="other-tenant"),
+            row("other_account", "acct-zzzz9999", "2026-11-02")])
+        with mock.patch.object(t.mp_export, "export_rows", export):
+            out = t.run_mp_chunk((), (a, "712020:abc-def"), date(2026, 11, 1), date(2026, 11, 3))
+        self.assertEqual([r["n"] for r in out], ["no_domain", "empty_domain", "unknown_domain"])
+        where = export.calls[0]["where"]
+        for part in ('not defined(properties["client_domain"])', "unknown_atlassian_domain",
+                     'properties["$distinct_id"] == "712020:abc-def"',
+                     'properties["user_account_id"] == "712020:abc-def"'):
+            self.assertIn(part, where)
 
     def test_matched_rows_are_derived_and_carry_the_note(self):
         calls = []
 
-        def runner(script):
-            calls.append(script)
+        def runner(*a):
+            calls.append(a)
             return [{"n": "png_export_state_changed", "t": 1794187305007, "d": "acct-aaaa1111", "u": None, "p": {}}]
         rows, cov = t.collect_mixpanel_by_account(self.pass_one("acct-aaaa1111"), self.W, runner, self.TODAY)
         self.assertEqual(cov["source"], "mixpanel-by-account")
@@ -795,23 +958,23 @@ class MixpanelByAccount(unittest.TestCase):
         self.assertEqual(rows[0]["source"], "mixpanel")
 
     def test_skipped_with_a_coverage_line_when_no_accounts(self):
-        rows, cov = t.collect_mixpanel_by_account([], self.W, lambda s: self.fail("must not run"), self.TODAY)
+        rows, cov = t.collect_mixpanel_by_account([], self.W, lambda *a: self.fail("must not run"), self.TODAY)
         self.assertEqual((rows, cov["status"]), ([], "not_queried"))
         self.assertIn("no accounts", cov["detail"])
 
     def test_skipped_when_more_than_twenty_accounts(self):
         rows, cov = t.collect_mixpanel_by_account(self.pass_one(*[f"acct-{i:08d}" for i in range(21)]), self.W,
-                                                  lambda s: self.fail("must not run"), self.TODAY)
+                                                  lambda *a: self.fail("must not run"), self.TODAY)
         self.assertEqual(cov["status"], "not_queried")
         self.assertIn("21", cov["detail"])
         self.assertIn("20", cov["detail"])
 
     def test_exactly_twenty_runs(self):
-        _, cov = t.collect_mixpanel_by_account(self.pass_one(*[f"acct-{i:08d}" for i in range(20)]), self.W, lambda s: [], self.TODAY)
+        _, cov = t.collect_mixpanel_by_account(self.pass_one(*[f"acct-{i:08d}" for i in range(20)]), self.W, lambda *a: [], self.TODAY)
         self.assertEqual(cov["status"], "empty")
 
     def test_runner_failure_is_unavailable_not_empty(self):
-        def boom(script):
+        def boom(*a):
             raise t.MPError("HTTP Error 429")
         _, cov = t.collect_mixpanel_by_account(self.pass_one("acct-aaaa1111"), self.W, boom, self.TODAY)
         self.assertEqual(cov["status"], "unavailable")

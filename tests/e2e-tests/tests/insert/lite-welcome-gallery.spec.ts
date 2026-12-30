@@ -34,7 +34,7 @@ async function frameWithHeading(page: Page, path: string, name: string): Promise
   return result!;
 }
 
-test('Lite welcome opens every gallery example, returns to the page and stays closed on refresh', { tag: [
+test('Lite welcome opens when someone else created the diagram, shows the gallery and stays closed on refresh', { tag: [
   '@test:page-actions', '@variant:lite', '@page-banner', '@modal', '@route', '@openapi',
   '@feature:lite-welcome', '@interface:page-banner', '@interface:welcome-dialog', '@interface:diagram-gallery',
   '@scenario:lite-welcome:page-banner', '@scenario:lite-welcome:welcome-dialog', '@scenario:lite-welcome:diagram-gallery',
@@ -55,7 +55,7 @@ test('Lite welcome opens every gallery example, returns to the page and stays cl
     (url.pathname === returnPath || url.pathname.startsWith(`${returnPath}/`));
   const gallery = (url: URL) => url.origin === origin && url.pathname === `/wiki/apps${prefix}zenuml-diagram-gallery`;
 
-  const target = { ...identity, origin, local: !!local };
+  const target = { ...identity, origin, local: !!local, savedDiagram: 'other' as const };
   const calls = await installWelcomeFixture(context, target);
   if (local) await installLocalWelcomeHost(context, target, returnPath);
   expect(returnPath).toMatch(/\/\d+$/);
@@ -63,6 +63,8 @@ test('Lite welcome opens every gallery example, returns to the page and stays cl
   await page.waitForURL(original);
 
   const welcome = await frameWithHeading(page, prefix, 'Welcome to ZenUML Lite');
+  expect(calls.creatorSearches).toBe(1);
+  expect(calls.listingReads).toBe(0);
   await expect(welcome.getByRole('tab', { name: 'Mermaid', selected: true })).toBeVisible();
   await expect.soft(welcome.locator('.copy')).toContainText('Keep diagrams and API details on the same page as your team’s decisions.', { timeout: 1000 });
   await expect.soft(welcome.locator('.copy')).toContainText('A macro is a content block.', { timeout: 1000 });
@@ -82,8 +84,18 @@ test('Lite welcome opens every gallery example, returns to the page and stays cl
   const tab = welcome.getByRole('tab', { selected: true });
   const primary = welcome.getByRole('button', { name: 'View more diagrams' });
   const close = welcome.getByRole('button', { name: 'Close welcome' });
-  await close.focus();
-  for (const [key, target] of [['Tab', tab], ['Tab', primary], ['Shift+Tab', tab], ['Shift+Tab', close]] as const) {
+  const title = welcome.getByRole('heading', { name: 'Welcome to ZenUML Lite', exact: true });
+  await expect(title).toBeFocused();
+  for (const key of ['Space', 'Enter']) {
+    await page.keyboard.press(key);
+    await expect(title).toBeVisible();
+    await expect(title).toBeFocused();
+    await expect(page).toHaveURL(original);
+  }
+  for (const [key, target] of [
+    ['Shift+Tab', tab], ['Tab', primary], ['Tab', close], ['Tab', tab],
+    ['Tab', primary], ['Shift+Tab', tab], ['Shift+Tab', close],
+  ] as const) {
     await page.keyboard.press(key);
     expect.soft(await target.evaluate(el => el === document.activeElement && el.matches(':focus-visible')
       && getComputedStyle(el).outlineStyle !== 'none'), key).toBe(true);
@@ -93,6 +105,13 @@ test('Lite welcome opens every gallery example, returns to the page and stays cl
     const iframe = await welcome.frameElement();
     for (const width of [648, 904, 950]) {
       await iframe.evaluate((el, w) => { if (el instanceof HTMLIFrameElement) el.style.width = w + 'px'; }, width);
+      await title.focus();
+      await page.keyboard.press('Tab');
+      await expect(primary).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(close).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(tab).toBeFocused();
       for (const name of ['Mermaid', 'draw.io', 'OpenAPI']) {
         await welcome.getByRole('tab', { name }).click();
         const panel = welcome.getByRole('tabpanel');
@@ -209,7 +228,129 @@ test('Lite welcome opens every gallery example, returns to the page and stays cl
   }
 });
 
+for (const [caseName, reason, fixture] of [
+  ['already created', 'already_created', { savedDiagram: 'own' }],
+  ['creator timeout', 'creator_timeout', { creatorFailure: 'timeout' }],
+  ['creator failure', 'creator_failed', { creatorFailure: 'error' }],
+  ['normal display', undefined, { savedDiagram: 'other' }],
+] as const) {
+  test(`Lite welcome skip telemetry: ${caseName}`, { tag: [
+    '@test:page-actions', '@variant:lite', '@page-banner', '@modal', '@feature:lite-welcome',
+    '@interface:page-banner', '@scenario:lite-welcome:page-banner',
+  ] }, async ({ page, context }, testInfo) => {
+    test.skip(!local && (!testConfig.isForge || !testConfig.isLite || testConfig.isProd), 'Requires an isolated Lite test installation');
+    const origin = new URL(local ?? `https://${testConfig.domain}`).origin;
+    const host = new URL(origin).hostname;
+    expect(local ? ['127.0.0.1', 'localhost'] : ['lite-dev.atlassian.net', 'lite-stg.atlassian.net']).toContain(host);
+    const identity = local ? { appId: 'test-app', environmentId: 'test-env' } : await new PageCreator(page).forgeIdentity();
+    const path = local ? '/wiki/spaces/DEMO/pages/42' : await publishedChild(page, origin);
+    const target = { ...identity, ...fixture, origin, local: !!local, coldClose: true };
+    const calls = await installWelcomeFixture(context, target);
+    if (local) await installLocalWelcomeHost(context, target, path);
+    await context.route(/(?:mixpanel\.com|mxpnl\.com|clarity\.ms)\/|stats\.zenuml\.com\/clarity\//i, route => {
+      if (new URL(route.request().url()).hostname.endsWith('mixpanel.com')) return route.fallback();
+      return route.abort();
+    });
+    const events: Array<{ event: string; properties: Record<string, unknown> }> = [];
+    let skipFrame: import('@playwright/test').Frame | undefined;
+    context.on('request', request => {
+      const url = new URL(request.url());
+      if (!url.hostname.endsWith('mixpanel.com') || url.pathname.replace(/\/$/, '') !== '/track') return;
+      const data = new URLSearchParams(request.postData() ?? url.search).get('data');
+      if (!data) return;
+      const rows = JSON.parse(/^[\[{]/.test(data) ? data : Buffer.from(data, 'base64').toString());
+      for (const row of [rows].flat()) {
+        if (row.event === 'welcome_skipped') skipFrame = request.frame();
+        if (['welcome_skipped', 'welcome_shown'].includes(row.event)) events.push(row);
+      }
+    });
+
+    await page.goto(origin + path);
+    if (reason) {
+      await expect.poll(() => events.map(row => [row.event, row.properties.reason]), { timeout: forgeFrameTimeout })
+        .toEqual([['welcome_skipped', reason]]);
+      expect(calls.claims).toBe(0);
+      await expect.poll(() => calls.closedBanners, { timeout: forgeFrameTimeout }).toBeGreaterThan(0);
+      await expect.poll(async () => {
+        if (!skipFrame || skipFrame.isDetached()) return true;
+        const element = await skipFrame.frameElement();
+        return !(await element.isVisible());
+      }, { timeout: forgeFrameTimeout }).toBe(true);
+      const { properties } = events[0];
+      expect(properties).toMatchObject({
+        welcome_experiment: 'lite-welcome-v1', welcome_arm: 'welcome', welcome_skip_backfilled: false,
+      });
+      expect(properties.welcome_skip_occurred_at_ms).toEqual(expect.any(Number));
+      for (const key of ['page_id', 'content_id', 'custom_content_id', 'macro_uuid', 'confluence_space', '$current_url',
+        '$referrer', '$initial_referrer', '$referring_domain', '$initial_referring_domain', '$pathname', '$host', 'title', 'body']) {
+        expect(properties).not.toHaveProperty(key);
+      }
+      // Capture the actual intercepted event without any tenant identifiers.
+      await page.evaluate(({ caseName, reason }) => {
+        const output = document.createElement('pre');
+        output.id = 'welcome-skip-evidence';
+        output.style.cssText = 'position:fixed;top:20px;left:20px;z-index:2147483647;padding:24px;background:white;color:#172b4d;font:18px monospace;border:1px solid';
+        output.textContent = `Product fixture: ${caseName}\nIntercepted Mixpanel event: welcome_skipped\nreason: ${reason}`;
+        document.body.appendChild(output);
+      }, { caseName, reason: String(properties.reason) });
+      await testInfo.attach('intercepted-telemetry', { body: await page.locator('#welcome-skip-evidence').screenshot(), contentType: 'image/png' });
+    } else {
+      const iframe = await frameWithHeading(page, `/${identity.appId}/${identity.environmentId}/`, 'Welcome to ZenUML Lite');
+      await expect.poll(() => events.map(row => row.event), { timeout: forgeFrameTimeout }).toEqual(['welcome_shown']);
+      expect(calls.claims).toBe(1);
+      await testInfo.attach('normal-welcome', { body: await (await iframe.frameElement()).screenshot(), contentType: 'image/png' });
+    }
+    expect(calls.lookups).toBeGreaterThanOrEqual(1);
+    expect(calls.creatorSearches).toBeGreaterThanOrEqual(1);
+    expect(calls.creatorSearches).toBeLessThanOrEqual(calls.lookups);
+    await testInfo.attach('intercepted-events', {
+      body: JSON.stringify(events.map(row => ({ event: row.event, reason: row.properties.reason }))),
+      contentType: 'application/json',
+    });
+  });
+}
+
 if (local) {
+  test('Space on the welcome title keeps an overflowing preview in place', async ({ context, page }) => {
+    const target = { appId: 'test-app', environmentId: 'test-env', origin: local, local: true };
+    const path = '/wiki/spaces/DEMO/pages/42';
+    await installWelcomeFixture(context, target);
+    await installLocalWelcomeHost(context, target, path);
+    await page.goto(local + path);
+
+    const welcome = page.frameLocator('.modal');
+    const title = welcome.getByRole('heading', { name: 'Welcome to ZenUML Lite', exact: true });
+    await expect(title).toBeFocused();
+    const probe = await title.evaluateHandle(heading => {
+      const dialog = heading.closest('section')!;
+      const tabs = dialog.querySelector('[role="tablist"]')!;
+      const preview = dialog.querySelector('#preview-panel-mermaid')!;
+      // Reproduce the measured CI content height inside the 460 px iframe.
+      dialog.style.minHeight = '478.1875px';
+      const snapshot = () => ({
+        scrollY: window.scrollY,
+        tabsTop: tabs.getBoundingClientRect().top,
+        previewTop: preview.getBoundingClientRect().top,
+      });
+      const before = snapshot();
+      const samples: ReturnType<typeof snapshot>[] = [];
+      window.addEventListener('scroll', () => samples.push(snapshot()));
+      return { before, samples, snapshot, overflow: document.documentElement.scrollHeight - innerHeight };
+    });
+    const { before, overflow } = await probe.evaluate(({ before, overflow }) => ({ before, overflow }));
+    expect(overflow).toBeGreaterThan(0);
+    expect(before.scrollY).toBe(0);
+
+    await page.keyboard.press('Space');
+    const positions = await probe.evaluate(async ({ samples, snapshot }) => {
+      // Include intermediate scroll events during Chromium's Space animation.
+      await new Promise(resolve => setTimeout(resolve, 300));
+      return [...samples, snapshot()];
+    });
+    expect(positions).toEqual(positions.map(() => before));
+    await expect(title).toBeFocused();
+  });
+
   test('an unassigned Lite page uses the existing survey lookup and never claims', async ({ context, page }) => {
     const target = { appId: 'test-app', environmentId: 'test-env', origin: local, local: true, unassigned: true };
     const path = '/wiki/spaces/DEMO/pages/42';
@@ -218,9 +359,53 @@ if (local) {
     await page.goto(local + path);
     await expect.poll(() => calls.closedBanners, { timeout: forgeFrameTimeout }).toBe(1);
     expect(calls.lookups).toBe(1);
+    expect(calls.creatorSearches).toBe(0);
+    expect(calls.diagramReads).toBe(0);
+    expect(calls.listingReads).toBe(0);
     expect(calls.claims).toBe(0);
     await expect(page.locator('.modal')).toHaveCount(0);
   });
+
+  for (const [savedDiagram, shouldShow, expectedDetail] of [
+    ['own', false, 1],
+    ['edited', true, 0],
+    ['sample', true, 1],
+  ] as const) {
+    test(`creator lookup handles ${savedDiagram} diagrams before claiming`, async ({ page, context }) => {
+      const target = { appId: 'test-app', environmentId: 'test-env', origin: local, local: true, savedDiagram };
+      const path = '/wiki/spaces/DEMO/pages/42';
+      const calls = await installWelcomeFixture(context, target);
+      await installLocalWelcomeHost(context, target, path);
+      await page.goto(local + path);
+      if (shouldShow) {
+        await expect(page.frameLocator('.modal').getByRole('heading', { name: 'Welcome to ZenUML Lite' })).toBeVisible();
+      } else {
+        await expect.poll(() => calls.closedBanners).toBe(1);
+        await expect(page.locator('.modal')).toHaveCount(0);
+      }
+      expect(calls.creatorSearches).toBe(1);
+      expect(calls.diagramReads).toBe(expectedDetail);
+      expect(calls.claims).toBe(Number(shouldShow));
+    });
+  }
+
+  for (const creatorFailure of ['error', 'incomplete', 'timeout'] as const) {
+    test(`creator lookup ${creatorFailure} leaves the claim available on reload`, async ({ page, context }) => {
+      const target = { appId: 'test-app', environmentId: 'test-env', origin: local, local: true, creatorFailure };
+      const path = '/wiki/spaces/DEMO/pages/42';
+      const calls = await installWelcomeFixture(context, target);
+      await installLocalWelcomeHost(context, target, path);
+      await page.goto(local + path);
+      await expect.poll(() => calls.closedBanners).toBe(1);
+      expect(calls.creatorSearches).toBe(1);
+      expect(calls.claims).toBe(0);
+      await expect(page.locator('.modal')).toHaveCount(0);
+      await page.reload();
+      await expect(page.frameLocator('.modal').getByRole('heading', { name: 'Welcome to ZenUML Lite' })).toBeVisible();
+      expect(calls.creatorSearches).toBe(2);
+      expect(calls.claims).toBe(1);
+    });
+  }
 
   test('ordinary entry does not ship the gallery or call the bridge before bootstrap', async ({ page }) => {
     await page.addInitScript(() => {

@@ -2,7 +2,8 @@ import { exemptionCover } from './paywallEnforcement'
 import { readFullStatus } from './fullInstallStatus'
 import type { ForgeRequestContext } from '../utils/authenticate'
 import { insertHintAutoKey } from './insertHintAuto'
-import { parseWelcomePilot } from '../../src/features/liteWelcome/pilot'
+import { parseWelcomePilot, type WelcomePilot } from '../../src/features/liteWelcome/pilot'
+import type { PilotVerificationResult, VerificationRead } from '../../src/features/liteWelcome/skipReasons'
 
 export interface WelcomeEnv {
   KV_FEATURE_FLAGS: KVNamespace
@@ -27,31 +28,60 @@ export async function readAssignment(env: WelcomeEnv, fit: ForgeRequestContext) 
   const site = siteSubdomain(fit.siteUrl)
   if (!site) return null
   const raw = await env.KV_FEATURE_FLAGS.get(`welcome:pilot:v1:${site}`)
-  const pilot = raw && parseWelcomePilot(JSON.parse(raw))
-  return pilot ? { site, pilot } : null
+  if (!raw) return null
+  const value = JSON.parse(raw)
+  const pilot = parseWelcomePilot(value, -Infinity)
+  if (!pilot) return 'pilot_assignment_failed' as const
+  return Date.parse(pilot.expires_at) > Date.now()
+    ? { site, pilot, firstTouchWaivedFor: value.first_touch_waived_for as unknown } : null
+}
+
+/** Filled while verification runs, for the lookup's diagnostics. */
+export interface VerificationProbe {
+  /** Reads still in flight. */
+  pending: Set<VerificationRead>
+  /** Set only once the Full status read has finished. */
+  fullStatusMs?: number
 }
 
 export async function readPilot(
-  env: WelcomeEnv, fit: ForgeRequestContext & { cloudId: string }, record: Awaited<ReturnType<typeof readAssignment>>,
-) {
-  if (!record) return null
-  const { site, pilot } = record
+  env: WelcomeEnv, fit: ForgeRequestContext & { cloudId: string },
+  record: { site: string; pilot: WelcomePilot; firstTouchWaivedFor: unknown },
+  probe: VerificationProbe = { pending: new Set() },
+): Promise<WelcomePilot | PilotVerificationResult> {
+  const { site, pilot, firstTouchWaivedFor } = record
 
   // The operational tool checks team size, page editors, prior saves and
   // cohort assignment. Recheck the first-touch record on every admission.
   // A Full installation can outlive the trial window. Suppress even an old
   // installation (including a possible uninstall) or an unknown decision.
+  const track = <T>(name: VerificationRead, work: Promise<T>) => {
+    const started = Date.now()
+    probe.pending.add(name)
+    return work.finally(() => {
+      probe.pending.delete(name)
+      if (name === 'full_status') probe.fullStatusMs = Date.now() - started
+    })
+  }
   const [auto, exemptions, full] = await Promise.all([
-    env.KV_FEATURE_FLAGS.get(insertHintAutoKey(site)),
-    env.KV_FEATURE_FLAGS.get('PAYWALL_EXEMPTIONS'),
-    readFullStatus(env.DB, fit.cloudId),
+    track('first_touch', env.KV_FEATURE_FLAGS.get(insertHintAutoKey(site))),
+    track('exemptions', env.KV_FEATURE_FLAGS.get('PAYWALL_EXEMPTIONS')),
+    track('full_status', readFullStatus(env.DB, fit.cloudId)),
   ])
-  if (!auto || full !== 'not_installed' || exemptionCover(exemptions, site) !== 'no') return null
+  if (full === 'unknown') return 'pilot_verification_failed'
+  // The owner can waive an absent record for a site installed before these
+  // records began. The waiver names the cloud ID, which replaces the site check
+  // below. A stored record always decides, waiver or not.
+  if (!auto && firstTouchWaivedFor !== fit.cloudId) return 'pilot_first_touch_missing'
+  if (full === 'installed') return 'pilot_full_installed'
+  const exempt = exemptionCover(exemptions, site)
+  if (exempt !== 'no') return exempt === 'unknown' ? 'pilot_verification_failed' : 'pilot_exempt'
+  if (!auto) return pilot
   const { products, cloud_id, start, source } = JSON.parse(auto)
   const startMs = typeof start === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(start) ? Date.parse(start) : NaN
-  return cloud_id === fit.cloudId && source === 'first-touch'
-    && Array.isArray(products) && products.includes('lite')
-    && Date.now() - startMs >= 3 * DAY_MS ? pilot : null
+  if (cloud_id !== fit.cloudId || source !== 'first-touch' || !Array.isArray(products)
+    || !products.includes('lite') || !Number.isFinite(startMs)) return 'pilot_first_touch_ineligible'
+  return Date.now() - startMs >= 3 * DAY_MS ? pilot : 'pilot_waiting_period'
 }
 
 export function liteMember(fit: ForgeRequestContext | undefined): fit is ForgeRequestContext & {

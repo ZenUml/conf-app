@@ -21,6 +21,7 @@ export const TRANSPORT_FILES = new Set([
   "functions/service/mixpanelService.ts",
   "src/export.js",
   "src/sample-page-analytics.js",
+  "src/features/liteWelcome/skipTelemetry.ts", // Cold iframe /track sendBeacon transport.
 ]);
 
 export interface Baseline {

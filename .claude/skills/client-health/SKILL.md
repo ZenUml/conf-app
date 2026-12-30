@@ -66,19 +66,24 @@ signals were considered and explicitly excluded).
 
 ```bash
 S=.claude/skills/client-health/scripts/health_score.py
+PY=/opt/homebrew/bin/python3   # the Keychain read fails under /usr/bin/python3
 
-python3 $S                              # top 20 by Opportunity, 90-day window
-python3 $S --sort risk --top 10         # top 10 by Risk instead
-python3 $S --days 60                    # minimum window (growth_trend needs a
+$PY $S                              # top 20 by Opportunity, 90-day window
+$PY $S --sort risk --top 10         # top 10 by Risk instead
+$PY $S --days 60                    # minimum window (growth_trend needs a
                                          # full 30-vs-30-day split; --days < 60
                                          # is rejected)
-python3 $S --json                       # machine-readable output
+$PY $S --json                       # machine-readable output
 ```
 
-Credentials: same as the `marketplace` and `mixpanel` skills —
-`FORGE_EMAIL`/`FORGE_API_TOKEN` (auto-discovered from `.env.forge.local`,
-override with `--env`) and the Mixpanel service account in `.env.mixpanel`
-(`MIXPANEL_SA_USER`, `MIXPANEL_SA_SECRET`; see the `mixpanel` skill).
+Credentials: `FORGE_EMAIL`/`FORGE_API_TOKEN` as in the `marketplace` skill
+(auto-discovered from `.env.forge.local`, override with `--env`), and the Mixpanel
+a Mixpanel service account (the `mixpanel` skill's `references/read-only-cli.md`: on macOS the
+Keychain item `SA_Local_Query`, elsewhere the environment or `.env.mixpanel`).
+
+Mixpanel is read through Raw Export, one request per 14 days of window. Windows
+are project days (Australia/Sydney); the per-day buckets behind recency and
+trend are UTC dates. Volumes are weighted by 1/`sample_rate`.
 
 Unit tests (no network, no credentials):
 
@@ -204,10 +209,17 @@ window authors had no `page_updated` row, which showed `active 0%`.
 
 ```bash
 E=.claude/skills/client-health/scripts/editor_share.py
-python3 $E site example-tenant --days 7 --licence          # one site, one table row
-python3 $E rank --min-editors 20 --out /tmp/es.json --top 30 --licence
+P=/opt/homebrew/bin/python3                                # reads the Keychain item SA_Local_Query
+$P $E site example-tenant --days 7 --licence               # one site, one table row
+$P $E rank --min-editors 20 --out /tmp/es.json --top 30 --licence
 # worktree without node_modules: add --repo <checkout with node_modules>
 ```
+
+Mixpanel is read through Raw Export (JQL is refused for our Service Accounts).
+App events before the window are cached per day, for every user, in
+`~/.claude/cache/editor-share/mp-history` (account ids, local only). Days older
+than 7 are never fetched again; the first run downloads everything since
+2025-06-01 and takes much longer. Delete the directory to rebuild it.
 
 Limits:
 
@@ -230,7 +242,8 @@ Limits:
 - `marketplace` — lifetime revenue, renewals, overdue payers, pricing
   (`mp_pricing.py`, reused here for ARR potential).
 - `mixpanel` — event names, project id, internal-domain filter
-  (reused here via `mp_query.py`).
+  (`editor_share.py` reuses its Keychain auth and four-key rule from
+  `mp_events.py`).
 - `tenant` — single-tenant lookup ("is X paying", "how big is X").
 - `paywall` — CSS enrollment and paywall friction mechanics (the
   `paywall_friction` signal here is a coarse count, not the full
@@ -247,9 +260,11 @@ Limits:
 
 This score ranks active Lite sites within its cohort. It does not verify whether the same site already has Full or whether a person can buy. Before an upgrade decision, use `tenant` for cross-product licenses/payments and verify the contact role. Return unknown if that check was not made. For the cross-product check over the whole ranking, pass `--json` output to `customer-followup/scripts/behaviour_targets.py`: it marks sites that pay for another app as `skip` and adds contact and partner fields. Known placeholder accounts are excluded from creator counts; activity window, anonymity and prior-window-zero caveats still apply. Use `customer-followup` for the final decision and authorised action.
 
-Weekly snapshot: `scripts/weekly_snapshot.sh [--dry-run]` syncs the Marketplace
+Weekly snapshot: `scripts/weekly_snapshot.sh [--dry-run] [--until YYYY-MM-DD]` syncs the Marketplace
 snapshot, runs `rank --licence`, and pushes
 `research/editor-share-snapshots/<date>.json` to the private repo's `main`
 (through a temporary worktree, so the `private/` checkout is not touched). A
 launchd job on the owner's machine (`com.pengxiao.editor-share-weekly`) runs it
 on Mondays. The stored weeks are what a later conversion back-test needs.
+`--until` backfills a missed week; its licence column shows the state on the day
+you run it, not on that week.

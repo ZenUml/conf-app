@@ -6,52 +6,65 @@ import { deriveUnplacedIdentity } from '@/utils/byline/unplacedMarker'
 import { readUnplacedProperty } from '@/utils/byline/unplacedProperty'
 import { isHostPageInEditor } from '@/utils/byline/hostEditor'
 import { trackBeforeCommit } from '@/utils/analytics/trackAnalyticsEvent'
-import { originalPagePath, welcomeAttempted, welcomeIdentity } from './navigation'
-import { WELCOME_EXPERIMENT, WELCOME_GALLERY_ROUTE } from './pilot'
+import { originalPagePath, welcomeAttemptState, welcomeIdentity } from './navigation'
+import { WELCOME_EXPERIMENT, WELCOME_GALLERY_ROUTE, type WelcomePilot } from './pilot'
 import { requestWelcomeClaim, WELCOME_DEADLINE_MS } from './transport'
-import { hasOnlyInstallSamples } from './savedContent'
-import { readModalExposure } from './modalExposure'
+import { checkWelcomeCreator } from './creatorEligibility'
+import { claimModalDiagnostic, readModalExposure } from './modalExposure'
+import type { ReportWelcomeSkip, WelcomeSkipReason } from './skipReasons'
 
-export async function maybeOpenLiteWelcome(): Promise<boolean> {
+export async function maybeOpenLiteWelcome(
+  reportSkip: ReportWelcomeSkip, pilot?: WelcomePilot, fullStatusMs?: number,
+): Promise<boolean> {
+  let failure: WelcomeSkipReason = 'context_init_failed'
+  let displayKey: string | undefined
   try {
     const context = forgeGlobal.forgeContext
     const identity = context && welcomeIdentity(context)
     const extension = context?.extension
-    if (!identity || !extension || isHostPageInEditor(context) || welcomeAttempted(identity)
-      || document.visibilityState !== 'visible') return false
+    if (!identity || !extension) return reportSkip('context_unavailable')
+    if (isHostPageInEditor(context)) return reportSkip('page_editor')
+    const attempt = welcomeAttemptState(identity)
+    if (attempt !== 'available') return reportSkip(attempt)
+    if (document.visibilityState !== 'visible') return reportSkip('page_background')
     const returnPath = originalPagePath(extension.location, extension.content?.id)
     const galleryPath = buildAppPageUrl(WELCOME_GALLERY_ROUTE, context)
-    if (!returnPath || !galleryPath) return false
+    if (!returnPath) return reportSkip('page_location_invalid')
+    if (!galleryPath) return reportSkip('gallery_unavailable')
 
     await globals.apWrapper.initializeContext()
-    const types = globals.apWrapper.getMacroContentTypes()
-    if (!types.length) return false
-    // Only shortlisted sites get these bounded reads. V2 returns the small
-    // custom-content candidates, including each sample marker and parent ID.
-    // No Confluence page body is needed.
     const unplaced = deriveUnplacedIdentity()
-    if (!unplaced) return false
-    const [property, ...listings] = await Promise.all([
-      withDeadline(readUnplacedProperty(unplaced.pageId), WELCOME_DEADLINE_MS, null),
-      ...types.map(type => withDeadline(hasOnlyInstallSamples(type), WELCOME_DEADLINE_MS, false)),
+    if (!unplaced) return reportSkip('page_identity_missing')
+    failure = 'creator_failed'
+    const [property, creator] = await Promise.all([
+      withDeadline(readUnplacedProperty(unplaced.pageId), WELCOME_DEADLINE_MS, { status: 'timeout' } as const),
+      withDeadline(checkWelcomeCreator(globals.apWrapper.buildTypesClauseFilter()), WELCOME_DEADLINE_MS, 'creator_timeout' as const),
     ])
-    if (property?.status !== 'absent' || !listings.every(Boolean)
-      || document.visibilityState !== 'visible') return false
-    if (!await requestWelcomeClaim(identity)) return false
-    if (document.visibilityState !== 'visible') return false
+    if (property.status === 'ok') return reportSkip('page_property_present')
+    if (property.status === 'timeout') return reportSkip('page_property_timeout')
+    if (property.status === 'forbidden') return reportSkip('page_property_forbidden')
+    if (property.status !== 'absent') return reportSkip('page_property_failed')
+    if (creator !== 'eligible') return reportSkip(creator)
+    if (document.visibilityState !== 'visible') return reportSkip('page_background_after_checks')
+    failure = 'claim_failed'
+    const claim = await requestWelcomeClaim(identity)
+    if (claim !== 'claimed') return reportSkip(claim)
+    if (document.visibilityState !== 'visible') return reportSkip('page_background_before_open')
 
-    const displayKey = crypto.randomUUID()
+    failure = 'modal_open_failed'
+    displayKey = crypto.randomUUID()
+    const key = displayKey
     await openModal({
       resource: 'main',
       size: { width: '950px', height: '460px' },
       closeOnEscape: true,
       closeOnOverlayClick: false,
       context: {
-        macroMode: 'lite-welcome', returnPath, galleryPath, displayKey,
+        macroMode: 'lite-welcome', returnPath, galleryPath, displayKey, welcomeSkipPilot: pilot, welcomeFullStatusMs: fullStatusMs,
       },
       onClose: async (result?: { handled?: boolean; gallery?: string }) => {
         try {
-          const exposure = readModalExposure(displayKey)
+          const exposure = readModalExposure(key)
           if (!result?.handled && exposure) {
             await trackBeforeCommit('welcome_dismissed', {
               feature_area: 'lite_welcome', surface: 'welcome_dialog',
@@ -72,6 +85,7 @@ export async function maybeOpenLiteWelcome(): Promise<boolean> {
     })
     return true
   } catch {
-    return false
+    if (displayKey && !claimModalDiagnostic(displayKey)) return false
+    return reportSkip(failure)
   }
 }

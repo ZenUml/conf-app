@@ -133,15 +133,13 @@ Output is a JSON object — `{"zenuml-stg":true,"tenant-a":true,...}` — keys a
 
 ## Step 2: Daily Monitoring Queries
 
-Prefer `scripts/paywall_queries.py` over hand-built Mixpanel payloads. It centralises the segmentation query for every event in this skill so a filter-shape mistake can't silently substitute a global aggregate. It pulls the API secret from `.env.mixpanel` and prints `{event: {breakdown: count}}` as JSON.
+Prefer `scripts/paywall_queries.py` over hand-built Mixpanel payloads. It reads Raw Export (`mixpanel/scripts/mp_export.py`; Mixpanel refuses JQL for our service accounts) and counts locally, printing `{event: {breakdown: count}}` as JSON. Credentials are a service account, by the rule in the `mixpanel` skill's `references/read-only-cli.md`: on the Mac the Keychain item `SA_Local_Query` (run it with `/opt/homebrew/bin/python3`; `.env.mixpanel` is not read there), elsewhere the environment or `.env.mixpanel`.
 
-> **CORRUPTION GUARD — empty `__unique` maps mean the WHOLE run is bad.** Observed 2026-06-03, 2026-06-04, 2026-06-10: `daily` returned `{}` for every `__unique` key while totals were silently undercounted 10–30× (e.g. `example-tenant-a` triggered 3 vs actual 91 — real name: see private/ client profiles). Root cause (found 2026-06-10): `date_range()` used local-time `dt.date.today()` — in an AEST morning that date hasn't started in the Mixpanel project timezone, so the script queried a near-future day. Fixed in the script (project-tz-safe window), but keep the tripwire: **if any `__unique` map comes back empty, discard ALL script output from that run (`daily` AND `per-space-all`) and re-pull via MCP Insights.** `ab-metrics --window-days 7` usually only loses a leading sliver, but see the 2026-07-10 update to Guard #2 below — it is not immune either.
->
-> **CORRUPTION GUARD #2 — `__unique` > total is impossible; the `__unique` map is the bad one (NOT the totals).** Observed 2026-06-22: `daily` totals were correct (paywall_triggered `example-tenant-a`=3, `example-tenant-b`=2, MCP-confirmed) but the `__unique` maps were **inflated** — reported `paywall_triggered__unique` `example-tenant-a`=17, `example-tenant-c`=6, `example-tenant-b`=5, etc. (32 "unique users" against 5 total events; real names: see private/ client profiles). The JQL `__unique` sub-query appears to span a wider-than-today window in this failure mode (opposite of guard #1, where totals undercount and uniques empty). **Tripwire: for any event, if a domain's `__unique` value exceeds its total, the whole `__unique` set is untrustworthy this run — keep the totals, but re-pull the unique counts via MCP Insights** (math:`unique`, breakdown `client_domain`, last 1 day, global `is_internal_client_domain = "false"` filter). Totals + per-space (which carry no unique) stay usable. **2026-07-10 update: this also hit `ab-metrics --window-days 7`** — 3 low-volume domains showed `macro_save_succeeded__unique` of 1-2 against a total of 0 (unique > total, same signature). Small magnitude (immaterial for high-volume tenants) but the earlier "has stayed reliable" claim for `ab-metrics` was too strong — apply the same tripwire to it, not just `daily`/`per-space-all`.
->
-> **CORRUPTION GUARD #3 — a `client_domain` breakdown that comes back with EXACTLY 60 buckets is truncated, not complete.** Observed 2026-09-06: `daily --window-days 30` and `ab-metrics --window-days 30` both returned exactly 60 domains for `macro_save_succeeded` AND exactly 60 for `macro_viewed`. The same window via MCP Insights returned 209 / 245 / 467 / 77 buckets (saves / creates / views / triggered). Cause: `call_segmentation()` passed no `limit`, so Mixpanel's segmentation API returned only its default top-N segments by volume. Every domain outside the top 60 was silently ABSENT and read as zero — a fleet-wide "which tenants are inactive" pass built on this output over-counted inactive tenants 79 → 35 (true value). **Fixed 2026-09-07: every `on` breakdown now sends `limit=SEGMENTATION_BUCKET_LIMIT` (5000; covered by `scripts/test_paywall_queries.py`, run it directly with `python3`). Keep the tripwire anyway: if any breakdown map has exactly 60 keys, the limit is not reaching the API — treat every missing domain as UNKNOWN, not zero, and re-pull via MCP Insights (`Run-Query`, `breakdowns` on `client_domain`, one report can carry all four events).** The per-domain `where` path (`per-space`, `per-space-all`) is not affected (a single tenant never has 60 spaces), but see the quota trap below before looping it over many domains.
->
-> **QUOTA TRAP — the raw Query API has an hourly cap that a per-domain loop exhausts in minutes.** 2026-09-06: `per-space-all` over 123 domains (×4 events) plus a parallel 123-call `macro_viewed` loop hit HTTP 429 within ~10 min and stayed 429 past the top of the next UTC hour — the window is ROLLING (~60 min from the burst), not calendar-hour, despite what the script's error text says. Do not fan `call_event(where_domain=…)` out over more than a handful of domains; for fleet-wide questions use one Insights breakdown (Guard #3). The MCP path uses a different auth/quota bucket and kept working while the script was locked out.
+- Totals are event rows deduplicated by event, `distinct_id`, time and `$insert_id`, not weighted by `sample_rate`. `__unique` values are distinct `distinct_id` over the whole window.
+- Both come from the same rows, so `__unique` can never exceed the total and no bucket is truncated. If either happens, the script is wrong: discard the run and report it.
+- Window dates are Mixpanel project days (Australia/Sydney).
+- Raw Export allows 60 requests an hour. One command uses one request per 14 days of window, however many domains `per-space-all` gets; on HTTP 429 the script waits and retries.
+- An event with no rows gives an empty map. If every map is empty, treat the run as bad and re-check with MCP Insights (2026-06: a wrong window date did this).
 
 ```bash
 # Q1 + Q3–Q4 in one call (paywall_triggered, advocacy_message_copied,
@@ -154,8 +152,8 @@ Prefer `scripts/paywall_queries.py` over hand-built Mixpanel payloads. It centra
 # events answer "how much pressure", unique answers "how many people".
 python3 .claude/skills/paywall/scripts/paywall_queries.py daily
 
-# Q5 for ALL CSS customer domains in one batch — 4 JQL calls total instead
-# of N×4 segmentation calls. Read CSS domains from Step 1, exclude internals.
+# Q5 for ALL CSS customer domains from one export request.
+# Read CSS domains from Step 1, exclude internals.
 # Output: {event: {domain: {space: count}}}
 # Pass the live CSS list (subdomain prefixes); never hardcode tenant names here.
 CSS_DOMAINS=$(python3 .claude/skills/paywall/scripts/css_flag.py get \
@@ -172,7 +170,7 @@ python3 .claude/skills/paywall/scripts/paywall_queries.py per-space <domain>
 python3 .claude/skills/paywall/scripts/paywall_queries.py daily --window-days 7
 ```
 
-The legacy MCP-based approach below is preserved for the cases where the script can't run (`.env.mixpanel` missing, no network, or you need a chart format the script doesn't produce). In those cases use `mcp__claude_ai_Mixpanel__Run-Query` with project_id=3373228, last 1 day, chartType=table, breakdown by `client_domain`, plus the mixpanel skill's global `is_internal_client_domain = "false"` filter. The query reference below documents each event's purpose — read those notes regardless of execution path, since they tell you what each metric *means*.
+The legacy MCP-based approach below is preserved for the cases where the script can't run (no Keychain credential, no network, or you need a chart format the script doesn't produce). In those cases use `mcp__claude_ai_Mixpanel__Run-Query` with project_id=3373228, last 1 day, chartType=table, breakdown by `client_domain`, plus the mixpanel skill's global `is_internal_client_domain = "false"` filter. The query reference below documents each event's purpose — read those notes regardless of execution path, since they tell you what each metric *means*.
 
 > **Server name matters (MCP fallback).** Use the `mcp__claude_ai_Mixpanel__` tool namespace consistently — the older, deprecated Mixpanel MCP server rejected the `report` parameter as a string in some sessions (`Input should be a valid dictionary`); the claude.ai namespace accepts the same payload reliably.
 
@@ -439,7 +437,7 @@ Periodic comparison: are paywall-affected tenants editing less than comparable u
 
 ### Step A1: Run the comparison queries
 
-Use the `ab-metrics` script command — it runs all five metrics (saves total, triggers total, views total, save_users unique, view_users unique) in one invocation using 6 parallel API calls (segmentation + JQL), replacing the two slow MCP queries that were used previously.
+Use the `ab-metrics` script command — it computes all five metrics (saves total, triggers total, views total, save_users unique, view_users unique) from one Raw Export read, replacing the two slow MCP queries that were used previously.
 
 ```bash
 python3 .claude/skills/paywall/scripts/paywall_queries.py ab-metrics --window-days 7

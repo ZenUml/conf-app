@@ -30,6 +30,8 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.59.1",
+    "clarity-decode": "0.8.77",
+    "clarity-visualize": "0.8.77",
     "dotenv": "^16.6.1"
   },
   "engines": {

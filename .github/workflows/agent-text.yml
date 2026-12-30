@@ -3,7 +3,8 @@ name: Agent text
 # Checks that replace prose rules about agent-facing text and client privacy
 # (scripts/ci/agent-text/). They run on every PR and every push to main, because
 # the changes they guard (CLAUDE.md, docs/, .claude/skills/, .md files) skip the
-# unit job and may be committed straight to main. Node only, no install.
+# unit job and may be committed straight to main. Node and the Python standard
+# library only, no install.
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -26,5 +27,7 @@ jobs:
       - uses: actions/checkout@v5
       - name: Run checks
         run: node --test scripts/ci/agent-text/*.node-test.mjs
+      - name: Shared Mixpanel script tests (includes the JQL dependency list)
+        run: python3 -m unittest discover -s .claude/skills/mixpanel/scripts -p 'test_*.py'
       - name: Skill script tests (node only)
-        run: node --test .claude/skills/customer-feedback/scripts/*.node-test.mjs
+        run: node --test .claude/skills/customer-feedback/scripts/*.node-test.mjs .claude/skills/create-test-page/scripts/*.node-test.mjs

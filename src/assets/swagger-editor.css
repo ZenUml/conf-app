@@ -65,10 +65,6 @@ body {
   bottom: 44px;
 }
 
-.swagger-editor-workspace.code-editor-hidden {
-  --openapi-repair-left: 0px;
-}
-
 .swagger-editor-workspace.code-editor-hidden #swagger-editor .Pane1,
 .swagger-editor-workspace.code-editor-hidden #swagger-editor .Resizer {
   display: none !important;
@@ -78,12 +74,6 @@ body {
   width: auto !important;
   min-width: 0 !important;
   flex: 1 1 0% !important;
-}
-
-.save-and-exit {
-  position: fixed;
-  z-index: 1000;
-  right: 10px;
 }
 
 #header {

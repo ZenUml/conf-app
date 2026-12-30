@@ -61,10 +61,14 @@ function bodies(rows: Row[]) {
   }))
 }
 
-function install(opts: { usage: unknown; mine: Row[]; site?: Row[]; admin?: boolean }) {
+function install(opts: { usage: unknown; mine: Row[]; site?: Row[]; admin?: boolean; exempt?: boolean; bylineHidden?: boolean }) {
   resetStubResponses()
   _resetSiteAdminCacheForTest()
-  stubResponses.remote = [{ match: '/api/space-status', body: { isPaid: false, decisionKnown: true } }]
+  stubResponses.remote = [
+    { match: '/api/space-status', body: { isPaid: false, decisionKnown: true, paywallExempt: opts.exempt ?? false } },
+    { match: '/api/plan-usage', body: opts.usage },
+    { match: '/api/byline-visibility', body: { hidden: opts.bylineHidden ?? false } },
+  ]
   const site = opts.site ?? SITE
   stubResponses.confluence = [
     { match: '/user/memberof', body: { results: [{ name: opts.admin ? 'site-admins' : 'confluence-users' }] } },
@@ -76,15 +80,7 @@ function install(opts: { usage: unknown; mine: Row[]; site?: Row[]; admin?: bool
     { match: '/rest/api/search', body: searchBody(site) },
     ...bodies([...MINE, ...SITE]),
   ]
-  const original = window.fetch
-  window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-    if (url.includes('/api/plan-usage')) {
-      return new Response(JSON.stringify(opts.usage), { status: 200, headers: { 'content-type': 'application/json' } })
-    }
-    return original(input, init)
-  }) as typeof window.fetch
-  return () => { window.fetch = original; resetStubResponses() }
+  return resetStubResponses
 }
 
 const meta: Meta<typeof AppPage> = {
@@ -130,6 +126,26 @@ export const LiteOverLimit: Story = {
   },
 }
 
+/** We hid the links under page titles on this site; one line at the end says so. */
+export const LiteTitleLinksHidden: Story = {
+  name: 'Lite — title links hidden',
+  beforeEach: () => install({ usage: WITHIN_LIMIT, mine: MINE, bylineHidden: true }),
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByTestId('byline-hidden-notice')).toBeVisible()
+  },
+}
+
+export const LiteOverLimitExempt: Story = {
+  name: 'Lite — exempt over-limit site',
+  beforeEach: () => install({ usage: OVER_LIMIT, mine: MINE, exempt: true }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText('Exempt from the Lite limit')).toBeVisible()
+    await expect(canvas.queryByTestId('app-page-usage-badge')).toBeNull()
+    await expect(canvas.queryByTestId('app-page-request-full')).toBeNull()
+  },
+}
+
 /** Figma 02: Lite within the limit. Busiest spaces as bars, no purchase button. */
 export const LiteWithinLimit: Story = {
   name: 'Lite — within the limit',
@@ -166,7 +182,7 @@ export const EmptySite: Story = {
   },
 }
 
-/** Figma 03: Full. No usage block; the site total is the subtitle. */
+/** Figma 03: Full. No usage block and no diagram count, even when the usage endpoint would answer. */
 export const Full: Story = {
   name: 'Full',
   args: { productType: 'full' },
@@ -174,7 +190,7 @@ export const Full: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     await expect(await canvas.findByText('ZenUML')).toBeVisible()
-    await expect(await canvas.findByText('1,284 diagrams on this site')).toBeVisible()
+    await expect(await canvas.findByText('Your diagrams on this site')).toBeVisible()
     await expect(canvas.queryByTestId('app-page-usage')).toBeNull()
     await expect(canvas.queryByTestId('app-page-view-locations')).toBeNull()
   },

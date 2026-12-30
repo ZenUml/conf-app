@@ -31,7 +31,7 @@ Usage: insert-macro.sh [options]
   --new <site>:<space>:<parentPageId>
                           create a fresh page under this space/parent first, then insert
   --macro <term>         slash-menu search term (default: zenuml). Also: graph, openapi, database...
-  --label <substring>    substring required in the Browse-dialog option text (default: same as --macro)
+  --label <substring>    substring required in the element-browser option text (default: same as --macro)
   --match <substring>    extra required substring, for variant disambiguation (e.g. "ZenUML for Confluence")
   --exclude <substring>  substring that must NOT appear (e.g. "Lite" to pick Full/Diagramly)
   --tab <name>           after insert, click this diagram-type tab inside the iframe (Sequence|Mermaid|PlantUML)
@@ -168,8 +168,19 @@ steps+=("$(step keyboard type /)")
 # the menu's own "View more" text did not).
 steps+=("$(step wait --text 'View more')")
 steps+=("$(step find text 'View more' click)")
-steps+=("$(step wait --text 'Browse')")
-steps+=("$(step click '[role=dialog][aria-label="Browse"] input')")
+# The element browser is titled "Insert elements" (formerly "Browse"). Find it by
+# either title and tag it, so the later steps do not depend on the wording.
+DIALOG_JS='(() => {
+  const d = [...document.querySelectorAll("[role=dialog]")].find(d => {
+    const by = (d.getAttribute("aria-labelledby") || "").split(" ").map(id => document.getElementById(id)?.textContent || "").join(" ");
+    return /^(Insert elements|Browse)$/.test((d.getAttribute("aria-label") || by).trim());
+  });
+  if (!d) return false;
+  d.setAttribute("data-ab-dialog", "1");
+  return true;
+})()'
+steps+=("$(step wait --fn "$DIALOG_JS")")
+steps+=("$(step click '[data-ab-dialog] input')")
 steps+=("$(step keyboard type "$MACRO")")
 steps+=("$(step wait 1200)")
 
@@ -179,7 +190,7 @@ steps+=("$(step wait 1200)")
 # skill's "mark-then-click pattern" for the full rationale) ----------------
 MARK_JS=$(cat <<EOF
 (() => {
-  const dlg = document.querySelector('[role=dialog][aria-label="Browse"]');
+  const dlg = document.querySelector('[data-ab-dialog]');
   if (!dlg) return 'NO DIALOG';
   const opts = [...dlg.querySelectorAll('[role=option], [role=gridcell] button')];
   const m = opts.find(o => {
@@ -203,7 +214,7 @@ steps+=("$(step click '[data-ab-pick]')")
 # "Insert" button does. `find text "Insert" click` / `click "text=Insert"`
 # both fail-not-found on this button's markup, so mark-then-click again.
 INSERT_BTN_JS='(() => {
-  const dlg = document.querySelector("[role=dialog][aria-label=\"Browse\"]");
+  const dlg = document.querySelector("[data-ab-dialog]");
   if (!dlg) return "NO DIALOG";
   const btn = [...dlg.querySelectorAll("button")].find(b => b.textContent.trim() === "Insert");
   if (!btn) return "NO INSERT BUTTON";

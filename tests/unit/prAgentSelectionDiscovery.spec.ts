@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { resolve, join } from 'node:path';
-import { expect, it } from 'vitest';
+import { beforeAll, expect, it } from 'vitest';
 import { SCENARIOS } from '../e2e-tests/config/product-impact.mjs';
 import { hasPrCoverage } from '../e2e-tests/config/scenario-coverage.mjs';
 import { catalog } from '../../scripts/test-selection/pr-decision.mjs';
@@ -41,6 +41,10 @@ function plan(raw: any, scope: string, overrides = {}) {
   return scopedPlan({discover:()=>discover(scope),selection:raw,resolved,head,tree,policy:POLICY_VERSION,variant:'lite',scope,shards:4,grep:resolved.grep,sourcePaths:paths,selectionScope:'pr',requireAgentDecision:true,...overrides});
 }
 const ids = (tests: any[]) => tests.map(test=>test.id).sort();
+
+// The two real listings take 2-5 s each. Test order is shuffled, so without this
+// any case can be the one that pays for one, past the 5 s default.
+beforeAll(() => { discover('all'); discover('render'); }, 30_000);
 
 it('agent plans exact smoke, directly changed specs, helper dependencies and behavior dependencies from real Lite inventories', () => {
   const raw=selection();

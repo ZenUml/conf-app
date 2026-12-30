@@ -6,6 +6,8 @@ import {
   joinKeyProps,
   trackExportEvent,
   createErrorDocument,
+  createExportReader,
+  RATE_LIMITED_MESSAGE,
 } from './export.js';
 
 // ---------------------------------------------------------------------------
@@ -30,6 +32,7 @@ const MAX_SPEC_CHARS = 40000;
 
 export const handler = async (payload) => {
   const ctx = extractExportContext(payload);
+  const reader = createExportReader();
   const { customContentId } = ctx;
   // conf-app#435: unlike the shared exportMacro (src/export.js), this handler
   // only ever runs for the AsyncAPI macro family (zenuml-asyncapi-macro /
@@ -49,13 +52,22 @@ export const handler = async (payload) => {
       return createErrorDocument('Diagram content not available for export');
     }
 
-    const specDoc = await buildAsyncApiSpecDocument(customContentId);
+    const specDoc = await buildAsyncApiSpecDocument(customContentId, reader);
     if (specDoc) {
       await trackExportEvent('macro_export_succeeded', {
         ...joinKeyProps(ctx),
         export_path: 'asyncapi_spec',
       });
       return specDoc;
+    }
+
+    if (reader.rateLimited) {
+      await trackExportEvent('macro_export_failed', {
+        ...joinKeyProps(ctx),
+        failure_reason: 'custom_content_api_429',
+        http_status: 429,
+      });
+      return createErrorDocument(RATE_LIMITED_MESSAGE);
     }
 
     await trackExportEvent('macro_export_failed', {
@@ -84,10 +96,10 @@ export const handler = async (payload) => {
  * can't be loaded or doesn't hold an AsyncAPI spec, so the caller can render a
  * clear error instead. Ported from AsyncAPI-Conf-V2/src/backend/export.js.
  */
-async function buildAsyncApiSpecDocument(customContentId) {
-  const response = await api
+async function buildAsyncApiSpecDocument(customContentId, reader) {
+  const response = await reader.read(() => api
     .asApp()
-    .requestConfluence(route`/wiki/api/v2/custom-content/${customContentId}?body-format=raw`);
+    .requestConfluence(route`/wiki/api/v2/custom-content/${customContentId}?body-format=raw`));
   if (!response.ok) {
     console.debug(`AsyncAPI export: custom-content lookup ${response.status}`);
     return null;

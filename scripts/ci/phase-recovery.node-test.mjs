@@ -163,3 +163,67 @@ test('a called lane failure still names its variant', async () => {
     'Deploy: Diagramly / deploy', 'Validate: Fullish / x',
   ])].sort(), ['asyncapi', 'full', 'lite']);
 });
+
+// Main run 52000906632 (2026-12-26): one 227 s checkout used up the 4-minute limit of
+// "E2E auth: Full". GitHub reports a job over its limit as \`cancelled\`, so the
+// annotation is the only thing that separates it from a person cancelling the run.
+// The three messages below are copied from real check runs on this repository.
+const timedOut = 'The job has exceeded the maximum execution time of 4m0s';
+const byPerson = 'The run was canceled by @someone.';
+const byQueue = 'Canceling since a higher priority waiting request for pr-checks-1589-commit exists';
+
+const slowAuthStaging = stagingWithFullAndDiagramlyRed.map(([name]) =>
+  [name, name === 'E2E auth: Full / auth bootstrap' ? 'cancelled' : name === 'Validate: Full' ? 'skipped' : 'success']);
+const draftRejected = [
+  ['Verify root ownership', 'success'], ['Resolve variant draft eligibility', 'failure', 'Verify immutable artifact producers'],
+  ['Draft: Full', 'skipped'], ['Draft: Lite', 'skipped'], ['Draft: AsyncAPI', 'skipped'], ['Draft: Diagramly', 'skipped'],
+  ['Draft gate outcome', 'failure'],
+];
+const annotated = ({ staging = slowAuthStaging, draft = draftRejected, messages = [timedOut, 'The operation was canceled.'], conclusion = 'cancelled' } = {}) => path => {
+  const listing = path.match(/^actions\/workflows\/(.+)\/runs\?/);
+  if (listing) return { workflow_runs: { 'main-staging-validation.yml': [{ ...stagingRun, conclusion }], 'main-draft-preparation.yml': [draftRun] }[listing[1]] ?? [] };
+  const jobs = path.match(/^actions\/runs\/(\d+)\/attempts\/1\/jobs/);
+  if (jobs) return { jobs: { 42: staging, 43: draft }[jobs[1]].map(([name, result, failedStep], index) => ({
+    id: index + 1, name, conclusion: result, steps: failedStep ? [{ name: failedStep, conclusion: 'failure' }] : [] })) };
+  if (/^check-runs\/\d+\/annotations/.test(path)) return messages.map(message => ({ message }));
+  throw new Error(`unexpected api call: ${path}`);
+};
+
+test('recovery re-runs a root whose E2E job ran out of time, including the draft refusal it caused', () => {
+  const notes = [];
+  const expanded = expandPhaseFailures(rootFailures, root, annotated(), note => notes.push(note));
+  assert.deepEqual(expanded, ['E2E auth: Full / auth bootstrap', 'Pipeline outcome']);
+  assert.equal(canRecover(expanded), true);
+  assert.match(notes.join('\n'), /ran out of time/);
+});
+
+test('recovery never re-runs a job cancelled by a person or by the concurrency queue', () => {
+  for (const messages of [[byPerson, 'The operation was canceled.'], [byQueue], []]) {
+    const expanded = expandPhaseFailures(rootFailures, root, annotated({ messages }));
+    assert.equal(canRecover(expanded), false, JSON.stringify({ messages, expanded }));
+    assert.ok(expanded.includes('Unverified phase failure'));
+  }
+  // A real E2E failure beside a manual cancel does not make the cancel recoverable.
+  const staging = slowAuthStaging.map(([name, result]) => [name, name === 'Validate: Lite' ? 'failure' : result]);
+  assert.equal(canRecover(expandPhaseFailures(['Staging validation'], root, annotated({ staging, messages: [byPerson] }))), false);
+});
+
+test('recovery still refuses a timed-out deploy, and any other draft failure beside a timeout', () => {
+  const staging = slowAuthStaging.map(([name, result]) => [name, name === 'Deploy: Lite / deploy' ? 'cancelled' : result]);
+  const deploy = expandPhaseFailures(rootFailures, root, annotated({ staging }));
+  assert.ok(deploy.includes('Deploy: Lite / deploy'));
+  assert.equal(canRecover(deploy), false);
+  for (const row of [
+    ['Verify root ownership', 'failure'],
+    ['Draft: Lite', 'failure'],
+    ['Resolve variant draft eligibility', 'failure', 'Require matching source and successful variant prerequisites'],
+  ]) {
+    const draft = draftRejected.map(original => original[0] === row[0] ? row : original);
+    const expanded = expandPhaseFailures(rootFailures, root, annotated({ draft }));
+    assert.equal(canRecover(expanded), false, JSON.stringify({ row, expanded }));
+  }
+});
+
+test('the recovery job may read the annotations that identify a timeout', () => {
+  assert.match(rerunWorkflow, /^  checks: read$/m);
+});

@@ -84,13 +84,21 @@ describe('CSAT conversations', () => {
     DIAGRAMLY_APP_ID,
     'd9e4002b-120b-426b-834b-402a4a5adce7', // Full
     '49017727-af19-4ab6-8d5a-7d28108936b6', // AsyncAPI
-  ])('disables conversations by default for app %s', async forgeAppId => {
+  ])('saves the comment but offers no conversation by default for app %s', async forgeAppId => {
     switches.clear();
     const identity = { ...viewer, forgeAppId };
-    expect(await (await call('POST', submission, identity)).json()).toEqual({ disabled: true });
+    expect(await (await call('POST', submission, identity)).json()).toEqual({ disabled: true, saved: true });
     expect(await (await call('GET', {}, identity)).json()).toEqual({ pending: false });
     expect(await (await call('PUT', {}, identity)).json()).toEqual({ followup: null });
-    expect(db.prepare('SELECT count(*) AS count FROM CsatConversation').get()).toEqual({ count: 0 });
+    expect(db.prepare('SELECT author, body FROM CsatMessage').all()).toEqual([{ author: 'user', body: 'Slow' }]);
+  });
+
+  it('keeps one record when a retry carries an edited comment and score', async () => {
+    switches.clear();
+    await call('POST', submission);
+    await call('POST', { ...submission, score: 4, comment: 'Slow to export' });
+    expect(db.prepare('SELECT score, status FROM CsatConversation').all()).toEqual([{ score: 4, status: 'open' }]);
+    expect(db.prepare('SELECT body FROM CsatMessage').all()).toEqual([{ body: 'Slow to export' }]);
   });
 
   it('offers a team reply only to the app that owns the conversation on a co-installed site', async () => {
@@ -100,19 +108,19 @@ describe('CSAT conversations', () => {
     expect(await (await call('GET', {}, diagramly)).json()).toEqual({ pending: false });
     expect(await (await call('PUT', {}, diagramly)).json()).toEqual({ followup: null });
     expect((await call('GET', {}, diagramly, `?reference=${reference}`)).status).toBe(404);
-    expect(await (await call('GET')).json()).toEqual({ pending: true });
+    expect(await (await call('GET')).json()).toMatchObject({ pending: true, followup: { reference, product: 'lite' } });
     expect(await (await call('PUT')).json()).toMatchObject({ followup: { reference, product: 'lite' } });
     expect(db.prepare('SELECT showCount FROM CsatConversation').get()).toEqual({ showCount: 1 });
   });
 
-  it('refuses writes and hides the reply for a disabled product until it is re-enabled', async () => {
+  it('refuses conversation actions and hides the reply for a disabled product until it is re-enabled', async () => {
     const reference = await start();
     await teamReply(reference);
     switches.set('csat-conversation:lite', 'off');
     const newSubmission = { ...submission, submissionId: userMessage.submissionId };
     const refused = await call('POST', newSubmission);
-    expect(refused.status).toBe(200);
-    expect(await refused.json()).toEqual({ disabled: true });
+    expect(refused.status).toBe(201);
+    expect(await refused.json()).toEqual({ disabled: true, saved: true });
     expect(await (await call('GET')).json()).toEqual({ pending: false });
     expect(await (await call('PUT')).json()).toEqual({ followup: null });
     expect((await call('GET', {}, viewer, `?reference=${reference}`)).status).toBe(403);
@@ -122,7 +130,7 @@ describe('CSAT conversations', () => {
     expect((await call('GET', {}, otherProduct, `?reference=${reference}`)).status).toBe(404);
     expect(db.prepare('SELECT showCount, email, status FROM CsatConversation').get())
       .toEqual({ showCount: 0, email: null, status: 'replied' });
-    expect(db.prepare('SELECT count(*) AS count FROM CsatMessage').get()).toEqual({ count: 2 });
+    expect(db.prepare('SELECT count(*) AS count FROM CsatMessage').get()).toEqual({ count: 3 });
     expect((await call('POST', newSubmission, otherProduct)).status).toBe(201);
     switches.set('csat-conversation:lite', 'on');
     expect(await (await call('PUT')).json()).toMatchObject({ followup: { reference, preview: 'We fixed this' } });
@@ -158,13 +166,58 @@ describe('CSAT conversations', () => {
     expect(db.prepare("SELECT body FROM CsatMessage WHERE author = 'team' ORDER BY id").all()).toEqual([{ body }, { body }]);
   });
 
-  it('spends one showing per successful claim even if no client acknowledges it', async () => {
+  it('old clients: spends one showing per `PUT {}` even if no client acknowledges it', async () => {
     const reference = await start();
     await teamReply(reference);
     const requests = await Promise.all(Array.from({ length: 4 }, () => call('PUT')));
     const claims = await Promise.all(requests.map(request => request.json<{ followup: unknown }>()));
     expect(claims.filter(claim => claim.followup)).toHaveLength(3);
     expect(db.prepare('SELECT showCount FROM CsatConversation').get()).toEqual({ showCount: 3 });
+  });
+
+  it('returns the newest reply on lookup without counting it', async () => {
+    const reference = await start();
+    await teamReply(reference, 'x'.repeat(200));
+    for (let i = 0; i < 5; i++) {
+      expect(await (await call('GET')).json()).toEqual({
+        pending: true, followup: { reference, product: 'lite', replyId: 2, preview: 'x'.repeat(121) },
+      });
+    }
+    expect(db.prepare('SELECT showCount FROM CsatConversation').get()).toEqual({ showCount: 0 });
+  });
+
+  it('counts a showing only for its owner and the current reply, up to three', async () => {
+    const reference = await start();
+    await teamReply(reference);
+    const count = async (body: object, fit: Partial<typeof viewer> = viewer) => (await call('PUT', body, fit)).json();
+    const shown = { reference, replyId: 2 };
+    expect(await count(shown, { ...viewer, accountId: 'other' })).toEqual({ counted: false });
+    expect(await count(shown, { ...viewer, cloudId: 'other' })).toEqual({ counted: false });
+    expect(await count(shown, { ...viewer, forgeAppId: DIAGRAMLY_APP_ID })).toEqual({ counted: false });
+    expect(await count({ ...shown, replyId: 1 })).toEqual({ counted: false });
+    switches.set('csat-conversation:lite', 'off');
+    expect(await count(shown)).toEqual({ followup: null });
+    switches.set('csat-conversation:lite', 'on');
+    expect(db.prepare('SELECT showCount FROM CsatConversation').get()).toEqual({ showCount: 0 });
+
+    for (const counted of [true, true, true, false]) expect(await count(shown)).toEqual({ counted });
+    expect(db.prepare('SELECT showCount FROM CsatConversation').get()).toEqual({ showCount: 3 });
+
+    await teamReply(reference, 'A newer reply');
+    expect(await count(shown)).toEqual({ counted: false });
+    expect(await count({ reference, replyId: 3 })).toEqual({ counted: true });
+    await call('PATCH', { reference, action: 'resolve', replyId: 3 });
+    expect(await count({ reference, replyId: 3 })).toEqual({ counted: false });
+    expect(db.prepare('SELECT showCount FROM CsatConversation').get()).toEqual({ showCount: 1 });
+  });
+
+  it.each([
+    { reference: 'CSF-0123456789AB' }, { replyId: 2 }, { reference: 'bad', replyId: 2 },
+    { reference: 'CSF-0123456789AB', replyId: 0 }, { reference: 'CSF-0123456789AB', replyId: '2' },
+  ])('refuses an incomplete showing instead of treating it as an old client: %j', async body => {
+    await teamReply(await start());
+    expect((await call('PUT', body)).status).toBe(400);
+    expect(db.prepare('SELECT showCount FROM CsatConversation').get()).toEqual({ showCount: 0 });
   });
 
   it('returns only the newest 50 messages, ordered oldest to newest within that window', async () => {
@@ -186,7 +239,7 @@ describe('CSAT conversations', () => {
     expect(db.prepare('SELECT email, status FROM CsatConversation').get()).toEqual({ email: 'name@example.com', status: 'open' });
   });
 
-  it('claims three impressions per team reply and preserves the thread for a new reply', async () => {
+  it('old clients: `GET` then `PUT {}` claims three showings per team reply and again for a new reply', async () => {
     const reference = await start();
     await teamReply(reference);
     const other = { ...viewer, accountId: 'different-viewer' };
@@ -194,7 +247,7 @@ describe('CSAT conversations', () => {
     expect(await (await call('PUT', {}, other)).json()).toEqual({ followup: null });
     expect((await call('GET', {}, other, `?reference=${reference}`)).status).toBe(404);
     for (let i = 0; i < 3; i++) {
-      expect(await (await call('GET')).json()).toEqual({ pending: true });
+      expect(await (await call('GET')).json()).toMatchObject({ pending: true });
       expect(await (await call('PUT')).json()).toMatchObject({ followup: { reference, preview: 'We fixed this' } });
     }
     expect(await (await call('GET')).json()).toEqual({ pending: false });

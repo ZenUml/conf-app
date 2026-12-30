@@ -18,3 +18,15 @@ export function readModalExposure(key: string): ModalExposure | null {
     return null
   }
 }
+
+/** Give one iframe responsibility for this display's terminal skip diagnostic. */
+export function claimModalDiagnostic(key: string): boolean {
+  const storageKey = 'zenuml.liteWelcome.skip-display:' + key
+  try {
+    if (sessionStorage.getItem(storageKey) !== null) return false
+    sessionStorage.setItem(storageKey, '1')
+    return true
+  } catch {
+    return false
+  }
+}

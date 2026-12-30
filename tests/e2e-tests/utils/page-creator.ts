@@ -296,7 +296,7 @@ export class PageCreator {
   }
 
   /**
-   * Keeps the contiguous substring `E2E test page at` for scripts/filters (e.g. archive_pages.js).
+   * Keeps the contiguous substring `E2E test page at` so test pages can be found by title.
    */
   private buildPageTitle(options: MacroOptions): string {
     const macros = this.activeMacroTypes(options);

@@ -112,6 +112,47 @@ describe('auto repair session user behavior', () => {
     expect(store.state.diagram.code).toBe(LARGE_PASTE)
   })
 
+  it('dismisses a failed paste once without rearming that revision or treating a new request as Retry', async () => {
+    const { session, store } = create()
+    mocks.runRepairJob.mockRejectedValueOnce(new Error('private error'))
+    store.dispatch('updateCode2', LARGE_PASTE)
+    session.recordPaste(LARGE_PASTE)
+    await vi.advanceTimersByTimeAsync(AI_REPAIR_ARM_DELAY_MS)
+    expect(session.state.phase).toBe('failed')
+    const id = session.state.sessionId
+    session.dismissFailure(true)
+    session.dismissFailure(true)
+    expect(session.state).toMatchObject({ phase: 'idle', sessionId: '', failureMessage: '' })
+    store.state.error = 'Updated diagnosis'
+    session.recordPaste(LARGE_PASTE)
+    await vi.advanceTimersByTimeAsync(AI_REPAIR_ARM_DELAY_MS * 2)
+    expect(mocks.runRepairJob).toHaveBeenCalledOnce()
+    const events = mocks.trackAnalyticsEvent.mock.calls.filter(([name]) => name === 'ai_repair_failure_dismissed')
+    expect(events).toEqual([['ai_repair_failure_dismissed', expect.objectContaining({
+      repair_session_id: id, repair_trigger: 'paste', failure_reason: 'request_failed',
+      auto_repair_enabled: true, error_bar_minimized: true,
+    })]])
+    expect(JSON.stringify(events)).not.toContain('private error')
+    expect(JSON.stringify(events)).not.toContain(LARGE_PASTE)
+    expect(mocks.trackAnalyticsEvent).not.toHaveBeenCalledWith('ai_repair_cancelled', expect.anything())
+    await session.request('manual')
+    expect(session.state.sessionId).not.toBe(id)
+    expect(mocks.trackAnalyticsEvent).toHaveBeenLastCalledWith('ai_repair_requested',
+      expect.objectContaining({ retry_after_failure: false, repair_trigger: 'manual' }))
+    session.previewReady(session.state.sessionId)
+    session.dismissFailure(false)
+    expect(session.state.phase).toBe('ready')
+    session.dismiss()
+    expect(mocks.trackAnalyticsEvent).toHaveBeenLastCalledWith('ai_repair_dismissed',
+      expect.objectContaining({ repair_review_path: 'direct' }))
+    const nextPaste = LARGE_PASTE + 'y'
+    store.dispatch('updateCode2', nextPaste)
+    session.recordPaste(nextPaste)
+    await vi.advanceTimersByTimeAsync(AI_REPAIR_ARM_DELAY_MS)
+    expect(mocks.runRepairJob).toHaveBeenCalledTimes(3)
+    expect(session.state.trigger).toBe('paste')
+  })
+
   it('respects the preference for automatic preparation while keeping manual repair available', async () => {
     const { session } = create()
     setAutoRepairEnabled(false)
@@ -261,7 +302,7 @@ describe('auto repair session user behavior', () => {
     const pending = session.request('manual')
     await settle()
     expect(mocks.validateCandidate).toHaveBeenCalledTimes(1)
-    expect(session.state.phase).toBe('preparing')
+    expect(session.state.phase).toBe('previewing')
 
     await vi.advanceTimersByTimeAsync(120_000)
     expect(session.state.phase).toBe('failed')
@@ -325,5 +366,90 @@ describe('auto repair session user behavior', () => {
     expect(session.state.phase).toBe('failed')
     expect(session.state.candidate).toBe('')
     expect(mocks.trackAnalyticsEvent).not.toHaveBeenCalledWith('ai_repair_succeeded', expect.anything())
+  })
+
+  it.each(['preparing', 'previewing'])('cancels once during %s and ignores a late response', async phase => {
+    const { store, session } = create()
+    const gate = deferred<void>()
+    if (phase === 'preparing') mocks.runRepairJob.mockReturnValueOnce(gate.promise.then(() => ({ code: FIXED, metrics: {} })))
+    else mocks.validateCandidate.mockReturnValueOnce(gate.promise.then(() => true))
+    const pending = session.request()
+    await settle()
+    const id = session.state.sessionId
+    expect(session.state.phase).toBe(phase)
+
+    session.cancelRequest()
+    session.cancelRequest()
+    expect(mocks.runRepairJob.mock.calls[0][0].signal.aborted).toBe(true)
+    gate.resolve()
+    await pending
+    session.previewReady(id)
+    expect(session.state).toMatchObject({ phase: 'idle', candidate: '' })
+    expect(store.state.diagram.code).toBe(ORIGINAL)
+    expect(mocks.trackAnalyticsEvent.mock.calls.filter(([event]) => event === 'ai_repair_cancelled')).toEqual([
+      ['ai_repair_cancelled', expect.objectContaining({ repair_cancel_reason: 'user_cancelled', repair_session_id: id })],
+    ])
+    expect(mocks.trackAnalyticsEvent).not.toHaveBeenCalledWith('ai_repair_failed', expect.anything())
+    expect(mocks.trackAnalyticsEvent).not.toHaveBeenCalledWith('ai_repair_succeeded', expect.anything())
+  })
+
+  it('tracks review switches once and preserves both views when applying from the bar after closing', async () => {
+    const { session, store } = create()
+    await makeCandidate(session)
+    session.previewReady(session.state.sessionId)
+    session.openPreview()
+    session.openPreview()
+    expect(session.state).toMatchObject({ reviewOpen: true, reviewView: 'preview' })
+    session.openDiff()
+    session.openDiff()
+    expect(session.state.reviewView).toBe('diff')
+    session.openPreview()
+    expect(session.state.reviewView).toBe('preview')
+    session.closeReview()
+    session.openDiff()
+    session.closeReview()
+    expect(session.state).toMatchObject({ reviewOpen: false, phase: 'ready', candidate: FIXED })
+    expect(store.state.diagram.code).toBe(ORIGINAL)
+    expect(mocks.trackAnalyticsEvent.mock.calls.filter(([event]) => event.endsWith('_opened'))
+      .map(([event, props]) => [event, props.repair_review_source])).toEqual([
+      ['ai_repair_preview_opened', 'bar'],
+      ['ai_repair_diff_opened', 'switch'],
+      ['ai_repair_preview_opened', 'switch'],
+      ['ai_repair_diff_opened', 'bar'],
+    ])
+    await session.apply()
+    expect(store.state.diagram.code).toBe(FIXED)
+    expect(mocks.trackAnalyticsEvent).toHaveBeenCalledWith('ai_repair_applied', expect.objectContaining({ repair_review_path: 'both' }))
+  })
+
+  it.each([true, false])('ignores an older Apply validation (%s) during a retry on identical source', async valid => {
+    const { session, store } = create()
+    await makeCandidate(session)
+    session.previewReady(session.state.sessionId)
+    session.openPreview()
+    const oldValidation = deferred<boolean>()
+    mocks.validateCandidate.mockReturnValueOnce(oldValidation.promise)
+    const oldApply = session.apply()
+    session.dismiss()
+
+    const replacement = FIXED.replace('fixed', 'retry')
+    await makeCandidate(session, replacement)
+    const id = session.state.sessionId
+    session.previewReady(id)
+    const validation = deferred<boolean>()
+    mocks.validateCandidate.mockReturnValueOnce(validation.promise)
+    const applying = session.apply()
+    oldValidation.resolve(valid)
+    await oldApply
+    expect(store.state.diagram.code).toBe(ORIGINAL)
+    expect(session.state).toMatchObject({ phase: 'ready', sessionId: id, candidate: replacement, applying: true })
+    expect(mocks.trackAnalyticsEvent).not.toHaveBeenCalledWith('ai_repair_failed', expect.anything())
+    expect(mocks.trackAnalyticsEvent).not.toHaveBeenCalledWith('ai_repair_applied', expect.anything())
+
+    validation.resolve(true)
+    await applying
+    expect(store.state.diagram.code).toBe(replacement)
+    expect(mocks.trackAnalyticsEvent).toHaveBeenCalledWith('ai_repair_applied',
+      expect.objectContaining({ repair_session_id: id, repair_review_path: 'direct' }))
   })
 })

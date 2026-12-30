@@ -191,7 +191,7 @@ const rows = ref<UnplacedDiagramEntry[]>([])
  * per-browser marker, which is not capped.
  */
 const unlisted = ref(0)
-/** False on Lite until the site switch is known to be on (bylineShown.ts). */
+/** False on Lite until the title links are known to be shown (bylineShown.ts). */
 const pointToByline = ref(import.meta.env.PRODUCT_TYPE !== 'lite')
 const count = computed(() => rows.value.length + unlisted.value)
 /** One diagram, named: the banner offers its actions inline. */

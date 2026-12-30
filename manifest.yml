@@ -670,9 +670,10 @@ modules:
           entityPropertyExists:
             entity: space
             propertyKey: zenuml-full-active
-        # The site switch "Show diagram links under page titles" (an app
-        # property, absent = shown; functions/api/byline-visibility.ts writes
-        # it). One property condition fits per level, hence the nested `and`.
+        # The sites where we hide both title links (an app property, absent
+        # = shown; functions/service/bylineLinks.ts writes it, see
+        # docs/ops/byline-links.md). One property condition fits per level,
+        # hence the nested `and`.
         and:
           not:
             entityPropertyExists:
@@ -716,7 +717,7 @@ modules:
         entityPropertyExists:
           entity: content
           propertyKey: zenuml-prepared-diagram
-        # Same site switch as zenuml-byline-diagrams above. Lite only: Full and
+        # Same property as zenuml-byline-diagrams above. Lite only: Full and
         # Diagramly drop this leg (scripts/forge-wizard.mjs).
         not:
           entityPropertyExists:

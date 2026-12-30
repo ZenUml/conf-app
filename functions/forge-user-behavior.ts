@@ -6,6 +6,7 @@ import { ForgeUserBehaviorEventBody, mapForgeUserBehaviorEvent } from "./service
 import { getAtlassianInstanceClientDomain, getForgeInstallationClientDomain, upsertAtlassianInstance } from "./utils/dbUtils";
 import { normalizeMappedAnalyticsEvent, recordAnalyticsEvent } from "./utils/analytics";
 import { MACRO_DASHBOARD_BATCH } from "../src/lib/macroDashboardEvents";
+import { syncBylineLinks } from "./service/bylineLinks";
 import { ingestMacroDashboardEvents } from "./service/macroDashboardIngest";
 import { D1Database } from "@cloudflare/workers-types";
 
@@ -19,6 +20,8 @@ interface Env {
   // flipping this is an env change + backend redeploy, not an instant toggle.
   FIRST_SEEN_DISABLED?: string;
   MACRO_DASHBOARD_CAPTURE_DISABLED?: string;
+  KV_FEATURE_FLAGS?: KVNamespace;
+  EXPECTED_FORGE_ENVIRONMENT_TYPE?: string;
 }
 
 const PAGE_SITE_LOOKUP_TIMEOUT_MS = 750;
@@ -80,6 +83,7 @@ export const onRequest: PagesFunction<Env> = async ({ request, env, waitUntil })
 
     let clientDomain: string | null;
     if (body.eventType === "avi:confluence:updated:page") {
+      syncBylineLinks(waitUntil, env, forgeContext, request, "page_updated");
       const cloudId = forgeContext.cloudId;
       const currentDomain = await getPageUpdateDomain(cloudId, request.headers.get("x-forge-oauth-system"))
         .catch(() => null);

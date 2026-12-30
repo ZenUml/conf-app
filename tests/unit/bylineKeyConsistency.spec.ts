@@ -4,10 +4,10 @@
  *
  * zenuml-byline-diagrams has two opt-out legs: `zenuml-full-active` on the
  * space, written by src/full-presence.ts from the Full app, and
- * `zenuml-byline-off` on the app, written by functions/api/byline-visibility.ts
- * when a Confluence admin turns the site switch off. zenuml-byline-newuser
- * carries the second leg too. A rename on either side errors nowhere — the
- * entries would just stop hiding — hence the pin.
+ * `zenuml-byline-off` on the app, written by functions/service/bylineLinks.ts
+ * for the sites on our list. zenuml-byline-newuser carries the second leg
+ * too. A rename on either side errors nowhere — the entries would just stop
+ * hiding — hence the pin.
  *
  * It also pins the ABSENCE of an opt-in enrolment leg. Until 2026-10 the
  * condition ANDed a fail-closed `zenuml-byline${LITE_KEY_SUFFIX}` property
@@ -40,19 +40,19 @@ const manifest = load(readFileSync(resolve(__dirname, '../../manifest.yml'), 'ut
 describe('Lite byline display condition', () => {
   const conditionsOf = (key: string) =>
     manifest.modules['confluence:contentBylineItem'].find((m) => m.key === key)?.displayConditions;
-  const siteSwitchOff = { entityPropertyExists: { entity: 'app', propertyKey: BYLINE_OFF_PROPERTY_KEY } };
+  const hiddenByUs = { entityPropertyExists: { entity: 'app', propertyKey: BYLINE_OFF_PROPERTY_KEY } };
 
-  it('hides the diagram index where the Full presence marker or the site switch property exists', () => {
+  it('hides the diagram index where the Full presence marker or our app property exists', () => {
     expect(conditionsOf('zenuml-byline-diagrams')).toEqual({
       not: { entityPropertyExists: { entity: 'space', propertyKey: FULL_PRESENCE_KEY } },
-      and: { not: siteSwitchOff },
+      and: { not: hiddenByUs },
     });
   });
 
-  it('hides "View as diagram" with the same site switch', () => {
+  it('hides "View as diagram" with the same app property', () => {
     expect(conditionsOf('zenuml-byline-newuser')).toEqual({
       entityPropertyExists: { entity: 'content', propertyKey: 'zenuml-prepared-diagram' },
-      not: siteSwitchOff,
+      not: hiddenByUs,
     });
   });
 

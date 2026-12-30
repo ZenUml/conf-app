@@ -41,8 +41,8 @@ export const router = {
 export const stubResponses: {
   /** Profiles that POST /wiki/api/v2/users-bulk returns, keyed by accountId. */
   users: Record<string, { displayName: string }>
-  /** Response body for any invokeRemote() call, keyed by a substring of its path and, if given, its method. */
-  remote: Array<{ match: string; method?: string; status?: number; body: any; delayMs?: number }>
+  /** Response body for any invokeRemote() call, keyed by a substring of its path. */
+  remote: Array<{ match: string; status?: number; body: any }>
   /**
    * Response for a requestConfluence() call whose URL contains `match`; the
    * first matching entry wins, so list the more specific substrings first.
@@ -80,9 +80,8 @@ export const requestConfluence = async (url: string, opts?: any) => {
 }
 
 export const invokeRemote = async (opts: { path: string; method?: string; body?: any }) => {
-  const hit = stubResponses.remote.find((r) => opts.path.includes(r.match) && (!r.method || r.method === (opts.method ?? 'GET')))
+  const hit = stubResponses.remote.find((r) => opts.path.includes(r.match))
   if (!hit) return { status: 404, body: 'no stub for ' + opts.path }
-  if (hit.delayMs) await new Promise((resolve) => setTimeout(resolve, hit.delayMs))
   return { status: hit.status ?? 200, body: hit.body }
 }
 

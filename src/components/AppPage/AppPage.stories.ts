@@ -61,13 +61,13 @@ function bodies(rows: Row[]) {
   }))
 }
 
-function install(opts: { usage: unknown; mine: Row[]; site?: Row[]; admin?: boolean; exempt?: boolean; byline?: { hidden: boolean; canManage: boolean } }) {
+function install(opts: { usage: unknown; mine: Row[]; site?: Row[]; admin?: boolean; exempt?: boolean; bylineHidden?: boolean }) {
   resetStubResponses()
   _resetSiteAdminCacheForTest()
   stubResponses.remote = [
     { match: '/api/space-status', body: { isPaid: false, decisionKnown: true, paywallExempt: opts.exempt ?? false } },
     { match: '/api/plan-usage', body: opts.usage },
-    { match: '/api/byline-visibility', body: opts.byline ?? { hidden: false, canManage: false } },
+    { match: '/api/byline-visibility', body: { hidden: opts.bylineHidden ?? false } },
   ]
   const site = opts.site ?? SITE
   stubResponses.confluence = [
@@ -126,24 +126,12 @@ export const LiteOverLimit: Story = {
   },
 }
 
-/** The admin-only site switch is the last block; the blocks above do not move. */
-export const LiteAdminSiteSettings: Story = {
-  name: 'Lite — admin, site settings last',
-  beforeEach: () => install({ usage: WITHIN_LIMIT, mine: MINE, admin: true, byline: { hidden: false, canManage: true } }),
+/** We hid the links under page titles on this site; one line at the end says so. */
+export const LiteTitleLinksHidden: Story = {
+  name: 'Lite — title links hidden',
+  beforeEach: () => install({ usage: WITHIN_LIMIT, mine: MINE, bylineHidden: true }),
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement)
-    await expect(await canvas.findByRole('switch', { name: 'Show diagram links under page titles' })).toBeChecked()
-  },
-}
-
-/** Links turned off by an admin, seen by everyone else. */
-export const LiteLinksTurnedOff: Story = {
-  name: 'Lite — non-admin, links turned off',
-  beforeEach: () => install({ usage: WITHIN_LIMIT, mine: MINE, byline: { hidden: true, canManage: false } }),
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement)
-    await expect(await canvas.findByTestId('site-settings-notice')).toBeVisible()
-    await expect(canvas.queryByRole('switch')).toBeNull()
+    await expect(await within(canvasElement).findByTestId('byline-hidden-notice')).toBeVisible()
   },
 }
 

@@ -88,6 +88,7 @@ export function openMemory() {
 /** Columns with a CHECK, a foreign key or a meaning; every other required column gets a filler value. */
 const VALUES = {
   ArchitectureTokenOccurrence: { declKind: 'actor' },
+  BylineLinksLog: { step: 'configured', state: 'hidden' },
   CsatConversation: { score: 3, product: 'lite', status: 'open' },
   CsatFollowup: { score: 3, product: 'lite', status: 'expired' },
   CsatMessage: { author: 'user' },

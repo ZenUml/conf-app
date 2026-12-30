@@ -8,9 +8,9 @@ const getPlanUsage = vi.fn()
 vi.mock('@/apis/planUsage', () => ({ getPlanUsage: (...a: unknown[]) => getPlanUsage(...a) }))
 const getSpaceStatuses = vi.fn()
 vi.mock('@/apis/spaceStatuses', () => ({ getSpaceStatuses: (...a: unknown[]) => getSpaceStatuses(...a) }))
+const getBylineHidden = vi.fn()
+vi.mock('@/apis/bylineVisibility', () => ({ getBylineHidden: () => getBylineHidden() }))
 const isViewerSiteAdmin = vi.fn()
-const getBylineVisibility = vi.fn()
-vi.mock('@/apis/bylineVisibility', () => ({ getBylineVisibility: () => getBylineVisibility(), setBylineHidden: vi.fn() }))
 vi.mock('@/utils/siteAdmin', () => ({ isViewerSiteAdmin: () => isViewerSiteAdmin() }))
 const loadMyDiagrams = vi.fn()
 const loadSiteRecent = vi.fn()
@@ -62,7 +62,7 @@ async function mountPage(opts: { productType?: string; usage?: unknown; mine?: u
 describe('AppPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    getBylineVisibility.mockResolvedValue({ hidden: false, canManage: false })
+    getBylineHidden.mockResolvedValue(false)
     getSpaceStatuses.mockResolvedValue({ ENG: { isPaid: false, decisionKnown: true, paywallExempt: false } })
     loadSiteWeekStats.mockResolvedValue({ created: 12, updated: 48, mostActiveSpace: 'ENG' })
   })
@@ -87,17 +87,16 @@ describe('AppPage', () => {
     expect(w.find('[data-testid="app-page-request-full"]').exists()).toBe(true)
   })
 
-  it('site settings: last on the Lite page, for admins, and not a measured section', async () => {
-    getBylineVisibility.mockResolvedValue({ hidden: false, canManage: true })
+  it('ends with one line while the title links are hidden, which is not a measured section', async () => {
+    getBylineHidden.mockResolvedValue(true)
     const w = await mountPage()
-    const card = w.get('[data-testid="site-settings"]')
-    expect(w.get('[data-testid="app-page"]').element.lastElementChild).toBe(card.element)
-    expect(card.attributes('data-app-page-section')).toBeUndefined()
-    expect(vi.mocked(trackAnalyticsEvent).mock.calls.filter(([n, p]) => n.startsWith('app_page_') && /setting/.test(JSON.stringify(p)))).toEqual([])
+    const notice = w.get('[data-testid="byline-hidden-notice"]')
+    expect(w.get('[data-testid="app-page"]').element.lastElementChild).toBe(notice.element)
+    expect(notice.attributes('data-app-page-section')).toBeUndefined()
     w.unmount()
-    getBylineVisibility.mockClear()
-    expect((await mountPage({ productType: 'full' })).find('[data-testid="site-settings"]').exists()).toBe(false)
-    expect(getBylineVisibility).not.toHaveBeenCalled()
+    getBylineHidden.mockClear()
+    expect((await mountPage({ productType: 'full' })).find('[data-testid="byline-hidden-notice"]').exists()).toBe(false)
+    expect(getBylineHidden).not.toHaveBeenCalled()
   })
 
   it('a space covered by a paid license is not called blocked, and no purchase help shows', async () => {

@@ -7,6 +7,7 @@ import { validateContextToken } from "./utils/authenticate";
 import type { VerifiedForgeFit } from "./utils/authenticate";
 import { normalizeForgeInstallAnalyticsEvent, recordAnalyticsEvent } from "./utils/analytics";
 import { buildAppInstalledEvent } from "./service/appInstalledAnalytics";
+import { syncBylineLinks } from "./service/bylineLinks";
 import { mixpanelImportServiceEvents } from "./service/mixpanelService";
 
 /**
@@ -73,6 +74,8 @@ export const onRequest: PagesFunction = async ({ request, env, waitUntil }) => {
       console.warn('[forge-installed] body does not match the token', { fields: mismatched });
       return response(403, 'Forbidden');
     }
+    // A reinstall starts without the app property that hides the links.
+    syncBylineLinks(waitUntil, env as any, fit, request, 'app_installed');
     console.log('forge-installed body:', data);
     const site = await upsertForgeInstallation((env as any).DB, data);
     emitAppInstalled(env as Record<string, unknown>, data, site, waitUntil);

@@ -192,9 +192,9 @@ export const APPS = {
           'del(.modules["confluence:contentBylineItem"][] | select(.key == "zenuml-byline-diagrams") | .displayConditions)',
       },
       {
-        // The site switch that hides the byline is a Lite setting, and only
-        // Lite's backend route writes the app property it reads.
-        description: 'Drop the Lite-only site switch from zenuml-byline-newuser',
+        // The property that hides the byline on listed sites is Lite only, and only
+        // Lite's backend sync writes it.
+        description: 'Drop the Lite-only opt-out from zenuml-byline-newuser',
         yqEvalExpr:
           'del(.modules["confluence:contentBylineItem"][] | select(.key == "zenuml-byline-newuser") | .displayConditions.not)',
       },
@@ -291,9 +291,9 @@ export const APPS = {
           'del(.modules["confluence:contentBylineItem"][] | select(.key == "zenuml-byline-diagrams"))',
       },
       {
-        // The site switch that hides the byline is a Lite setting, and only
-        // Lite's backend route writes the app property it reads.
-        description: 'Drop the Lite-only site switch from zenuml-byline-newuser',
+        // The property that hides the byline on listed sites is Lite only, and only
+        // Lite's backend sync writes it.
+        description: 'Drop the Lite-only opt-out from zenuml-byline-newuser',
         yqEvalExpr:
           'del(.modules["confluence:contentBylineItem"][] | select(.key == "zenuml-byline-newuser") | .displayConditions.not)',
       },

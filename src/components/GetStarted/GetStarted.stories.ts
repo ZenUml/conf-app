@@ -2,7 +2,6 @@ import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { expect, userEvent, within } from 'storybook/test'
 import GetStarted from './GetStarted.vue'
 import forgeGlobal from '@/model/globals/forgeGlobal'
-import { resetStubResponses, stubResponses } from '@/stubs/forge-bridge'
 import FeedbackHost from '@/features/feedback/FeedbackHost.vue'
 import { storyFeedbackContext } from '@/features/feedback/feedbackStoryFixtures'
 
@@ -25,9 +24,6 @@ function installMocks() {
     },
   }
   localStorage.setItem('mockClientDomain', 'example-tenant')
-  resetStubResponses()
-  // No Forge extension type here, so this is the admin page.
-  stubResponses.remote = [{ match: '/api/byline-visibility', body: { hidden: false, canManage: true } }]
 }
 
 const meta: Meta<typeof GetStarted> = {
@@ -66,7 +62,6 @@ export const Default: Story = {
   play: async () => {
     const canvas = within(document.body)
     await expect(await canvas.findByText(/Welcome to ZenUML Diagrams!/)).toBeVisible()
-    await expect(await canvas.findByRole('switch', { name: 'Show diagram links under page titles' })).toBeVisible()
     await expect(canvas.getByText('What You Can Do')).toBeVisible()
     await expect(canvas.getByText('Quick Start Tutorial')).toBeVisible()
     await expect(canvas.getByText('Resources & Support')).toBeVisible()

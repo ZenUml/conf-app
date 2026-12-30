@@ -12,8 +12,6 @@
       </div>
     </div>
 
-    <SiteSettingsCard v-if="surface === 'admin_get_started'" class="site-settings-slot" :surface="surface" />
-
     <div class="features-section" data-app-page-section="features">
       <h2>What You Can Do</h2>
       <div class="features-grid">
@@ -131,14 +129,14 @@
       </div>
     </div>
 
-    <SiteSettingsCard v-if="surface === 'apps_page'" class="site-settings-slot" :surface="surface" />
+    <BylineHiddenNotice v-if="surface === 'apps_page'" />
   </div>
 </template>
 
 <script>
 import { trackEvent } from "@/utils/window";
 import { openUrl } from "@/model/globals/forgeGlobal";
-import SiteSettingsCard from "@/components/SiteSettings/SiteSettingsCard.vue";
+import BylineHiddenNotice from "@/components/AppPage/BylineHiddenNotice.vue";
 import { appPageArmProp } from "@/utils/appPageArm";
 import {
   createAppPageTracker,
@@ -149,7 +147,7 @@ import {
 
 export default {
   name: "GetStarted",
-  components: { SiteSettingsCard },
+  components: { BylineHiddenNotice },
   data() {
     return {
       surface: currentAppPageSurface(),
@@ -197,10 +195,6 @@ export default {
 </script>
 
 <style scoped>
-.site-settings-slot {
-  margin: 32px 0;
-}
-
 .get-started-page {
   max-width: 1200px;
   margin: 0 auto;

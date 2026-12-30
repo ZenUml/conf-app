@@ -377,8 +377,8 @@ describe('forge-wizard manifest preview helpers', () => {
     expect(drops('asyncapi')).toBe(true)
   })
 
-  // Same for the site switch leg on "View as diagram": AsyncAPI has no such entry.
-  it('only Lite keeps the site switch condition on the newuser byline', () => {
+  // Same for the opt-out leg on "View as diagram": AsyncAPI has no such entry.
+  it('only Lite keeps the byline opt-out condition on the newuser byline', () => {
     const DROP =
       'del(.modules["confluence:contentBylineItem"][] | select(.key == "zenuml-byline-newuser") | .displayConditions.not)'
     const drops = (v: string) => getManifestEditYqArgs(v).some(({ expr }: { expr: string }) => expr === DROP)

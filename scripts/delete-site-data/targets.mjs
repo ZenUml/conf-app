@@ -105,6 +105,7 @@ export const TARGETS = [
   objects('kv', 'KV_FEATURE_FLAGS', 'paywall policy', (id) => `paywall-enforcement:policy:${id}`),
   objects('kv', 'KV_FEATURE_FLAGS', 'Fullscreen policy', (id) => `fullscreen-recovery:policy:${id}`),
   objects('kv', 'KV_FEATURE_FLAGS', 'inactive Lite license', (id) => `lite-licence-inactive:${id}`),
+  objects('kv', 'KV_FEATURE_FLAGS', 'Lite title links', (id) => `byline-links:${id}`),
   objects('kv', 'KV_FEATURE_FLAGS', 'Full license notice', (id) => `license-notice:${FULL_APP_ID}:production:${id}`),
   objects('kv', 'OAUTH_GRANT_KV', 'Agent Link macro identity', (id) => `agent-link:macro-identity:${id}`),
 
@@ -141,6 +142,7 @@ export const TARGETS = [
   table('McpWriteUsage'),
   table('McpHeadlessSession'),
   table('LiteWelcomeClaim', 'cloudId = ?1', 'experiment, cloudId, accountId'),
+  table('BylineLinksLog'),
 
   // Stays until its diagrams are gone: without it no later run finds them. A revoked row stays for good, so that no later
   // run records the same site again; it has the appId and the cloudId, and nothing that the customer wrote.

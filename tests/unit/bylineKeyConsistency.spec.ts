@@ -1,11 +1,13 @@
 /**
- * Pins the Lite byline's display condition (manifest.yml,
- * zenuml-byline-diagrams) to the one writer it depends on.
+ * Pins the Lite byline's display conditions (manifest.yml) to the writers they
+ * depend on.
  *
- * The condition is a single `not entityPropertyExists zenuml-full-active` leg,
- * and src/full-presence.ts writes that key from the Full app. A rename on
- * either side errors nowhere — the Lite byline would just stop hiding beside
- * Full — hence the pin.
+ * zenuml-byline-diagrams has two opt-out legs: `zenuml-full-active` on the
+ * space, written by src/full-presence.ts from the Full app, and
+ * `zenuml-byline-off` on the app, written by functions/api/byline-visibility.ts
+ * when a Confluence admin turns the site switch off. zenuml-byline-newuser
+ * carries the second leg too. A rename on either side errors nowhere — the
+ * entries would just stop hiding — hence the pin.
  *
  * It also pins the ABSENCE of an opt-in enrolment leg. Until 2026-10 the
  * condition ANDed a fail-closed `zenuml-byline${LITE_KEY_SUFFIX}` property
@@ -29,18 +31,28 @@ vi.mock('@forge/api', () => ({
 }));
 
 import { FULL_PRESENCE_KEY } from '../../src/full-presence';
+import { BYLINE_OFF_PROPERTY_KEY } from '../../src/lib/bylineOff';
 
 const manifest = load(readFileSync(resolve(__dirname, '../../manifest.yml'), 'utf8')) as {
   modules: Record<string, Array<{ key: string; displayConditions?: unknown }>>;
 };
 
 describe('Lite byline display condition', () => {
-  it('hides only where the Full presence marker exists', () => {
-    const byline = manifest.modules['confluence:contentBylineItem'].find(
-      (m) => m.key === 'zenuml-byline-diagrams',
-    );
-    expect(byline?.displayConditions).toEqual({
+  const conditionsOf = (key: string) =>
+    manifest.modules['confluence:contentBylineItem'].find((m) => m.key === key)?.displayConditions;
+  const siteSwitchOff = { entityPropertyExists: { entity: 'app', propertyKey: BYLINE_OFF_PROPERTY_KEY } };
+
+  it('hides the diagram index where the Full presence marker or the site switch property exists', () => {
+    expect(conditionsOf('zenuml-byline-diagrams')).toEqual({
       not: { entityPropertyExists: { entity: 'space', propertyKey: FULL_PRESENCE_KEY } },
+      and: { not: siteSwitchOff },
+    });
+  });
+
+  it('hides "View as diagram" with the same site switch', () => {
+    expect(conditionsOf('zenuml-byline-newuser')).toEqual({
+      entityPropertyExists: { entity: 'content', propertyKey: 'zenuml-prepared-diagram' },
+      not: siteSwitchOff,
     });
   });
 

@@ -1004,6 +1004,9 @@ export type AnalyticsProperties = {
   // actually rendered is `app_page_layout`.
   app_page_arm?: 'new_page' | 'old_page';
   is_app_page_experiment_on?: boolean;
+  // byline_setting_*: what rendered, and the state shown, saved or asked for.
+  byline_setting_view?: 'switch' | 'notice';
+  is_byline_hidden?: boolean;
   // app_page_* events: the site's Lite usage when the page loaded.
   // 'no_limit' on Full; 'unknown' when the usage lookup failed or was slow.
   usage_state?: 'over_limit' | 'within_limit' | 'no_limit' | 'unknown';

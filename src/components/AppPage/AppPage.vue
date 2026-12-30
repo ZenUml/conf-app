@@ -101,6 +101,8 @@
           </div>
         </section>
       </div>
+
+      <SiteSettingsCard class="site-settings-slot" surface="apps_page" :product-type="productType" />
     </div>
 
     <AppPageCreateDialog
@@ -132,6 +134,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import AppPageUsage from './AppPageUsage.vue'
 import AppPageRecent, { type RecentTab } from './AppPageRecent.vue'
 import AppPageCreateDialog, { type CreateDialogCloseSource } from './AppPageCreateDialog.vue'
+import SiteSettingsCard from '@/components/SiteSettings/SiteSettingsCard.vue'
 import ConnectMcpDialog from '@/components/AgentLink/ConnectMcpDialog.vue'
 import { anchorTop, dialogTop, DIALOG_MARGIN } from './dialogPlacement'
 import { CREATE_EXAMPLES, COMMUNITY_URL, DOCS_URL, QUICK_START_VIDEO_URL, REPORT_ISSUE_URL, type CreateExampleKey } from './appPageExamples'
@@ -160,7 +163,8 @@ import {
 // app-page-workspace-enabled flag is on. The first screen answers what the
 // research found visitors came for: usage and how to lift the limit (Lite),
 // and their diagrams. Onboarding content moves to the bottom, folded.
-// Everything here reads as the viewer; nothing writes to Confluence.
+// Everything here reads as the viewer. Only the admin-only site settings card
+// at the end changes something.
 
 const props = withDefaults(defineProps<{ productType?: string }>(), {
   productType: () => import.meta.env.PRODUCT_TYPE,
@@ -396,6 +400,7 @@ function onMcpCopied(target: AgentLinkMcpCopyTarget, ok: boolean, client: McpCli
 .ai__body { flex: 1; min-width: 0; }
 .ai__body .card__title { margin-bottom: 4px; }
 .ai__body p { margin: 0; color: var(--ap-text-low); }
+.site-settings-slot { margin-top: 24px; }
 .disclosures { margin-top: 24px; border-top: 1px solid var(--ap-hairline); }
 .disclosure { border-bottom: 1px solid var(--ap-hairline); }
 .disclosure__toggle {

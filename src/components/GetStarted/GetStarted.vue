@@ -12,6 +12,8 @@
       </div>
     </div>
 
+    <SiteSettingsCard v-if="surface === 'admin_get_started'" class="site-settings-slot" :surface="surface" />
+
     <div class="features-section" data-app-page-section="features">
       <h2>What You Can Do</h2>
       <div class="features-grid">
@@ -129,12 +131,14 @@
       </div>
     </div>
 
+    <SiteSettingsCard v-if="surface === 'apps_page'" class="site-settings-slot" :surface="surface" />
   </div>
 </template>
 
 <script>
 import { trackEvent } from "@/utils/window";
 import { openUrl } from "@/model/globals/forgeGlobal";
+import SiteSettingsCard from "@/components/SiteSettings/SiteSettingsCard.vue";
 import { appPageArmProp } from "@/utils/appPageArm";
 import {
   createAppPageTracker,
@@ -145,14 +149,16 @@ import {
 
 export default {
   name: "GetStarted",
+  components: { SiteSettingsCard },
   data() {
     return {
+      surface: currentAppPageSurface(),
       hasTrackedPageView: false
     };
   },
   created() {
     // Not reactive state: one tracker per mount, holding what app_page_* send.
-    this.appPage = createAppPageTracker(currentAppPageSurface(), "get_started");
+    this.appPage = createAppPageTracker(this.surface, "get_started");
   },
   mounted() {
     this.trackPageView();
@@ -191,6 +197,10 @@ export default {
 </script>
 
 <style scoped>
+.site-settings-slot {
+  margin: 32px 0;
+}
+
 .get-started-page {
   max-width: 1200px;
   margin: 0 auto;

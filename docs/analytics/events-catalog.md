@@ -668,6 +668,17 @@ Downstream events keep their own names: `paywall_bundle_cta_clicked` from the us
 - **Delivery:** analytics on the Apps and Get Started pages waits at most 500 ms for the session-replay flag (`APP_PAGE_REPLAY_CONFIG_TIMEOUT_MS`; 3 s elsewhere), and the queued Mixpanel batch is sent with sendBeacon on every `pagehide` and when the iframe turns hidden (`trackAnalyticsEvent.ts`), so a Forge iframe that Confluence removes still sends its last events.
 - **All back to the old page:** turn the flag off in the Developer Console (each app). No deploy needed.
 
+**Site settings (Lite, from 2026-12-30).** The switch "Show diagram links under page titles" (`src/components/SiteSettings/SiteSettingsCard.vue`) hides both Lite byline entries on the whole site. It sits under the hero on the admin Get Started page and is the last block of both Apps-page designs. It has its own events and is not an `app_page_section` or `app_page_action`, so the A/B comparison is unchanged. All four carry `entry_point_surface` (`apps_page` / `admin_get_started`), go out at full rate, and are expected under 200 a month in total.
+
+| Event | When | Extra properties |
+|---|---|---|
+| `byline_setting_shown` | once per mount, when the block first renders with a known state. Not sent to non-admins while the links are shown: they see nothing | `byline_setting_view`: `switch` (admins), `notice` (everyone else, links hidden); `is_byline_hidden` |
+| `byline_setting_changed` | after a save was confirmed, by its answer or by reading the state again | `is_byline_hidden`: the new state |
+| `byline_setting_change_failed` | after a save that was refused or not confirmed | `is_byline_hidden`: the state asked for; `http_status` (403 = not a Confluence admin; absent = no answer) |
+| `byline_setting_load_failed` | the state could not be read, also on the read after a failed save | `http_status` |
+
+On a site that turned the links off, `byline_opened`, `byline_create_clicked` and the other byline events drop to zero. That is the setting, not a defect.
+
 Older events on the same page: `get_started_route_accessed` (full rate; since 2026-12-18 also carries `entry_point_surface`, earlier rows cannot tell the two entries apart), `get_started_page_view` (reduced, duplicates the former), `get_started_view_docs` (sampled; the same click now also sends `app_page_action_clicked` with `app_page_action: docs`). The six `get_started_create_*` names were never sent (their methods had no binding) and were removed on 2026-12-18.
 
 **Internal traffic:** filter on `is_internal_client_domain = "false"` like every other browser event; it is derived from `client_domain`, which these events carry.

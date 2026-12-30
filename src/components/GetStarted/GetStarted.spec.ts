@@ -1,13 +1,17 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 
+vi.mock('@/components/SiteSettings/SiteSettingsCard.vue', () => ({
+  default: { name: 'SiteSettingsCard', props: ['surface'], template: '<div data-testid="site-settings-slot" :data-surface="surface" />' },
+}))
+const surface = vi.hoisted(() => ({ value: 'apps_page' }))
 vi.mock('@/utils/window', () => ({ trackEvent: vi.fn() }))
 vi.mock('@/model/globals/forgeGlobal', () => ({ default: { forgeContext: { cloudId: 'cloud-a' } }, openUrl: vi.fn() }))
 const tracker = { setFacts: vi.fn(), viewed: vi.fn(), sectionShown: vi.fn(), actionClicked: vi.fn() }
 const observeAppPageSections = vi.fn((_root: HTMLElement, _cb: (s: string) => void) => () => {})
 vi.mock('@/utils/analytics/appPage', () => ({
   createAppPageTracker: vi.fn(() => tracker),
-  currentAppPageSurface: () => 'apps_page',
+  currentAppPageSurface: () => surface.value,
   trackAppPageViewed: vi.fn(async () => {}),
   observeAppPageSections: (root: HTMLElement, cb: (s: string) => void) => observeAppPageSections(root, cb),
 }))
@@ -45,6 +49,17 @@ describe('GetStarted analytics', () => {
     await flushPromises()
     expect(tracker.actionClicked).toHaveBeenCalledWith(action, 'resources')
     expect(openUrl).toHaveBeenCalledWith(url)
+  })
+
+  it.each([['admin_get_started', 1], ['apps_page', 4]])('places the site settings on %s without a measured section', (where, index) => {
+    surface.value = where
+    const w = mount(GetStarted)
+    surface.value = 'apps_page'
+    const cards = w.findAll('[data-testid="site-settings-slot"]')
+    expect(cards.map((c) => c.attributes('data-surface'))).toEqual([where])
+    // After the hero on the admin page; the last block on the Apps page.
+    expect(Array.from(w.element.children).filter((e) => e.tagName === 'DIV').indexOf(cards[0].element)).toBe(index)
+    expect(cards[0].attributes('data-app-page-section')).toBeUndefined()
   })
 
   it('keeps the legacy docs event, and the never-bound create methods are gone', async () => {

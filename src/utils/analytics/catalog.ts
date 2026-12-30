@@ -2590,7 +2590,17 @@ export type AnalyticsEventName =
   // (it used to wait up to 3 s for them and lost visitors who left first).
   // `app_page_context_loaded` follows once per mount when the facts load or
   // 3 s pass, carrying them; section and click events carry them once known.
-  | "app_page_context_loaded";
+  | "app_page_context_loaded"
+  // The Lite site switch "Show diagram links under page titles"
+  // (components/SiteSettings/SiteSettingsCard.vue). Separate from app_page_*,
+  // whose sections and actions the A/B test compares. `shown` fires once per
+  // mount when the switch (admins) or the "turned off" notice (everyone else)
+  // renders; `changed` after a confirmed save; `is_byline_hidden` is the state
+  // shown, saved or asked for.
+  | "byline_setting_shown"
+  | "byline_setting_changed"
+  | "byline_setting_change_failed"
+  | "byline_setting_load_failed";
 
 /**
  * How one Diagram-locations batch resolved. `ok` listed at least one row;

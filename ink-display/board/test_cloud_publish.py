@@ -34,7 +34,7 @@ class PublishTest(unittest.TestCase):
         self.png.write_bytes(board_png())
         os.utime(self.png, (NOW - 60, NOW - 60))
         self.log = self.tmp / "publish.jsonl"
-        self.battery, self.status, self.requests = {}, 204, []
+        self.battery, self.battery_status, self.status, self.requests = {}, 200, 204, []
         test = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -52,7 +52,7 @@ class PublishTest(unittest.TestCase):
                 if self.headers.get("Authorization") != f"Bearer {SECRET}":
                     return self.answer(401)
                 if self.path == "/battery":
-                    return self.answer(200, json.dumps(test.battery).encode())
+                    return self.answer(test.battery_status, json.dumps(test.battery).encode())
                 self.answer(test.status)
 
             do_GET = do_PUT = do_POST = handle_any
@@ -101,6 +101,46 @@ class PublishTest(unittest.TestCase):
             self.battery, self.requests = reading, []
             self.assertEqual(self.run_publish(), 0)
             self.assertEqual(self.upload()[1], self.png.read_bytes(), reading)
+
+    def logged(self):
+        """The last log line of a publish that asked for the battery exactly once."""
+        self.assertEqual([r[1] for r in self.requests].count("/battery"), 1)
+        return json.loads(self.log.read_text().splitlines()[-1])
+
+    def test_the_log_holds_when_the_tablet_last_fetched(self):
+        self.battery = {"battery": 37, "at": int(NOW) - 300}
+        self.assertEqual(self.run_publish(), 0)
+        record = self.logged()
+        self.assertEqual((record["tablet_at"], record["battery"], record["outcome"]), (int(NOW) - 300, 37, "ok"))
+
+    def test_a_fetch_over_two_hours_old_is_logged_though_the_battery_is_not(self):
+        self.battery = {"battery": 37, "at": int(NOW) - 3 * 86400}
+        self.assertEqual(self.run_publish(), 0)
+        record = self.logged()
+        self.assertEqual((record["tablet_at"], record["battery"]), (int(NOW) - 3 * 86400, None))
+
+    def test_a_missing_or_malformed_fetch_time_is_logged_as_null(self):
+        for reading in ({}, {"battery": 37}, [], {"battery": 37, "at": "x"}, {"battery": 37, "at": True},
+                        {"battery": 37, "at": -1}, {"battery": 37, "at": NOW * 1000},
+                        {"battery": 37, "at": float("nan")}, {"battery": 37, "at": 10 ** 400}):
+            self.battery, self.requests = reading, []
+            self.assertEqual(self.run_publish(), 0, reading)
+            record = self.logged()
+            self.assertIn("tablet_at", record)
+            self.assertIsNone(record["tablet_at"], reading)
+
+    def test_a_failed_battery_request_logs_null_and_still_publishes(self):
+        self.battery_status = 500
+        self.assertEqual(self.run_publish(), 0)
+        record = self.logged()
+        self.assertIn("tablet_at", record)
+        self.assertEqual((record["tablet_at"], record["battery"], record["outcome"]), (None, None, "ok"))
+        self.assertEqual(self.upload()[1], self.png.read_bytes())
+
+    def test_a_refused_upload_still_logs_the_fetch_time(self):
+        self.battery, self.status = {"battery": 37, "at": int(NOW) - 300}, 500
+        self.assertEqual(self.run_publish(), 1)
+        self.assertEqual(self.logged()["tablet_at"], int(NOW) - 300)
 
     def test_a_refused_upload_fails_once_and_the_log_holds_no_secret_or_url(self):
         self.status = 500

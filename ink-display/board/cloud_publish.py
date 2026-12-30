@@ -93,23 +93,28 @@ def stale_copy(png: bytes, rendered: float) -> bytes:
     return encode(canvas.image)
 
 
-def battery_level(config: dict, now: float) -> int | None:
-    """The tablet's last reading if it is recent. A failure here only leaves the icon out."""
+def tablet_reading(config: dict, now: float) -> tuple[int | None, int | None]:
+    """(battery level if recent, unix seconds of the tablet's last fetch at any age). None for what is missing or
+    malformed; a failure here only leaves those out."""
+    level = tablet_at = None
     try:
         reading = json.loads(send(config, "GET", "/battery"))
-        level, at = reading["battery"], reading["at"]
-        if isinstance(level, int) and 0 <= level <= 100 and now - at <= BATTERY_SECONDS:
-            return level
-    except (PublishError, OSError, http.client.HTTPException, ValueError, KeyError, TypeError):
+        at = reading["at"]
+        if type(at) in (int, float) and 0 < at < 1e11:  # not milliseconds, NaN or infinity
+            tablet_at = int(at)
+        value = reading["battery"]
+        if isinstance(value, int) and 0 <= value <= 100 and now - at <= BATTERY_SECONDS:
+            level = value
+    except (PublishError, OSError, http.client.HTTPException, ValueError, KeyError, TypeError, OverflowError):
         pass
-    return None
+    return level, tablet_at
 
 
-def publish(config: dict, png_path: Path, now: float) -> dict:
+def publish(config: dict, png_path: Path, now: float, record: dict) -> dict:
     with png_path.open("rb") as source:  # one open file: the bytes and the mtime are of the same render
         rendered = os.fstat(source.fileno()).st_mtime
         png = source.read()
-    level = battery_level(config, now)
+    level, record["tablet_at"] = tablet_reading(config, now)  # in the log even if the upload then fails
     if level is not None:
         png = with_battery(png, level, datetime.fromtimestamp(rendered))
     body = png + stale_copy(png, rendered)
@@ -128,12 +133,14 @@ def main(argv: list[str] | None = None, now: float | None = None) -> int:
     now = time.time() if now is None else now
     record = {"at": datetime.fromtimestamp(now, MELBOURNE).isoformat(timespec="seconds")}
     try:
+        if not args.force_full:
+            record["tablet_at"] = None
         config = read_config(args.config)
         if args.force_full:
             send(config, "POST", "/force-full", b"")
             record["outcome"] = "forced full refresh"
         else:
-            record.update(publish(config, args.png, now), outcome="ok")
+            record.update(publish(config, args.png, now, record), outcome="ok")
     except PublishError as error:
         record["outcome"] = f"error: {error}"
     except Exception as error:  # the type only: a message may hold the URL

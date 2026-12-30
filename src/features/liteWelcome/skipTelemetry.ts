@@ -15,6 +15,7 @@ interface Observation {
   id: string
   surface: Surface
   pendingReads?: VerificationRead[]
+  fullStatusMs?: number
   trackTime?: number
 }
 
@@ -28,8 +29,9 @@ export function welcomeSkipTelemetry(context: {
   const pendingKey = 'zenuml.liteWelcome.skip-pending:v1:' + scope
   let pilot: WelcomePilot | null = null
   let unassigned = false
+  let fullStatusMs: number | undefined
 
-  const remember = (confirmed: WelcomePilot) => { pilot = confirmed }
+  const remember = (confirmed: WelcomePilot, ms?: number) => { pilot = confirmed; fullStatusMs = ms }
   const forget = () => { pilot = null; unassigned = true }
 
   const flush = (reason?: WelcomeSkipReason, pendingReads?: VerificationRead[]) => {
@@ -45,7 +47,7 @@ export function welcomeSkipTelemetry(context: {
       const previous = JSON.parse(localStorage.getItem(pendingKey) ?? '[]') as Observation[]
       const pending = previous.filter(row => now - row.at < RETENTION_MS && row.at <= now && !reported.includes(row.reason))
       const current = reason && !reported.includes(reason) && !pending.some(row => row.reason === reason)
-        ? { reason, at: now, id: now.toString(36) + Math.random().toString(36).slice(2), surface, pendingReads } : undefined
+        ? { reason, at: now, id: now.toString(36) + Math.random().toString(36).slice(2), surface, pendingReads, fullStatusMs } : undefined
       if (!pending.length && !current) {
         if (previous.length) localStorage.removeItem(pendingKey)
         return
@@ -69,7 +71,7 @@ export function welcomeSkipTelemetry(context: {
               cloud_id: identity.cloudId, user_account_id: identity.accountId, client_domain: domain,
               environment_type: context?.environmentType,
               app_version: import.meta.env.VITE_APP_VERSION, app_commit: import.meta.env.VITE_APP_COMMIT,
-              reason: row.reason, welcome_pending_reads: row.pendingReads, welcome_skip_backfilled: row !== current, welcome_skip_occurred_at_ms: row.at,
+              reason: row.reason, welcome_pending_reads: row.pendingReads, welcome_full_status_ms: row.fullStatusMs, welcome_skip_backfilled: row !== current, welcome_skip_occurred_at_ms: row.at,
             },
           }))
           // A synchronous beacon can queue before Forge closes a cold iframe.

@@ -152,7 +152,17 @@ describe('targeted survey page-banner eligibility', () => {
     const observe = vi.fn();
     expect(await loadTargetedSurvey(observe)).toBeNull();
     expect(observe).toHaveBeenCalledExactlyOnceWith({ reason, ...('assignment' in detail ? { pilot: detail.assignment } : {}) });
+    expect(Object.keys(localStorage).filter(key => key.includes(':attempted:'))).toEqual([]);
     expect(boundary.remote).toHaveBeenCalledExactlyOnceWith('/api/targeted-survey', 'GET');
+  });
+
+  it.each(['welcome', 'control'])('passes on the Full status duration for the %s arm', async arm => {
+    vi.stubEnv('PRODUCT_TYPE', 'lite');
+    const pilot = { arm, experiment: 'lite-welcome-v1', expires_at: '2099-01-01T00:00:00Z' };
+    boundary.remote.mockResolvedValueOnce({ survey: null, WELCOME_PILOT: pilot, WELCOME_FULL_STATUS_MS: 1500 });
+    const observe = vi.fn();
+    await loadTargetedSurvey(observe);
+    expect(observe).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ pilot, fullStatusMs: 1500 }));
   });
 
   it('passes on only the fixed pending read names', async () => {

@@ -3,7 +3,7 @@ import { createRequire } from 'node:module'
 import type { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { onRequestPost } from './welcome-pilot'
-import { onRequestGet } from './targeted-survey'
+import { onRequestGet as lookup } from './targeted-survey'
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite')
 
@@ -56,6 +56,13 @@ beforeEach(() => {
   ])
 })
 afterEach(() => db.close())
+
+// The older contracts compare the body without the read duration, which has its own cases.
+async function onRequestGet(ctx: never) {
+  const response = await lookup(ctx)
+  const { WELCOME_FULL_STATUS_MS: _, ...body } = await response.json() as Record<string, unknown>
+  return new Response(JSON.stringify(body), response)
+}
 
 function mirrorDiagram(id: string, pageId: string, raw: unknown) {
   db.prepare('INSERT INTO CustomContent (contentId, appId, cloudId, pageId, body) VALUES (?, ?, ?, ?, ?)')
@@ -162,7 +169,7 @@ describe('Lite welcome pilot endpoint', () => {
     })
   })
 
-  it('ends a hung verification 1000 ms after the survey read and attests the existing assignment on timeout', async () => {
+  it('ends a hung verification 1800 ms after the request starts and attests the existing assignment on timeout', async () => {
     vi.useFakeTimers()
     try {
       const ctx = context()
@@ -170,7 +177,7 @@ describe('Lite welcome pilot endpoint', () => {
       ctx.env.KV_FEATURE_FLAGS.get = key => key === 'PAYWALL_EXEMPTIONS' ? new Promise(() => {}) : get(key)
       const result = vi.fn()
       const pending = onRequestGet(ctx as never).then(result)
-      await vi.advanceTimersByTimeAsync(999)
+      await vi.advanceTimersByTimeAsync(1799)
       expect(result).not.toHaveBeenCalled()
       await vi.advanceTimersByTimeAsync(1)
       await pending
@@ -199,7 +206,10 @@ describe('Lite welcome pilot endpoint', () => {
         ctx.env.DB.prepare = sql => {
           const statement = prepare(sql)
           if (!sql.includes('FROM ForgeInstallation')) return statement
-          return { bind: (...values) => ({ ...statement.bind(...values), first: () => wait(undefined) }) }
+          return { bind: (...values) => ({ ...statement.bind(...values), first: async () => {
+            await wait(undefined)
+            return statement.bind(...values).first()
+          } }) }
         }
       }
       return ctx
@@ -207,7 +217,7 @@ describe('Lite welcome pilot endpoint', () => {
     async function lookupAt(ctx: ReturnType<typeof context>) {
       const start = Date.now()
       let at: number | undefined
-      const response = Promise.resolve(onRequestGet(ctx as never)).then(value => { at = Date.now() - start; return value })
+      const response = Promise.resolve(lookup(ctx as never)).then(value => { at = Date.now() - start; return value })
       await vi.advanceTimersByTimeAsync(5000)
       return { at, body: await (await response).json() }
     }
@@ -215,35 +225,73 @@ describe('Lite welcome pilot endpoint', () => {
     afterEach(() => { vi.useRealTimers() })
 
     it.each(reads)('offers the welcome when the %s read takes 700 ms', async read => {
-      expect(await lookupAt(slow(read, 700))).toEqual({ at: 700, body: { survey: null, WELCOME_PILOT: welcome } })
+      expect(await lookupAt(slow(read, 700))).toMatchObject({ at: 700, body: { survey: null, WELCOME_PILOT: welcome } })
+    })
+
+    const control = { ...welcome, arm: 'control' }
+    it.each([welcome, control])('returns the $arm result when the Full status read takes 1500 ms', async assignment => {
+      kv.set('welcome:pilot:v1:example', JSON.stringify(assignment))
+      expect(await lookupAt(slow('full_status', 1500))).toEqual({ at: 1500, body: {
+        survey: null, WELCOME_PILOT: assignment, WELCOME_FULL_STATUS_MS: 1500,
+      } })
+    })
+
+    it('records a slow Full installation under its own reason', async () => {
+      db.prepare('INSERT INTO ForgeInstallation VALUES (?, ?, ?)').run('site-a', 'd9e4002b-120b-426b-834b-402a4a5adce7', '2020-01-01')
+      expect(await lookupAt(slow('full_status', 1500))).toEqual({ at: 1500, body: {
+        survey: null, WELCOME_SKIP: { assignment: welcome, reason: 'pilot_full_installed' }, WELCOME_FULL_STATUS_MS: 1500,
+      } })
     })
 
     it('verifies while the survey reads run', async () => {
       const ctx = slow('full_status', 1500)
       Object.assign(ctx.env, { SPACE_LICENSE_KV: { get: () => after(600, null) } })
-      expect(await lookupAt(ctx)).toEqual({ at: 1500, body: { survey: null, WELCOME_PILOT: welcome } })
+      expect(await lookupAt(ctx)).toMatchObject({ at: 1500, body: { survey: null, WELCOME_PILOT: welcome } })
     })
 
     it.each(reads)('ends inside the budget and names a %s read that never settles', async read => {
-      expect(await lookupAt(slow(read, Infinity))).toEqual({ at: 1000, body: {
-        survey: null, WELCOME_SKIP: { assignment: welcome, reason: 'pilot_verification_timeout', pending: [read] },
-      } })
+      const { at, body } = await lookupAt(slow(read, Infinity))
+      expect({ at, skip: body.WELCOME_SKIP, pilot: body.WELCOME_PILOT }).toEqual({
+        at: 1800, skip: { assignment: welcome, reason: 'pilot_verification_timeout', pending: [read] }, pilot: undefined,
+      })
+      // Only a finished read has a duration; a lower bound is never reported.
+      expect('WELCOME_FULL_STATUS_MS' in body).toBe(read !== 'full_status')
+    })
+
+    // The survey read alone can pass 1000 ms (a finished survey costs several D1 reads).
+    it.each([
+      [2400, 2400, { WELCOME_PILOT: welcome }],
+      [Infinity, 2500, { WELCOME_SKIP: { reason: 'pilot_verification_timeout' } }],
+    ])('keeps 1000 ms for verification after a 1500 ms survey read (Full status at %i ms)', async (readMs, at, body) => {
+      const ctx = slow('full_status', readMs)
+      Object.assign(ctx.env, { SPACE_LICENSE_KV: { get: () => after(1500, null) } })
+      expect(await lookupAt(ctx)).toMatchObject({ at, body })
+    })
+
+    it('neither shows nor hides a D1 error', async () => {
+      const ctx = context()
+      const prepare = ctx.env.DB.prepare
+      ctx.env.DB.prepare = sql => sql.includes('FROM ForgeInstallation')
+        ? { bind: () => ({ first: () => Promise.reject(new Error('D1 unavailable')) }) } as never : prepare(sql)
+      const { body } = await lookupAt(ctx)
+      expect(body).toMatchObject({ WELCOME_SKIP: { reason: 'pilot_verification_failed' } })
+      expect(body).not.toHaveProperty('WELCOME_PILOT')
     })
 
     it('shares the budget with a slow assignment read', async () => {
       const ctx = slow('full_status', Infinity)
       const get = ctx.env.KV_FEATURE_FLAGS.get
       ctx.env.KV_FEATURE_FLAGS.get = key => key.startsWith('welcome:pilot:') ? after(400, kv.get(key)) : get(key)
-      expect(await lookupAt(ctx)).toMatchObject({ at: 1000, body: { WELCOME_SKIP: { pending: ['full_status'] } } })
+      expect(await lookupAt(ctx)).toMatchObject({ at: 1800, body: { WELCOME_SKIP: { pending: ['full_status'] } } })
     })
 
     it('handles a read that rejects after the budget ended', async () => {
       const ctx = context()
       const get = ctx.env.KV_FEATURE_FLAGS.get
       ctx.env.KV_FEATURE_FLAGS.get = key => key === 'PAYWALL_EXEMPTIONS'
-        ? new Promise((_, reject) => setTimeout(() => reject(new Error('late')), 1500)) : get(key)
+        ? new Promise((_, reject) => setTimeout(() => reject(new Error('late')), 2500)) : get(key)
       // Vitest fails the run on an unhandled rejection.
-      expect(await lookupAt(ctx)).toMatchObject({ at: 1000, body: { WELCOME_SKIP: { reason: 'pilot_verification_timeout' } } })
+      expect(await lookupAt(ctx)).toMatchObject({ at: 1800, body: { WELCOME_SKIP: { reason: 'pilot_verification_timeout' } } })
     })
 
     it('never holds a matching survey for a hung or failing verification', async () => {

@@ -13,7 +13,9 @@ import { checkWelcomeCreator } from './creatorEligibility'
 import { claimModalDiagnostic, readModalExposure } from './modalExposure'
 import type { ReportWelcomeSkip, WelcomeSkipReason } from './skipReasons'
 
-export async function maybeOpenLiteWelcome(reportSkip: ReportWelcomeSkip, pilot?: WelcomePilot): Promise<boolean> {
+export async function maybeOpenLiteWelcome(
+  reportSkip: ReportWelcomeSkip, pilot?: WelcomePilot, fullStatusMs?: number,
+): Promise<boolean> {
   let failure: WelcomeSkipReason = 'context_init_failed'
   let displayKey: string | undefined
   try {
@@ -58,7 +60,7 @@ export async function maybeOpenLiteWelcome(reportSkip: ReportWelcomeSkip, pilot?
       closeOnEscape: true,
       closeOnOverlayClick: false,
       context: {
-        macroMode: 'lite-welcome', returnPath, galleryPath, displayKey, welcomeSkipPilot: pilot,
+        macroMode: 'lite-welcome', returnPath, galleryPath, displayKey, welcomeSkipPilot: pilot, welcomeFullStatusMs: fullStatusMs,
       },
       onClose: async (result?: { handled?: boolean; gallery?: string }) => {
         try {

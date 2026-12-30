@@ -1028,6 +1028,7 @@ export type AnalyticsProperties = {
   welcome_selection?: WelcomeEventProperties["welcome_selection"];
   welcome_visible_ms?: number;
   welcome_skip_backfilled?: boolean;
+  welcome_full_status_ms?: number;
   welcome_pending_reads?: Array<'first_touch' | 'exemptions' | 'full_status'>;
   welcome_skip_occurred_at_ms?: number;
   welcome_interacted?: boolean;

@@ -66,6 +66,17 @@ it('keeps the pending reads on a stored late report', () => {
   })
 })
 
+it('keeps the Full status duration of the visit that observed the reason', () => {
+  const first = create()
+  first.remember(pilot, 1500)
+  beacon.mockReturnValueOnce(false)
+  first.report('pilot_full_installed')
+  const next = create()
+  next.remember(pilot, 20)
+  next.flush()
+  expect(payload().map(row => row.properties.welcome_full_status_ms)).toEqual([1500, 1500])
+})
+
 it('keeps a nonpilot site silent and clears an unconfirmed visit before a later opt-in', () => {
   create().report('targeted_survey_failed')
   const notAssigned = create()

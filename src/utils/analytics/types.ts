@@ -619,10 +619,10 @@ export type AnalyticsProperties = {
   highlight_enabled?: boolean;
   // Feedback
   feedback_score?: number;
-  // A CSAT comment the conversation store did not get, in parts of at most 255
-  // bytes: feedback_text, then feedback_text_2 and up.
-  feedback_text?: string;
-  [key: `feedback_text_${number}`]: string | undefined;
+  // A CSAT comment the conversation store did not get, in order, as parts of at
+  // most 255 bytes. feedback_text_more holds the parts that do not fit one list.
+  feedback_text?: string[];
+  feedback_text_more?: string[];
   // csat_reply_displayed: time from the start of the reply lookup to the mounted
   // notice, and whether that passed the 1.5 s banner decision deadline.
   csat_reply_late?: boolean;

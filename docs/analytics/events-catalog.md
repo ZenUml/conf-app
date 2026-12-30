@@ -702,7 +702,7 @@ Fired by `functions/forge-user-behavior.ts` from the `avi:confluence:updated:pag
 | `feature_area` | `"feedback"` |
 | `surface` | `"editor"` |
 | `feedback_score` | 1–5 face rating (undefined if the user submitted a comment without selecting a face) |
-| `feedback_text`, `feedback_text_2`, … | The comment, only when it was not saved to the D1 conversation (switch off, save failed or slower than 1.5 s, no account). Split into parts of at most 255 bytes; join in number order |
+| `feedback_text`, `feedback_text_more` | The comment, only when it was not saved to the D1 conversation (switch off, save failed or slower than 1.5 s, no account). Lists of parts of at most 255 bytes; join `feedback_text` then `feedback_text_more` |
 
 ---
 

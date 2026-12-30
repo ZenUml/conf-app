@@ -39,7 +39,7 @@ The script sends a source `live` when its latest run is not `ok`/`empty` and com
 | JSM ZEN | Read each candidate key from Jira (`support-queue` skill) for summary, reporter and comments. Keep it if it was created in the window or has activity in the window | A key listed only because of a later update may have no activity in the window: drop it after reading |
 | Gmail support | Read each candidate thread by id (Gmail `get_thread`). Keep it if a message falls in the window | Candidates include threads with only a label change; drop those after reading. Thread ids belong to the mailbox the Worker reads: if the reader's Gmail is another mailbox and an id is not found, query Gmail live and say why |
 
-Mixpanel CSAT, D1 `FeedbackReport`, D1 CSAT conversations and Fullscreen recovery are not in the snapshot: always query them live. A CSAT comment that D1 did not get is on the Mixpanel `csat_submitted` event: join `feedback_text`, `feedback_text_2`, … in number order.
+Mixpanel CSAT, D1 `FeedbackReport`, D1 CSAT conversations and Fullscreen recovery are not in the snapshot: always query them live. A CSAT comment that D1 did not get is on the Mixpanel `csat_submitted` event: join the parts of `feedback_text`, then `feedback_text_more`.
 
 **Gmail MCP paging.** `search_threads` may return exactly `pageSize` threads with no next-page token although more match (2026-12-07: 10 of 25, 50 of 78). A live Gmail search counts as complete only when every date slice returns fewer threads than `pageSize`; split the window by day until it does, and de-duplicate thread ids.
 

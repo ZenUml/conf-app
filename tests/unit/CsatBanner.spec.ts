@@ -140,13 +140,13 @@ describe('CsatBanner analytics', () => {
   it.each([1, 3, 5])('keeps the comment of a %i/5 rating when conversations are off', async score => {
     callRemote.mockResolvedValueOnce({ disabled: true });
     await send(score, 'Export failed', csatFollowupTransport);
-    expect(evt('csat_submitted')?.[1]).toMatchObject({ feedback_score: score, feedback_text: 'Export failed' });
+    expect(evt('csat_submitted')?.[1]).toMatchObject({ feedback_score: score, feedback_text: ['Export failed'] });
   });
 
   it.each([3, 4, 5])('keeps the comment of a %i/5 rating when the save fails', async score => {
     followup.start.mockRejectedValueOnce(new Error('D1 unavailable'));
     await send(score, 'Export failed');
-    expect(evt('csat_submitted')?.[1]).toMatchObject({ feedback_text: 'Export failed' });
+    expect(evt('csat_submitted')?.[1]).toMatchObject({ feedback_text: ['Export failed'] });
   });
 
   it('keeps the comment when the save is still pending at the deadline', async () => {
@@ -155,22 +155,23 @@ describe('CsatBanner analytics', () => {
     try {
       await send(5, 'Export failed');
       await vi.advanceTimersByTimeAsync(1500);
-      expect(evt('csat_submitted')?.[1]).toMatchObject({ feedback_text: 'Export failed' });
+      expect(evt('csat_submitted')?.[1]).toMatchObject({ feedback_text: ['Export failed'] });
     } finally {
       vi.useRealTimers();
     }
   });
 
-  // Mixpanel cuts a string property at 255 bytes.
-  it('splits a long comment into parts Mixpanel keeps whole', async () => {
-    const comment = 'a'.repeat(254) + '图'.repeat(100) + '🙂'.repeat(100);
+  // Mixpanel cuts a string at 255 bytes and a list property at 8 KB.
+  it('splits the longest comment into parts Mixpanel keeps whole', async () => {
+    const comment = 'a'.repeat(254) + '🙂'.repeat(100) + '图'.repeat(3546);
     followup.start.mockRejectedValueOnce(new Error('D1 unavailable'));
     await send(4, comment);
-    const properties = evt('csat_submitted')![1];
-    const parts = [properties.feedback_text];
-    for (let i = 2; properties[`feedback_text_${i}`] !== undefined; i++) parts.push(properties[`feedback_text_${i}`]);
-    expect(parts.join('')).toBe(comment);
-    for (const part of parts) expect(new TextEncoder().encode(part).length).toBeLessThanOrEqual(255);
+    const { feedback_text, feedback_text_more } = evt('csat_submitted')![1];
+    expect([...feedback_text, ...feedback_text_more].join('')).toBe(comment);
+    for (const list of [feedback_text, feedback_text_more]) {
+      expect(new TextEncoder().encode(JSON.stringify(list)).length).toBeLessThanOrEqual(8192);
+      for (const part of list) expect(new TextEncoder().encode(part).length).toBeLessThanOrEqual(255);
+    }
   });
 
   it('shows Thanks at the deadline for a 5/5 comment and disregards the late reference', async () => {

@@ -322,8 +322,9 @@ async function submit() {
   if (!reference.value) closeSoon();
 }
 
-/** Mixpanel cuts a string property at 255 bytes: feedback_text, feedback_text_2, … */
-function commentProperties(comment: string): Record<string, string> {
+/** Mixpanel cuts a string at 255 bytes and a list property at 8 KB: 30 parts fit one list. */
+function commentProperties(comment: string) {
+  if (!comment) return {};
   const encoder = new TextEncoder();
   const parts: string[] = [];
   let part = '';
@@ -334,8 +335,11 @@ function commentProperties(comment: string): Record<string, string> {
     }
     part += character;
   }
-  if (part) parts.push(part);
-  return Object.fromEntries(parts.map((text, i) => [i ? `feedback_text_${i + 1}` : 'feedback_text', text]));
+  parts.push(part);
+  return {
+    feedback_text: parts.slice(0, 30),
+    ...(parts.length > 30 ? { feedback_text_more: parts.slice(30) } : {}),
+  };
 }
 
 function clearError() {

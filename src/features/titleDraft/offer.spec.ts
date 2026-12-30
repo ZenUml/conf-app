@@ -33,6 +33,8 @@ vi.mock('@/utils/byline/addToPage', async (orig) => ({
 vi.mock('@/utils/byline/confluenceRequest', () => ({ requestConfluenceJson: m.requestConfluenceJson }))
 vi.mock('@/utils/magic/viewerAccount', () => ({ viewerAccountKind: m.viewerAccountKind }))
 vi.mock('@/utils/ContextParameters/ContextParameters', () => ({ getClientDomain: () => m.clientDomain }))
+const canPointToByline = vi.hoisted(() => vi.fn(async (_product?: string) => true))
+vi.mock('@/utils/byline/bylineShown', () => ({ canPointToByline }))
 vi.mock('@/utils/requestUtil', () => ({ callRemote: m.callRemote }))
 vi.mock('./canEdit', () => ({ canEditPage: m.canEditPage }))
 vi.mock('./pageState', () => ({ readTitleDraftRecord: m.readTitleDraftRecord }))
@@ -251,6 +253,14 @@ describe('maybeOfferTitleDraft actions', () => {
     actionOf(flags()[2], 'Not now').onClick()
     await new Promise(r => setTimeout(r, 0))
     expect(m.showFlag).toHaveBeenCalledTimes(3)
+  })
+
+  it('Not now names the slash command when the byline is hidden or its state is unknown', async () => {
+    canPointToByline.mockResolvedValueOnce(false)
+    await maybeOfferTitleDraft('lite')
+    actionOf(flags()[0], 'Not now').onClick()
+    await vi.waitFor(() => expect(m.showFlag).toHaveBeenCalledTimes(2))
+    expect(flags()[1].description).toBe('To add one later, type /zenuml while editing the page.')
   })
 
   it('See diagram opens an xlarge modal titled for the page', async () => {

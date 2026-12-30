@@ -10,6 +10,7 @@ import { requestConfluenceJson } from '@/utils/byline/confluenceRequest'
 import { viewerAccountKind } from '@/utils/magic/viewerAccount'
 import { getClientDomain } from '@/utils/ContextParameters/ContextParameters'
 import { callRemote } from '@/utils/requestUtil'
+import { canPointToByline } from '@/utils/byline/bylineShown'
 import { canEditPage } from './canEdit'
 import { TITLE_DRAFT_MACRO_MODE, type TitleDraftClosePayload } from './constants'
 import { pageHasOwnMacro } from './insertAtTop'
@@ -187,11 +188,14 @@ async function showEntryFlag(identity: TitleDraftIdentity, draft: Draft): Promis
 }
 
 async function showNotNowFlag(pageId: string): Promise<void> {
-  const showFlag = await bridgeFlag()
+  // The offer runs on Lite only (maybeOfferTitleDraft).
+  const [showFlag, pointToByline] = await Promise.all([bridgeFlag(), canPointToByline('lite')])
   showFlag({
     id: `title-draft-not-now-${pageId}`,
     title: 'No more diagram suggestions on this page',
-    description: 'To add one later, open Diagrams Lite under the page title.',
+    description: pointToByline
+      ? 'To add one later, open Diagrams Lite under the page title.'
+      : 'To add one later, type /zenuml while editing the page.',
     type: 'success',
     isAutoDismiss: true,
   })

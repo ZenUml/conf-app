@@ -8,6 +8,8 @@ const getPlanUsage = vi.fn()
 vi.mock('@/apis/planUsage', () => ({ getPlanUsage: (...a: unknown[]) => getPlanUsage(...a) }))
 const getSpaceStatuses = vi.fn()
 vi.mock('@/apis/spaceStatuses', () => ({ getSpaceStatuses: (...a: unknown[]) => getSpaceStatuses(...a) }))
+const getBylineHidden = vi.fn()
+vi.mock('@/apis/bylineVisibility', () => ({ getBylineHidden: () => getBylineHidden() }))
 const isViewerSiteAdmin = vi.fn()
 vi.mock('@/utils/siteAdmin', () => ({ isViewerSiteAdmin: () => isViewerSiteAdmin() }))
 const loadMyDiagrams = vi.fn()
@@ -60,6 +62,7 @@ async function mountPage(opts: { productType?: string; usage?: unknown; mine?: u
 describe('AppPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    getBylineHidden.mockResolvedValue(false)
     getSpaceStatuses.mockResolvedValue({ ENG: { isPaid: false, decisionKnown: true, paywallExempt: false } })
     loadSiteWeekStats.mockResolvedValue({ created: 12, updated: 48, mostActiveSpace: 'ENG' })
   })
@@ -82,6 +85,18 @@ describe('AppPage', () => {
     expect(w.get('[data-testid="app-page-over-limit-ENG"]').text()).toContain('8,144 / 100 diagrams')
     expect(w.find('button[aria-label="Unlock this space: ENG"]').exists()).toBe(true)
     expect(w.find('[data-testid="app-page-request-full"]').exists()).toBe(true)
+  })
+
+  it('ends with one line while the title links are hidden, which is not a measured section', async () => {
+    getBylineHidden.mockResolvedValue(true)
+    const w = await mountPage()
+    const notice = w.get('[data-testid="byline-hidden-notice"]')
+    expect(w.get('[data-testid="app-page"]').element.lastElementChild).toBe(notice.element)
+    expect(notice.attributes('data-app-page-section')).toBeUndefined()
+    w.unmount()
+    getBylineHidden.mockClear()
+    expect((await mountPage({ productType: 'full' })).find('[data-testid="byline-hidden-notice"]').exists()).toBe(false)
+    expect(getBylineHidden).not.toHaveBeenCalled()
   })
 
   it('a space covered by a paid license is not called blocked, and no purchase help shows', async () => {

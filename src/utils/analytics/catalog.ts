@@ -2590,7 +2590,11 @@ export type AnalyticsEventName =
   // (it used to wait up to 3 s for them and lost visitors who left first).
   // `app_page_context_loaded` follows once per mount when the facts load or
   // 3 s pass, carrying them; section and click events carry them once known.
-  | "app_page_context_loaded";
+  | "app_page_context_loaded"
+  // Lite Apps page, once per mount: the line that says we hid both links under
+  // page titles on this site (components/AppPage/BylineHiddenNotice.vue).
+  // Separate from app_page_*, whose sections the A/B test compares.
+  | "byline_hidden_notice_shown";
 
 /**
  * How one Diagram-locations batch resolved. `ok` listed at least one row;

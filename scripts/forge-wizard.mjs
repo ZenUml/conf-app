@@ -192,6 +192,13 @@ export const APPS = {
           'del(.modules["confluence:contentBylineItem"][] | select(.key == "zenuml-byline-diagrams") | .displayConditions)',
       },
       {
+        // The property that hides the byline on listed sites is Lite only, and only
+        // Lite's backend sync writes it.
+        description: 'Drop the Lite-only opt-out from zenuml-byline-newuser',
+        yqEvalExpr:
+          'del(.modules["confluence:contentBylineItem"][] | select(.key == "zenuml-byline-newuser") | .displayConditions.not)',
+      },
+      {
         // The typed /d/<type>/*/* paste-to-place matchers move to Full's own
         // host instead of being stripped. Identical patterns in Lite and Full
         // would race for one pasted URL on a both-installed site, and the
@@ -282,6 +289,13 @@ export const APPS = {
         description: 'Remove the Lite diagrams byline entry (Diagramly keeps Aide)',
         yqEvalExpr:
           'del(.modules["confluence:contentBylineItem"][] | select(.key == "zenuml-byline-diagrams"))',
+      },
+      {
+        // The property that hides the byline on listed sites is Lite only, and only
+        // Lite's backend sync writes it.
+        description: 'Drop the Lite-only opt-out from zenuml-byline-newuser',
+        yqEvalExpr:
+          'del(.modules["confluence:contentBylineItem"][] | select(.key == "zenuml-byline-newuser") | .displayConditions.not)',
       },
       {
         // The unplaced-diagram banner is gated on a content property that only

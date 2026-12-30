@@ -668,6 +668,8 @@ Downstream events keep their own names: `paywall_bundle_cta_clicked` from the us
 - **Delivery:** analytics on the Apps and Get Started pages waits at most 500 ms for the session-replay flag (`APP_PAGE_REPLAY_CONFIG_TIMEOUT_MS`; 3 s elsewhere), and the queued Mixpanel batch is sent with sendBeacon on every `pagehide` and when the iframe turns hidden (`trackAnalyticsEvent.ts`), so a Forge iframe that Confluence removes still sends its last events.
 - **All back to the old page:** turn the flag off in the Developer Console (each app). No deploy needed.
 
+**Title links hidden (Lite).** `byline_hidden_notice_shown` fires once per Apps page mount, in both designs, when the last line of the page says that "Diagrams Lite" and "View as diagram" are hidden on this site. It is not an `app_page_section`, so the A/B comparison is unchanged. Full rate, under 100 a month: only the sites [on our list](../ops/byline-links.md) can send it. On such a site `byline_opened`, `byline_create_clicked` and the other byline events drop to zero. That is the list, not a defect.
+
 Older events on the same page: `get_started_route_accessed` (full rate; since 2026-12-18 also carries `entry_point_surface`, earlier rows cannot tell the two entries apart), `get_started_page_view` (reduced, duplicates the former), `get_started_view_docs` (sampled; the same click now also sends `app_page_action_clicked` with `app_page_action: docs`). The six `get_started_create_*` names were never sent (their methods had no binding) and were removed on 2026-12-18.
 
 **Internal traffic:** filter on `is_internal_client_domain = "false"` like every other browser event; it is derived from `client_domain`, which these events carry.

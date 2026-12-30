@@ -101,6 +101,8 @@
           </div>
         </section>
       </div>
+
+      <BylineHiddenNotice :product-type="productType" />
     </div>
 
     <AppPageCreateDialog
@@ -131,6 +133,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import AppPageUsage from './AppPageUsage.vue'
 import AppPageRecent, { type RecentTab } from './AppPageRecent.vue'
+import BylineHiddenNotice from './BylineHiddenNotice.vue'
 import AppPageCreateDialog, { type CreateDialogCloseSource } from './AppPageCreateDialog.vue'
 import ConnectMcpDialog from '@/components/AgentLink/ConnectMcpDialog.vue'
 import { anchorTop, dialogTop, DIALOG_MARGIN } from './dialogPlacement'

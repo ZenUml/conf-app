@@ -61,12 +61,13 @@ function bodies(rows: Row[]) {
   }))
 }
 
-function install(opts: { usage: unknown; mine: Row[]; site?: Row[]; admin?: boolean; exempt?: boolean }) {
+function install(opts: { usage: unknown; mine: Row[]; site?: Row[]; admin?: boolean; exempt?: boolean; bylineHidden?: boolean }) {
   resetStubResponses()
   _resetSiteAdminCacheForTest()
   stubResponses.remote = [
     { match: '/api/space-status', body: { isPaid: false, decisionKnown: true, paywallExempt: opts.exempt ?? false } },
     { match: '/api/plan-usage', body: opts.usage },
+    { match: '/api/byline-visibility', body: { hidden: opts.bylineHidden ?? false } },
   ]
   const site = opts.site ?? SITE
   stubResponses.confluence = [
@@ -122,6 +123,15 @@ export const LiteOverLimit: Story = {
     await expect(canvas.getByTestId('app-page-request-full')).toBeVisible()
     await expect(await canvas.findByText('Checkout flow')).toBeVisible()
     await expect(canvas.getByTestId('app-page-tab-mine')).toHaveAttribute('aria-selected', 'true')
+  },
+}
+
+/** We hid the links under page titles on this site; one line at the end says so. */
+export const LiteTitleLinksHidden: Story = {
+  name: 'Lite — title links hidden',
+  beforeEach: () => install({ usage: WITHIN_LIMIT, mine: MINE, bylineHidden: true }),
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByTestId('byline-hidden-notice')).toBeVisible()
   },
 }
 

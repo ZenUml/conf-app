@@ -108,7 +108,10 @@
       <!-- The record names at most MAX_PROPERTY_ENTRIES; the rest are counted
            above but only the byline panel can list them. -->
       <div v-if="unlisted > 0" class="unplaced__hint unplaced__hint--more" data-testid="unplaced-banner-more">
-        {{ unlisted }} more — open {{ noun.title }} under the page title to see them all.
+        <template v-if="pointToByline">{{ unlisted }} more — open {{ noun.title }} under the page title to see them all.</template>
+        <!-- The embed picker lists every saved diagram the reader can open,
+             placed or not (ApWrapper2.searchCustomContent). -->
+        <template v-else>{{ unlisted }} more {{ unlisted === 1 ? 'is' : 'are' }} not listed here. To add one, edit the page and insert “Embed a Diagram”.</template>
       </div>
     </div>
   </div>
@@ -139,6 +142,7 @@ import {
 import { clearUnplacedProperty, readUnplacedProperty, unlistedCount } from '@/utils/byline/unplacedProperty'
 import { resolveHigherPriorityBanner } from '@/utils/banners/priority'
 import { bylineNounFor, capitalize } from '@/utils/byline/bylineNoun'
+import { canPointToByline } from '@/utils/byline/bylineShown'
 import { placeDiagram } from '@/utils/byline/placeDiagram'
 import { choosePlacement, PICKER_OPEN_FAILED_MESSAGE, placementEventProps } from '@/utils/byline/placementPicker'
 import { writeClipboard } from '@/utils/clipboard'
@@ -187,6 +191,8 @@ const rows = ref<UnplacedDiagramEntry[]>([])
  * per-browser marker, which is not capped.
  */
 const unlisted = ref(0)
+/** False on Lite until the title links are known to be shown (bylineShown.ts). */
+const pointToByline = ref(import.meta.env.PRODUCT_TYPE !== 'lite')
 const count = computed(() => rows.value.length + unlisted.value)
 /** One diagram, named: the banner offers its actions inline. */
 const single = computed(() => rows.value.length === 1 && unlisted.value === 0)
@@ -420,6 +426,7 @@ onMounted(async () => {
     // next byline scan recounts them. Retiring the record while they remain
     // would hide the notice with diagrams still unplaced.
     unlisted.value = unlistedCount(record)
+    if (unlisted.value > 0) void canPointToByline(import.meta.env.PRODUCT_TYPE).then((v) => { pointToByline.value = v })
     if (stillUnplaced.length === 0 && unlisted.value === 0) {
       // Stale record: the user has placed them since. Retire it so the next
       // load does not buy the same ADF read again — for the property that means

@@ -129,12 +129,14 @@
       </div>
     </div>
 
+    <BylineHiddenNotice v-if="surface === 'apps_page'" />
   </div>
 </template>
 
 <script>
 import { trackEvent } from "@/utils/window";
 import { openUrl } from "@/model/globals/forgeGlobal";
+import BylineHiddenNotice from "@/components/AppPage/BylineHiddenNotice.vue";
 import { appPageArmProp } from "@/utils/appPageArm";
 import {
   createAppPageTracker,
@@ -145,14 +147,16 @@ import {
 
 export default {
   name: "GetStarted",
+  components: { BylineHiddenNotice },
   data() {
     return {
+      surface: currentAppPageSurface(),
       hasTrackedPageView: false
     };
   },
   created() {
     // Not reactive state: one tracker per mount, holding what app_page_* send.
-    this.appPage = createAppPageTracker(currentAppPageSurface(), "get_started");
+    this.appPage = createAppPageTracker(this.surface, "get_started");
   },
   mounted() {
     this.trackPageView();

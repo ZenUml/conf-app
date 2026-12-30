@@ -8,7 +8,7 @@ import { CSAT_COMMENT_MAX_LENGTH, CSAT_REFERENCE_PATTERN, isCsatEmail, shouldSta
 interface Env { DB?: D1Database; KV_FEATURE_FLAGS?: KVNamespace }
 type Context = Parameters<PagesFunction<Env, string, ForgeRequestData>>[0];
 type Identity = { cloudId: string; accountId: string; installationId: string; product: ProductType };
-type Operation = (db: D1Database, identity: Identity, input: Record<string, unknown>) => Promise<Response>;
+type Operation = (db: D1Database, identity: Identity, input: Record<string, unknown>, enabled: boolean) => Promise<Response>;
 const CUTOFF = "datetime('now', '-90 days')";
 const OWNED = `cloudId = ? AND accountId = ? AND product = ? AND updatedAt >= ${CUTOFF}`;
 const AVAILABLE_REPLY = "status = 'replied' AND showCount < 3";
@@ -25,10 +25,10 @@ async function handle({ request, env, data }: Context, operation: Operation) {
   if (!cloudId || !accountId?.trim() || !installationId || !forgeAppId) return response({ error: 'unauthorized' }, 401);
   const product = productTypeForAppId(forgeAppId);
   if (!product) return response({ error: 'unauthorized' }, 401);
-  if (await env.KV_FEATURE_FLAGS?.get(`csat-conversation:${product}`, { cacheTtl: 30 }) !== 'on') {
-    // The Forge bridge passes through successful response bodies. Old clients
-    // treat this POST as a failed save because it has no conversation reference.
-    if (request.method === 'POST') return response({ disabled: true });
+  // The switch gates the conversation and the reply notice. A rating's comment
+  // is saved either way, so POST always goes through.
+  const enabled = await env.KV_FEATURE_FLAGS?.get(`csat-conversation:${product}`, { cacheTtl: 30 }) === 'on';
+  if (!enabled && request.method !== 'POST') {
     if (request.method === 'PUT') return response({ followup: null });
     if (request.method === 'GET' && !new URL(request.url).searchParams.has('reference')) {
       return response({ pending: false });
@@ -41,14 +41,14 @@ async function handle({ request, env, data }: Context, operation: Operation) {
     : await request.json().catch(() => null);
   if (!input || typeof input !== 'object' || Array.isArray(input)) return response({ error: 'invalid_input' }, 400);
   try {
-    return await operation(env.DB, { cloudId, accountId, installationId, product }, input as Record<string, unknown>);
+    return await operation(env.DB, { cloudId, accountId, installationId, product }, input as Record<string, unknown>, enabled);
   } catch {
     // Database errors can contain private message text.
     return response({ error: 'storage_unavailable', retryable: true }, 503);
   }
 }
 
-export const onRequestPost = (context: Context) => handle(context, async (db, identity, input) => {
+export const onRequestPost = (context: Context) => handle(context, async (db, identity, input, enabled) => {
   const { submissionId, score, comment } = input;
   if (!isUuid(submissionId, { strictVersion: true })
     || typeof score !== 'number' || !Number.isInteger(score) || score < 1 || score > 5
@@ -58,19 +58,22 @@ export const onRequestPost = (context: Context) => handle(context, async (db, id
   const { cloudId, accountId, installationId, product } = identity;
   const key = JSON.stringify([installationId, cloudId, accountId, submissionId]);
   const reference = 'CSF-' + (await sha256Hex(key)).slice(0, 12).toUpperCase();
+  // The client keeps one submissionId across retries, so a retry updates the
+  // record of an earlier attempt instead of adding one.
   await db.batch([
     db.prepare(`
       INSERT INTO CsatConversation (reference, cloudId, accountId, product, score)
-      VALUES (?, ?, ?, ?, ?) ON CONFLICT (reference) DO NOTHING
+      VALUES (?, ?, ?, ?, ?) ON CONFLICT (reference) DO UPDATE SET score = excluded.score
     `).bind(reference, cloudId, accountId, product, score),
     db.prepare(`
       INSERT INTO CsatMessage (conversationId, submissionId, author, body)
       SELECT id, ?, 'user', ? FROM CsatConversation
       WHERE reference = ? AND ${OWNED}
-      ON CONFLICT (conversationId, submissionId) DO NOTHING
+      ON CONFLICT (conversationId, submissionId) DO UPDATE SET body = excluded.body WHERE author = 'user'
     `).bind(submissionId, comment.trim(), reference, cloudId, accountId, product),
   ]);
-  return response({ reference }, 201);
+  // No reference while the switch is off: the client then offers no conversation.
+  return response(enabled ? { reference } : { disabled: true, saved: true }, 201);
 });
 
 export const onRequestGet = (context: Context) => handle(context, async (db, identity, input) => {

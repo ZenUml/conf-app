@@ -86,7 +86,7 @@ describe('CsatBanner analytics', () => {
   });
 
   it('uses the three-second baseline Thanks flow when conversations are off', async () => {
-    callRemote.mockResolvedValueOnce({ disabled: true });
+    callRemote.mockResolvedValueOnce({ disabled: true, saved: true });
     const banner = mount(CsatBanner, { props: { followup: csatFollowupTransport } });
     await flushPromises();
     await banner.get('[aria-label^="2 of 5"]').trigger('click');
@@ -94,6 +94,7 @@ describe('CsatBanner analytics', () => {
     vi.useFakeTimers();
     try {
       await banner.get('button.pb-link-brand').trigger('click');
+      await vi.advanceTimersByTimeAsync(0);
       expect(callRemote).toHaveBeenCalledWith('/api/csat-followup', 'POST', expect.objectContaining({ score: 2 }));
       expect(banner.text()).toContain('Thanks!');
       expect(banner.text()).not.toContain('Also email me');
@@ -109,94 +110,89 @@ describe('CsatBanner analytics', () => {
     }
   });
 
-  it.each([3, 4, 5])('completes score %i with a comment when the conversation cannot be saved', async score => {
-    followup.start.mockRejectedValueOnce(new Error('D1 unavailable'));
-    const banner = mount(CsatBanner, { props: { followup } });
-    await flushPromises();
-    await banner.get(`[aria-label^="${score} of 5"]`).trigger('click');
-    await banner.get('input').setValue('A comment');
-    await banner.get('button.pb-link-brand').trigger('click');
-    await flushPromises();
-
-    expect(followup.start).toHaveBeenCalledOnce();
-    expect(evt('csat_submitted')?.[1]).toMatchObject({ feedback_score: score });
-    expect(markSuppressed).toHaveBeenCalledOnce();
-    expect(banner.text()).toContain('Thanks!');
-    expect(banner.find('[role="alert"]').exists()).toBe(false);
-    banner.unmount();
-  });
-
-  // A comment that did not reach the conversation store goes out on the event.
-  async function send(score: number, comment: string, transport: object = followup) {
+  async function rate(score: number, comment: string, transport: object = followup) {
     const banner = mount(CsatBanner, { props: { followup: transport as typeof followup } });
     await flushPromises();
     await banner.get(`[aria-label^="${score} of 5"]`).trigger('click');
     await banner.get('input').setValue(comment);
+    return banner;
+  }
+  const commentValue = (banner: Awaited<ReturnType<typeof rate>>) => (banner.get('input').element as HTMLInputElement).value;
+
+  it.each([1, 3, 4, 5])('keeps a %i/5 comment on screen for a retry when the save fails', async score => {
+    followup.start.mockRejectedValueOnce(new Error('D1 unavailable'));
+    const banner = await rate(score, 'Export failed');
     await banner.get('button.pb-link-brand').trigger('click');
     await flushPromises();
-    banner.unmount();
-  }
 
-  it.each([1, 3, 5])('keeps the comment of a %i/5 rating when conversations are off', async score => {
-    callRemote.mockResolvedValueOnce({ disabled: true });
-    await send(score, 'Export failed', csatFollowupTransport);
-    expect(evt('csat_submitted')?.[1]).toMatchObject({ feedback_score: score, feedback_text: ['Export failed'] });
-  });
+    expect(banner.get('[role="alert"]').text()).toBe('Could not save. Please try again.');
+    expect(banner.text()).not.toContain('Thanks');
+    expect(commentValue(banner)).toBe('Export failed');
+    expect(evt('csat_submitted')).toBeUndefined();
+    expect(markSuppressed).not.toHaveBeenCalled();
 
-  it.each([3, 4, 5])('keeps the comment of a %i/5 rating when the save fails', async score => {
-    followup.start.mockRejectedValueOnce(new Error('D1 unavailable'));
-    await send(score, 'Export failed');
-    expect(evt('csat_submitted')?.[1]).toMatchObject({ feedback_text: ['Export failed'] });
-  });
-
-  it('keeps the comment when the save is still pending at the deadline', async () => {
-    followup.start.mockReturnValueOnce(new Promise(() => {}));
-    vi.useFakeTimers();
-    try {
-      await send(5, 'Export failed');
-      await vi.advanceTimersByTimeAsync(1500);
-      expect(evt('csat_submitted')?.[1]).toMatchObject({ feedback_text: ['Export failed'] });
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  // Mixpanel cuts a string at 255 bytes and a list property at 8 KB.
-  it('splits the longest comment into parts Mixpanel keeps whole', async () => {
-    const comment = 'a'.repeat(254) + '🙂'.repeat(100) + '图'.repeat(3546);
-    followup.start.mockRejectedValueOnce(new Error('D1 unavailable'));
-    await send(4, comment);
-    const { feedback_text, feedback_text_more } = evt('csat_submitted')![1];
-    expect([...feedback_text, ...feedback_text_more].join('')).toBe(comment);
-    for (const list of [feedback_text, feedback_text_more]) {
-      expect(new TextEncoder().encode(JSON.stringify(list)).length).toBeLessThanOrEqual(8192);
-      for (const part of list) expect(new TextEncoder().encode(part).length).toBeLessThanOrEqual(255);
-    }
-  });
-
-  it('shows Thanks at the deadline for a 5/5 comment and disregards the late reference', async () => {
-    let finish!: (reference: string) => void;
-    followup.start.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
-    const banner = mount(CsatBanner, { props: { followup } });
+    await banner.get('button.pb-link-brand').trigger('click');
     await flushPromises();
-    await banner.get('[aria-label^="5 of 5"]').trigger('click');
-    await banner.get('input').setValue('A comment');
+    expect(evt('csat_submitted')?.[1]).toMatchObject({ feedback_score: score });
+    expect(followup.start.mock.calls[1]).toEqual(followup.start.mock.calls[0]);
+    banner.unmount();
+  });
+
+  it('shows no success for a save that is still pending, and retries under the same id', async () => {
+    followup.start.mockReturnValueOnce(new Promise(() => {}));
+    const banner = await rate(5, 'A comment');
     vi.useFakeTimers();
     try {
       await banner.get('button.pb-link-brand').trigger('click');
-      await vi.advanceTimersByTimeAsync(1499);
-      expect(banner.text()).not.toContain('Thanks!');
+      await vi.advanceTimersByTimeAsync(7999);
+      expect(banner.text()).not.toContain('Thanks');
+      expect(banner.find('[role="alert"]').exists()).toBe(false);
       await vi.advanceTimersByTimeAsync(1);
-      expect(banner.text()).toContain('Thanks!');
-      expect(evt('csat_submitted')?.[1]).toMatchObject({ feedback_score: 5 });
-      expect(markSuppressed).toHaveBeenCalledOnce();
-      finish('CSF-EXAMPLE');
+      expect(banner.get('[role="alert"]').text()).toBe('Could not save. Please try again.');
+      expect(commentValue(banner)).toBe('A comment');
+      expect(evt('csat_submitted')).toBeUndefined();
+
+      // The first request may have reached D1: the id stays, also for edited text.
+      await banner.get('input').setValue('A comment, edited');
+      await banner.get('button.pb-link-brand').trigger('click');
       await vi.advanceTimersByTimeAsync(0);
-      expect(banner.text()).toContain('Thanks!');
+      const [[first], [second]] = followup.start.mock.calls;
+      expect(second).toMatchObject({ submissionId: first.submissionId, comment: 'A comment, edited' });
     } finally {
       banner.unmount();
       vi.useRealTimers();
     }
+  });
+
+  it.each([1, 5])('shows Thanks for a %i/5 comment saved while conversations are off', async score => {
+    callRemote.mockResolvedValueOnce({ disabled: true, saved: true });
+    const banner = await rate(score, 'Export failed', csatFollowupTransport);
+    await banner.get('button.pb-link-brand').trigger('click');
+    await flushPromises();
+    expect(banner.text()).toContain('Thanks!');
+    banner.unmount();
+  });
+
+  it('shows no success when the backend did not save the comment', async () => {
+    callRemote.mockResolvedValueOnce({ disabled: true });
+    const banner = await rate(5, 'Export failed', csatFollowupTransport);
+    await banner.get('button.pb-link-brand').trigger('click');
+    await flushPromises();
+    expect(banner.get('[role="alert"]').text()).toBe('Could not save. Please try again.');
+    banner.unmount();
+  });
+
+  it('puts no comment or email on any analytics event', async () => {
+    const banner = await rate(1, 'Export failed');
+    await banner.get('button.pb-link-brand').trigger('click');
+    await flushPromises();
+    await banner.findAll('button').find(button => button.text() === 'Also email me')!.trigger('click');
+    await banner.get('[placeholder="Work email"]').setValue('name@example.com');
+    await banner.get('form').trigger('submit');
+    await flushPromises();
+    expect(followup.saveEmail).toHaveBeenCalled();
+    expect(JSON.stringify(track.mock.calls)).not.toMatch(/Export failed|name@example\.com/);
+    banner.unmount();
   });
 
   it('omits the score from a later user reply when the opening message is outside the history window', async () => {

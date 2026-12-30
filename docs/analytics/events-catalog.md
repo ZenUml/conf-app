@@ -695,14 +695,13 @@ Fired by `functions/forge-user-behavior.ts` from the `avi:confluence:updated:pag
 
 ### `csat_submitted`
 
-**Trigger:** User clicks "Send" in the CSAT banner (either after selecting a score, or with a comment only). Fired in `CsatBanner.vue::submit`.
+**Trigger:** User clicks "Send" in the CSAT banner after selecting a score. With a comment, or a score of 2 or less, it fires only once the save succeeded. Fired in `CsatBanner.vue::submit`. The comment and email are never event properties; they are in D1 only.
 
 | Property | Notes |
 |---|---|
 | `feature_area` | `"feedback"` |
 | `surface` | `"editor"` |
 | `feedback_score` | 1–5 face rating (undefined if the user submitted a comment without selecting a face) |
-| `feedback_text`, `feedback_text_more` | The comment, only when it was not saved to the D1 conversation (switch off, save failed or slower than 1.5 s, no account). Lists of parts of at most 255 bytes; join `feedback_text` then `feedback_text_more` |
 
 ---
 

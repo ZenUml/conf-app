@@ -10,7 +10,7 @@ node scripts/byline-links.mjs set --env production --cloud-id <cloudId> --state 
 node scripts/byline-links.mjs status --env production --cloud-id <cloudId>
 ```
 
-Sign in first with `npx wrangler login`. `--ref` is a ticket or message number, never a customer name. Keep the customer name and its cloudId in `private/` only.
+Sign in first with `npx wrangler login`, and set `CLOUDFLARE_ACCOUNT_ID` to the account that has the conf-app databases if the login has more than one. `--ref` is a ticket or message number, never a customer name. Keep the customer name and its cloudId in `private/` only.
 
 ## Steps
 

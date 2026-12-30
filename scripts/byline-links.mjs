@@ -7,7 +7,8 @@
  *
  * `set` prints what it would write and changes nothing until --apply. It writes the D1 record first, then the list
  * entry in KV; the site changes on its next page update or daily job. To withdraw, set `shown`; do not delete the key.
- * --ref is a ticket or message number, not a customer name. Sign in with `npx wrangler login`.
+ * --ref is a ticket or message number, not a customer name. Sign in with `npx wrangler login`;
+ * set CLOUDFLARE_ACCOUNT_ID when that login has more than one account.
  */
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';

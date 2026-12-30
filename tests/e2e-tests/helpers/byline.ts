@@ -1,4 +1,6 @@
-import { Frame, Page } from '@playwright/test';
+import type { Frame, Page } from '@playwright/test';
+import { PageCreator } from '../utils/page-creator.js';
+import type { ForgeIdentity } from '../utils/forge-extension.js';
 import { dismissStarterGalleryIfPresent } from './starterGallery.js';
 
 /**
@@ -11,37 +13,23 @@ import { dismissStarterGalleryIfPresent } from './starterGallery.js';
  * iframe is open the selectors are exact.
  */
 
-/**
- * Manifest title of the Lite byline entry, as a PREFIX.
- *
- * Not an exact match, for two reasons. Staging appends an environment suffix,
- * so the button read "Diagrams (Staging)" on lite-stg against plain "Diagrams"
- * in production (confirmed from the CI DOM dump on 2026-08-05); matching
- * exactly works in prod and silently never matches on staging — where this test
- * actually runs. And the manifest title now carries ${LITE_TITLE_SUFFIX}, so
- * Lite reads "Diagrams Lite" and the staging button "Diagrams Lite (Staging)".
- *
- * Kept as a bare `Diagrams` prefix rather than tightened to `Diagrams Lite`, so
- * the helper still finds the entry in a variant that sets the suffix empty.
- * Hazard for later: once Full ships its own byline titled "Diagrams", this
- * pattern matches BOTH entries on a site with both apps installed, and the
- * locator's `.first()` would pick arbitrarily. That is not reachable today —
- * e2e runs on lite-stg, which has only Lite — but tighten this to require the
- * suffix before pointing these tests at a site carrying both.
- */
-// "Diagrams" on Lite and Full; the AsyncAPI app titles the same entry "API Docs".
 const BYLINE_TITLE = /^(Diagrams|API Docs)\b/;
-
-/**
- * Confluence's test id for a Forge contentBylineItem button. Distinct from its
- * own byline controls (e.g. `byline-listen`), so this plus the title prefix
- * identifies our entry even when another app ships a byline item too.
- */
 const BYLINE_BUTTON = '[data-testid="byline-forge-app-button"]';
+const FORGE_CDN_HOST = 'cdn.prod.atlassian-dev.net';
+type InstallIdentity = Pick<ForgeIdentity, 'appId' | 'environmentId'>;
 
-/** Forge app iframes are served from this origin (or localhost under tunnel). */
-function isAppFrame(f: Frame): boolean {
-  return f.url().includes('cdn.prod.atlassian-dev.net') || f.url().includes('localhost:8000');
+function installPath(identity: InstallIdentity): string {
+  return `/${identity.appId}/${identity.environmentId}/`;
+}
+
+function isInstallFrame(frame: Frame, path: string): boolean {
+  const url = URL.parse(frame.url());
+  // A local Forge tunnel serves the one tunnelled installation from here, with
+  // no app or environment ID in the URL.
+  if (url?.origin === 'http://localhost:8000') return true;
+  return url?.protocol === 'https:'
+    && (url.hostname === FORGE_CDN_HOST || url.hostname.endsWith(`.${FORGE_CDN_HOST}`))
+    && url.pathname.startsWith(path);
 }
 
 /**
@@ -55,11 +43,13 @@ export async function frameWithTestId(
   page: Page,
   testId: string,
   timeoutMs = 30000,
+  installation?: InstallIdentity,
 ): Promise<Frame> {
+  const path = installPath(installation ?? await new PageCreator(page).forgeIdentity());
   const deadline = Date.now() + timeoutMs;
   let lastSeen: string[] = [];
   while (Date.now() < deadline) {
-    const appFrames = page.frames().filter(isAppFrame);
+    const appFrames = page.frames().filter(frame => isInstallFrame(frame, path));
     lastSeen = appFrames.map(f => f.url());
     for (const f of appFrames) {
       const hit = await f
@@ -77,48 +67,42 @@ export async function frameWithTestId(
 }
 
 /**
- * Click the byline item and return the frame hosting the byline modal.
+ * Confluence uses the same byline label and modal marker across installations.
+ * The native button's icon URL and the Forge frame URL both carry the app and
+ * environment IDs. Use the configured install on both sides of the click.
  *
- * This targets Confluence's own byline chrome rather than our markup. The
- * primary locator below was read off a CI DOM dump; the fallbacks and the
- * diagnostic throw are kept because that chrome can change under us without any
- * change on our side, and a bare "element not found" would send the next person
- * hunting instead of handing them the answer.
- *
- * POLLED, not probed once. The byline row is mounted by Confluence's SPA well
- * after `page.goto` resolves, and a single pass over the candidates asks
- * whether the button exists at one arbitrary instant. The 2026-08-15 run
- * (31853347570, shard 1/4) failed all three attempts in the editor with a dump
- * listing only Confluence's own `byline-listen` — which is itself evidence the
- * probe can land mid-mount, since that native item had appeared by the time the
- * dump ran a moment later. Callers that happen to await something slow first
- * (the view test waits for a macro iframe) were getting the settle time by
- * accident; this makes it deliberate and equal for every caller.
+ * POLLED, not clicked once. The byline row is mounted by Confluence's SPA well
+ * after `page.goto` resolves, and the button can be on the page before it
+ * responds, so a click that opens no modal is retried until the timeout.
  */
 export async function openBylineModal(page: Page, timeoutMs = 30000): Promise<Frame> {
-  const candidates = [
-    page.locator(BYLINE_BUTTON).filter({ hasText: BYLINE_TITLE }),
-    page.locator(BYLINE_BUTTON),
-    page.getByRole('button', { name: BYLINE_TITLE }),
-    page.getByRole('link', { name: BYLINE_TITLE }),
-  ];
+  const installation = await new PageCreator(page).forgeIdentity();
+  const path = installPath(installation);
+  const installIcon = page.locator(`img[src^="https://icon.${FORGE_CDN_HOST}${path}"]`);
+  const button = page.locator(BYLINE_BUTTON).filter({ hasText: BYLINE_TITLE, has: installIcon });
 
   const deadline = Date.now() + timeoutMs;
+  // Never 0: Playwright reads a zero timeout as "no timeout".
+  const within = (ms: number) => Math.max(1, Math.min(ms, deadline - Date.now()));
+  let lastError: unknown;
   do {
-    for (const c of candidates) {
-      const n = await c.count().catch(() => 0);
-      if (n === 0) continue;
-      await c.first().click({ timeout: 10000 }).catch(() => undefined);
-      const frame = await frameWithTestId(page, 'byline-diagrams', 15000).catch(() => undefined);
-      if (frame) return frame;
+    if (await button.count().catch(() => 0) > 0) {
+      // Once a slow modal is up it covers the button, so this click fails and
+      // the frame wait below still picks the modal up.
+      await button.click({ timeout: within(10000) }).catch(error => { lastError = error; });
+      try {
+        return await frameWithTestId(page, 'byline-diagrams', within(15000), installation);
+      } catch (error) {
+        lastError = error;
+      }
     }
     await page.waitForTimeout(1000);
   } while (Date.now() < deadline);
 
-  // Nothing worked — dump what IS in the byline region so the next run is a fix,
+  // Nothing worked: dump what IS in the byline region so the next run is a fix,
   // not another guess. The URL and the editor-title probe are in the message
-  // because the interesting failure is mode-specific: "our item is missing" and
-  // "we are not on the page we think we are" produce the same empty dump.
+  // because "our item is missing" and "we are not on the page we think we are"
+  // produce the same empty dump. The icon path names each entry's installation.
   const dump = await page.evaluate(() => {
     const out: string[] = [];
     document.querySelectorAll('button, a, [role="button"]').forEach(el => {
@@ -127,7 +111,8 @@ export async function openBylineModal(page: Page, timeoutMs = 30000): Promise<Fr
       const testid = el.getAttribute('data-testid') || '';
       const cls = (el.getAttribute('class') || '').slice(0, 60);
       if (/diagram/i.test(t) || /byline/i.test(testid) || /byline/i.test(cls)) {
-        out.push(`<${el.tagName.toLowerCase()} data-testid="${testid}" class="${cls}">${t}`);
+        const icon = el.querySelector('img')?.getAttribute('src') || '';
+        out.push(`<${el.tagName.toLowerCase()} data-testid="${testid}" class="${cls}">${t} icon=${icon}`);
       }
     });
     return out.slice(0, 40);
@@ -137,11 +122,11 @@ export async function openBylineModal(page: Page, timeoutMs = 30000): Promise<Fr
     .count()
     .catch(() => 0);
   throw new Error(
-    `Could not open the byline modal by any candidate locator for ${BYLINE_TITLE} ` +
-      `within ${timeoutMs}ms.\n` +
+    `Could not open the diagrams byline for Forge installation ${path} within ${timeoutMs}ms.\n` +
       `URL: ${page.url()}\n` +
       `Confluence editor title present: ${inEditor > 0}\n` +
       `Byline-ish candidates on the page:\n${dump.join('\n') || '(none found)'}`,
+    { cause: lastError },
   );
 }
 
@@ -175,10 +160,13 @@ async function appFrameWithSelector(
   exclude: Frame,
   timeoutMs = 30000,
 ): Promise<Frame> {
+  // The editor is opened by an already validated byline installation.
+  const [, appId, environmentId] = new URL(exclude.url()).pathname.split('/');
+  const path = installPath({ appId, environmentId });
   const deadline = Date.now() + timeoutMs;
   let lastSeen: string[] = [];
   while (Date.now() < deadline) {
-    const candidates = page.frames().filter(f => isAppFrame(f) && f !== exclude);
+    const candidates = page.frames().filter(f => f !== exclude && isInstallFrame(f, path));
     lastSeen = candidates.map(f => f.url());
     for (const f of candidates) {
       const hit = await f.locator(selector).count().catch(() => 0);

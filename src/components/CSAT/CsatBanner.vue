@@ -620,8 +620,17 @@ function undo() {
   align-items: center;
   gap: 8px;
   flex: 1;
-  max-width: 460px;
+  max-width: 660px;
   animation: pb-fade 0.2s ease both;
+}
+
+/* A save error sits in the same row: the comment kept for a retry stays readable. */
+.pb-feedback-row .pb-input {
+  min-width: 320px;
+}
+
+.pb-feedback-row .pb-error {
+  white-space: nowrap;
 }
 
 .pb-input {

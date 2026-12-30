@@ -94,8 +94,8 @@ def stale_copy(png: bytes, rendered: float) -> bytes:
 
 
 def tablet_reading(config: dict, now: float) -> tuple[int | None, int | None]:
-    """(battery level if recent, unix seconds of the tablet's last fetch at any age). None for what is missing or
-    malformed; a failure here only leaves those out."""
+    """(battery level if recent, unix seconds of the last fetch with a battery level, at any age).
+    None for what is missing or malformed; a failure here only leaves those out."""
     level = tablet_at = None
     try:
         reading = json.loads(send(config, "GET", "/battery"))
@@ -103,7 +103,7 @@ def tablet_reading(config: dict, now: float) -> tuple[int | None, int | None]:
         if type(at) in (int, float) and 0 < at < 1e11:  # not milliseconds, NaN or infinity
             tablet_at = int(at)
         value = reading["battery"]
-        if isinstance(value, int) and 0 <= value <= 100 and now - at <= BATTERY_SECONDS:
+        if type(value) is int and 0 <= value <= 100 and now - at <= BATTERY_SECONDS:
             level = value
     except (PublishError, OSError, http.client.HTTPException, ValueError, KeyError, TypeError, OverflowError):
         pass

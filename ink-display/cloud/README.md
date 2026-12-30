@@ -38,8 +38,9 @@ Sources, read 2026-12-28: [Durable Objects pricing](https://developers.cloudflar
 - If the tablet cannot reach the Worker it keeps its last picture with no banner, as with the Mac server today.
 - The publisher reads the last `?b=` from the Worker and draws the battery icon in the header. It is at most one run
   behind. A reading over 2 hours old is not drawn, so the header then has no icon. The disk figure is never drawn.
-- Each publish line in `publish.jsonl` has `tablet_at`: unix seconds of the tablet's last fetch as the Worker
-  recorded it, at any age; `null` if it could not be read.
+- Each publish line in `publish.jsonl` has `tablet_at`: unix seconds the Worker last recorded, at any age; `null` if it
+  could not be read. The Worker records it only on a picture fetch that carries a battery level (`?b=0-100`), so a later
+  fetch without one does not change it.
 
 ## Deploy
 

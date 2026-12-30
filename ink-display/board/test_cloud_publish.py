@@ -129,6 +129,18 @@ class PublishTest(unittest.TestCase):
             self.assertIn("tablet_at", record)
             self.assertIsNone(record["tablet_at"], reading)
 
+    def test_a_missing_or_malformed_battery_keeps_the_fetch_time_and_logs_no_level(self):
+        at = int(NOW) - 300
+        for reading in ({"at": at}, {"at": at, "battery": None}, {"at": at, "battery": "x"},
+                        {"at": at, "battery": 37.5}, {"at": at, "battery": True}, {"at": at, "battery": -1},
+                        {"at": at, "battery": 101}):
+            self.battery, self.requests = reading, []
+            self.assertEqual(self.run_publish(), 0)
+            record = self.logged()
+            self.assertEqual((record["tablet_at"], record["battery"], record["outcome"]), (at, None, "ok"), reading)
+            upload = next(r[3] for r in self.requests if r[0] == "PUT")
+            self.assertTrue(upload.startswith(self.png.read_bytes()), reading)  # no icon drawn
+
     def test_a_failed_battery_request_logs_null_and_still_publishes(self):
         self.battery_status = 500
         self.assertEqual(self.run_publish(), 0)

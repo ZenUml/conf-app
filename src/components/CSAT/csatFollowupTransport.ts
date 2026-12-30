@@ -4,6 +4,8 @@ import { CSAT_REFERENCE_PATTERN } from '../../../shared/csatFollowup';
 
 const ENDPOINT = '/api/csat-followup';
 export const CSAT_REQUEST_DEADLINE_MS = 1500;
+/** The longest Send waits for the save before it asks the user to retry. */
+export const CSAT_SAVE_DEADLINE_MS = 8000;
 /** The longest the page-banner iframe stays open for a late reply: the renderer prefetch's limit in the same iframe. */
 export const CSAT_REPLY_MAX_WAIT_MS = 8000;
 
@@ -23,6 +25,7 @@ export interface CsatConversation {
 }
 
 export interface CsatFollowupTransport {
+  /** Resolves once saved, with the conversation reference when there is one. */
   start(input: { submissionId: string; score: number; comment: string }): Promise<string | undefined>;
   saveEmail(reference: string, email: string): Promise<void>;
   read(reference: string): Promise<CsatConversation>;
@@ -44,7 +47,8 @@ async function patch(payload: object) {
 export const csatFollowupTransport: CsatFollowupTransport = {
   async start(input) {
     const body = parseBody(await callRemote(ENDPOINT, 'POST', input));
-    if (body?.disabled === true) return undefined;
+    // Saved without a conversation: the product's conversation switch is off.
+    if (body?.disabled === true && body.saved === true) return undefined;
     if (typeof body?.reference !== 'string' || !CSAT_REFERENCE_PATTERN.test(body.reference)) {
       throw new Error('Invalid CSAT conversation reference');
     }

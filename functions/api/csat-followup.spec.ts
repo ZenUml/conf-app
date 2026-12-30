@@ -84,13 +84,21 @@ describe('CSAT conversations', () => {
     DIAGRAMLY_APP_ID,
     'd9e4002b-120b-426b-834b-402a4a5adce7', // Full
     '49017727-af19-4ab6-8d5a-7d28108936b6', // AsyncAPI
-  ])('disables conversations by default for app %s', async forgeAppId => {
+  ])('saves the comment but offers no conversation by default for app %s', async forgeAppId => {
     switches.clear();
     const identity = { ...viewer, forgeAppId };
-    expect(await (await call('POST', submission, identity)).json()).toEqual({ disabled: true });
+    expect(await (await call('POST', submission, identity)).json()).toEqual({ disabled: true, saved: true });
     expect(await (await call('GET', {}, identity)).json()).toEqual({ pending: false });
     expect(await (await call('PUT', {}, identity)).json()).toEqual({ followup: null });
-    expect(db.prepare('SELECT count(*) AS count FROM CsatConversation').get()).toEqual({ count: 0 });
+    expect(db.prepare('SELECT author, body FROM CsatMessage').all()).toEqual([{ author: 'user', body: 'Slow' }]);
+  });
+
+  it('keeps one record when a retry carries an edited comment and score', async () => {
+    switches.clear();
+    await call('POST', submission);
+    await call('POST', { ...submission, score: 4, comment: 'Slow to export' });
+    expect(db.prepare('SELECT score, status FROM CsatConversation').all()).toEqual([{ score: 4, status: 'open' }]);
+    expect(db.prepare('SELECT body FROM CsatMessage').all()).toEqual([{ body: 'Slow to export' }]);
   });
 
   it('offers a team reply only to the app that owns the conversation on a co-installed site', async () => {
@@ -105,14 +113,14 @@ describe('CSAT conversations', () => {
     expect(db.prepare('SELECT showCount FROM CsatConversation').get()).toEqual({ showCount: 1 });
   });
 
-  it('refuses writes and hides the reply for a disabled product until it is re-enabled', async () => {
+  it('refuses conversation actions and hides the reply for a disabled product until it is re-enabled', async () => {
     const reference = await start();
     await teamReply(reference);
     switches.set('csat-conversation:lite', 'off');
     const newSubmission = { ...submission, submissionId: userMessage.submissionId };
     const refused = await call('POST', newSubmission);
-    expect(refused.status).toBe(200);
-    expect(await refused.json()).toEqual({ disabled: true });
+    expect(refused.status).toBe(201);
+    expect(await refused.json()).toEqual({ disabled: true, saved: true });
     expect(await (await call('GET')).json()).toEqual({ pending: false });
     expect(await (await call('PUT')).json()).toEqual({ followup: null });
     expect((await call('GET', {}, viewer, `?reference=${reference}`)).status).toBe(403);
@@ -122,7 +130,7 @@ describe('CSAT conversations', () => {
     expect((await call('GET', {}, otherProduct, `?reference=${reference}`)).status).toBe(404);
     expect(db.prepare('SELECT showCount, email, status FROM CsatConversation').get())
       .toEqual({ showCount: 0, email: null, status: 'replied' });
-    expect(db.prepare('SELECT count(*) AS count FROM CsatMessage').get()).toEqual({ count: 2 });
+    expect(db.prepare('SELECT count(*) AS count FROM CsatMessage').get()).toEqual({ count: 3 });
     expect((await call('POST', newSubmission, otherProduct)).status).toBe(201);
     switches.set('csat-conversation:lite', 'on');
     expect(await (await call('PUT')).json()).toMatchObject({ followup: { reference, preview: 'We fixed this' } });

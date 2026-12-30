@@ -146,7 +146,7 @@ import { isCsatPendingFresh, clearCsatPending } from '@/utils/csat';
 import forgeGlobal from '@/model/globals/forgeGlobal';
 import { CSAT_COMMENT_MAX_LENGTH, CSAT_EMAIL_MAX_LENGTH, isCsatEmail, shouldStartCsatConversation } from '../../../shared/csatFollowup';
 import { withDeadline } from '@/lib/withTimeout';
-import { CSAT_REQUEST_DEADLINE_MS, csatFollowupTransport, type CsatConversation, type CsatFollowupCandidate, type CsatFollowupTransport } from './csatFollowupTransport';
+import { CSAT_REQUEST_DEADLINE_MS, CSAT_SAVE_DEADLINE_MS, csatFollowupTransport, type CsatConversation, type CsatFollowupCandidate, type CsatFollowupTransport } from './csatFollowupTransport';
 
 const LABELS = ['Very poor', 'Poor', 'OK', 'Good', 'Great'];
 const MOUTHS = [
@@ -180,7 +180,8 @@ const conversation = ref<CsatConversation>();
 const messageList = ref<HTMLOListElement>();
 const replyText = ref('');
 const SAVE_ERROR = 'Could not save. Please try again.';
-let pendingSubmission: { submissionId: string; score: number; comment: string } | undefined;
+// One id for every Send of this rating, so a retry cannot add a second record.
+let submissionId: string | undefined;
 let pendingReply: { submissionId: string; body: string } | undefined;
 const conversationPhase = computed(() => ['conversation-open', 'email', 'email-saved', 'reply-preview', 'conversation', 'sent'].includes(phase.value));
 const preview = computed(() => {
@@ -292,18 +293,17 @@ async function submit() {
   clearError();
 
   if (shouldStartCsatConversation(rating, comment) && (props.followup || forgeGlobal.forgeContext?.accountId)) {
-    if (pendingSubmission?.score !== rating || pendingSubmission.comment !== comment) {
-      pendingSubmission = { submissionId: crypto.randomUUID(), score: rating, comment };
-    }
+    submissionId ??= crypto.randomUUID();
     saving.value = true;
     try {
-      const start = transport.start(pendingSubmission);
-      reference.value = await (rating <= 2 ? start : withDeadline(start, CSAT_REQUEST_DEADLINE_MS, undefined));
+      const timedOut = Symbol('timedOut');
+      const saved = await withDeadline(transport.start({ submissionId, score: rating, comment }), CSAT_SAVE_DEADLINE_MS, timedOut);
+      if (typeof saved === 'symbol') throw new Error('CSAT save timed out');
+      reference.value = saved;
     } catch {
-      if (rating <= 2) {
-        error.value = SAVE_ERROR;
-        return;
-      }
+      // No Thanks for a comment that may not be stored: it stays for a retry.
+      error.value = SAVE_ERROR;
+      return;
     } finally {
       saving.value = false;
     }
@@ -620,8 +620,17 @@ function undo() {
   align-items: center;
   gap: 8px;
   flex: 1;
-  max-width: 460px;
+  max-width: 660px;
   animation: pb-fade 0.2s ease both;
+}
+
+/* A save error sits in the same row: the comment kept for a retry stays readable. */
+.pb-feedback-row .pb-input {
+  min-width: 320px;
+}
+
+.pb-feedback-row .pb-error {
+  white-space: nowrap;
 }
 
 .pb-input {

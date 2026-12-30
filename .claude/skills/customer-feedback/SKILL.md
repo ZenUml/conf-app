@@ -57,7 +57,7 @@ Mixpanel CSAT, D1 `FeedbackReport`, D1 CSAT conversations and Fullscreen recover
 
 Inspect current schema/migrations and deployed query access first. `FeedbackReport` work existing only in another checkout is not proof of production support. Use the configured read-only D1 query route and inspect table columns before selecting; do not invent column names or treat a missing table/failed query as no feedback. Record screenshot retention separately from report retention, and do not download or expose attachments unless needed for the investigation. Existing CSAT and feature feedback are distinct entry points.
 
-Use this bounded query with the read-only D1 route to list open CSAT conversations that need a team reply. The `CSF-…` reference identifies the conversation. Keep comment text and optional email in private support records.
+Comments are saved in D1 also for a product whose `csat-conversation:<product>` switch is off; a reply to one is not shown in the product until the switch is on. Use this bounded query with the read-only D1 route to list open CSAT conversations that need a team reply. The `CSF-…` reference identifies the conversation. Keep comment text and optional email in private support records.
 
 ```sql
 SELECT c.reference, COALESCE(a.clientDomain, c.cloudId) AS site, c.product, c.score,

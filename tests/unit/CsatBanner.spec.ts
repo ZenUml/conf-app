@@ -126,6 +126,53 @@ describe('CsatBanner analytics', () => {
     banner.unmount();
   });
 
+  // A comment that did not reach the conversation store goes out on the event.
+  async function send(score: number, comment: string, transport: object = followup) {
+    const banner = mount(CsatBanner, { props: { followup: transport as typeof followup } });
+    await flushPromises();
+    await banner.get(`[aria-label^="${score} of 5"]`).trigger('click');
+    await banner.get('input').setValue(comment);
+    await banner.get('button.pb-link-brand').trigger('click');
+    await flushPromises();
+    banner.unmount();
+  }
+
+  it.each([1, 3, 5])('keeps the comment of a %i/5 rating when conversations are off', async score => {
+    callRemote.mockResolvedValueOnce({ disabled: true });
+    await send(score, 'Export failed', csatFollowupTransport);
+    expect(evt('csat_submitted')?.[1]).toMatchObject({ feedback_score: score, feedback_text: 'Export failed' });
+  });
+
+  it.each([3, 4, 5])('keeps the comment of a %i/5 rating when the save fails', async score => {
+    followup.start.mockRejectedValueOnce(new Error('D1 unavailable'));
+    await send(score, 'Export failed');
+    expect(evt('csat_submitted')?.[1]).toMatchObject({ feedback_text: 'Export failed' });
+  });
+
+  it('keeps the comment when the save is still pending at the deadline', async () => {
+    followup.start.mockReturnValueOnce(new Promise(() => {}));
+    vi.useFakeTimers();
+    try {
+      await send(5, 'Export failed');
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(evt('csat_submitted')?.[1]).toMatchObject({ feedback_text: 'Export failed' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // Mixpanel cuts a string property at 255 bytes.
+  it('splits a long comment into parts Mixpanel keeps whole', async () => {
+    const comment = 'a'.repeat(254) + '图'.repeat(100) + '🙂'.repeat(100);
+    followup.start.mockRejectedValueOnce(new Error('D1 unavailable'));
+    await send(4, comment);
+    const properties = evt('csat_submitted')![1];
+    const parts = [properties.feedback_text];
+    for (let i = 2; properties[`feedback_text_${i}`] !== undefined; i++) parts.push(properties[`feedback_text_${i}`]);
+    expect(parts.join('')).toBe(comment);
+    for (const part of parts) expect(new TextEncoder().encode(part).length).toBeLessThanOrEqual(255);
+  });
+
   it('shows Thanks at the deadline for a 5/5 comment and disregards the late reference', async () => {
     let finish!: (reference: string) => void;
     followup.start.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));

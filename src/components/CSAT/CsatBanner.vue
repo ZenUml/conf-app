@@ -309,14 +309,33 @@ async function submit() {
     }
   }
 
+  // No reference means the comment is not in the conversation store (switch off,
+  // failed or slow save, no account), so the event is its only copy.
   trackAnalyticsEvent('csat_submitted', {
     feature_area: 'feedback',
     surface: 'editor',
     feedback_score: rating,
+    ...(reference.value ? {} : commentProperties(comment)),
   });
   suppress();
   phase.value = reference.value ? 'conversation-open' : 'thanks';
   if (!reference.value) closeSoon();
+}
+
+/** Mixpanel cuts a string property at 255 bytes: feedback_text, feedback_text_2, … */
+function commentProperties(comment: string): Record<string, string> {
+  const encoder = new TextEncoder();
+  const parts: string[] = [];
+  let part = '';
+  for (const character of comment) {
+    if (encoder.encode(part + character).length > 255) {
+      parts.push(part);
+      part = '';
+    }
+    part += character;
+  }
+  if (part) parts.push(part);
+  return Object.fromEntries(parts.map((text, i) => [i ? `feedback_text_${i + 1}` : 'feedback_text', text]));
 }
 
 function clearError() {

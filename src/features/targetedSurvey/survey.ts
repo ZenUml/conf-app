@@ -46,7 +46,7 @@ function validSurvey(value: unknown): value is PublicSurvey {
 
 /** Called only after the existing synchronous page-banner priorities say none. */
 export type ObserveWelcomeLookup = (result: {
-  pilot?: WelcomePilot; reason?: WelcomeSkipReason; pendingReads?: VerificationRead[];
+  pilot?: WelcomePilot; reason?: WelcomeSkipReason; pendingReads?: VerificationRead[]; fullStatusMs?: number;
 }) => void;
 
 export async function loadTargetedSurvey(observeWelcome?: ObserveWelcomeLookup): Promise<TargetedSurveyCandidate | 'welcome' | null> {
@@ -75,14 +75,16 @@ export async function loadTargetedSurvey(observeWelcome?: ObserveWelcomeLookup):
       }
       const { parseWelcomePilot } = await import('../liteWelcome/pilot');
       const pilot = parseWelcomePilot(body.WELCOME_PILOT);
+      const ms: unknown = body?.WELCOME_FULL_STATUS_MS;
+      const timing = typeof ms === 'number' && Number.isFinite(ms) && ms >= 0 ? { fullStatusMs: ms } : {};
       if (pilot) {
-        observeWelcome?.({ pilot, ...(pilot.arm === 'control' ? { reason: 'pilot_control' } : {}) });
+        observeWelcome?.({ pilot, ...timing, ...(pilot.arm === 'control' ? { reason: 'pilot_control' } : {}) });
       } else {
         const assignment = parseWelcomePilot(assignmentInput);
         const pending: unknown = body?.WELCOME_SKIP?.pending;
         const pendingReads = Array.isArray(pending) ? verificationReads.filter(read => pending.includes(read)) : [];
         observeWelcome?.(assignment && diagnostic
-          ? { pilot: assignment, reason: diagnostic, ...(pendingReads.length ? { pendingReads } : {}) }
+          ? { pilot: assignment, reason: diagnostic, ...timing, ...(pendingReads.length ? { pendingReads } : {}) }
           : { reason: diagnostic ?? 'pilot_response_invalid' });
       }
       return pilot?.arm === 'welcome' ? 'welcome' : null;

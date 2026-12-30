@@ -36,11 +36,18 @@ export async function readAssignment(env: WelcomeEnv, fit: ForgeRequestContext) 
     ? { site, pilot, firstTouchWaivedFor: value.first_touch_waived_for as unknown } : null
 }
 
+/** Filled while verification runs, for the lookup's diagnostics. */
+export interface VerificationProbe {
+  /** Reads still in flight. */
+  pending: Set<VerificationRead>
+  /** Set only once the Full status read has finished. */
+  fullStatusMs?: number
+}
+
 export async function readPilot(
   env: WelcomeEnv, fit: ForgeRequestContext & { cloudId: string },
   record: { site: string; pilot: WelcomePilot; firstTouchWaivedFor: unknown },
-  /** Filled with the reads still in flight, for the timeout diagnostic. */
-  pending = new Set<VerificationRead>(),
+  probe: VerificationProbe = { pending: new Set() },
 ): Promise<WelcomePilot | PilotVerificationResult> {
   const { site, pilot, firstTouchWaivedFor } = record
 
@@ -49,8 +56,12 @@ export async function readPilot(
   // A Full installation can outlive the trial window. Suppress even an old
   // installation (including a possible uninstall) or an unknown decision.
   const track = <T>(name: VerificationRead, work: Promise<T>) => {
-    pending.add(name)
-    return work.finally(() => pending.delete(name))
+    const started = Date.now()
+    probe.pending.add(name)
+    return work.finally(() => {
+      probe.pending.delete(name)
+      if (name === 'full_status') probe.fullStatusMs = Date.now() - started
+    })
   }
   const [auto, exemptions, full] = await Promise.all([
     track('first_touch', env.KV_FEATURE_FLAGS.get(insertHintAutoKey(site))),

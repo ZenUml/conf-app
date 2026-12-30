@@ -132,7 +132,7 @@ async function initializeCriticalPath() {
   if (import.meta.env.PRODUCT_TYPE === 'lite' && context.extension?.modal?.macroMode === 'lite-welcome') {
     const telemetry = welcomeSkipTelemetry(context, 'welcome_dialog');
     const pilot = parseWelcomePilot(context.extension.modal.welcomeSkipPilot);
-    if (pilot) telemetry.remember(pilot);
+    if (pilot) telemetry.remember(pilot, context.extension.modal.welcomeFullStatusMs);
     // The modal alone knows whether it was shown. Own one terminal outcome
     // here, including a close error after an invalid context.
     const { displayKey } = context.extension.modal;
@@ -350,9 +350,11 @@ async function initializeCriticalPath() {
       let lookupReason: WelcomeSkipReason | undefined;
       let pilot: WelcomePilot | undefined;
       let pendingReads: VerificationRead[] | undefined;
+      let fullStatusMs: number | undefined;
       const offer = await maybeHandleTargetedSurvey(telemetry && (result => {
         pilot = result.pilot;
-        if (pilot) telemetry.remember(pilot);
+        fullStatusMs = result.fullStatusMs;
+        if (pilot) telemetry.remember(pilot, fullStatusMs);
         else if (result.reason === 'pilot_unassigned') telemetry.forget();
         lookupReason = result.reason;
         pendingReads = result.pendingReads;
@@ -366,7 +368,7 @@ async function initializeCriticalPath() {
       }
       if (import.meta.env.PRODUCT_TYPE === 'lite' && offer === 'welcome') {
         const { maybeOpenLiteWelcome } = await import('@/features/liteWelcome/host');
-        if (await maybeOpenLiteWelcome(reportSkip, pilot)) {
+        if (await maybeOpenLiteWelcome(reportSkip, pilot, fullStatusMs)) {
           telemetry?.flush();
           return { macroData: null };
         }

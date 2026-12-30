@@ -70,18 +70,64 @@ export async function frameWithTestId(
  * Confluence uses the same byline label and modal marker across installations.
  * The native button's icon URL and the Forge frame URL both carry the app and
  * environment IDs. Use the configured install on both sides of the click.
+ *
+ * POLLED, not clicked once. The byline row is mounted by Confluence's SPA well
+ * after `page.goto` resolves, and the button can be on the page before it
+ * responds, so a click that opens no modal is retried until the timeout.
  */
 export async function openBylineModal(page: Page, timeoutMs = 30000): Promise<Frame> {
   const installation = await new PageCreator(page).forgeIdentity();
   const path = installPath(installation);
   const installIcon = page.locator(`img[src^="https://icon.${FORGE_CDN_HOST}${path}"]`);
   const button = page.locator(BYLINE_BUTTON).filter({ hasText: BYLINE_TITLE, has: installIcon });
-  try {
-    await button.click({ timeout: timeoutMs });
-    return await frameWithTestId(page, 'byline-diagrams', timeoutMs, installation);
-  } catch (error) {
-    throw new Error(`Could not open the diagrams byline for Forge installation ${path}`, { cause: error });
-  }
+
+  const deadline = Date.now() + timeoutMs;
+  // Never 0: Playwright reads a zero timeout as "no timeout".
+  const within = (ms: number) => Math.max(1, Math.min(ms, deadline - Date.now()));
+  let lastError: unknown;
+  do {
+    if (await button.count().catch(() => 0) > 0) {
+      // Once a slow modal is up it covers the button, so this click fails and
+      // the frame wait below still picks the modal up.
+      await button.click({ timeout: within(10000) }).catch(error => { lastError = error; });
+      try {
+        return await frameWithTestId(page, 'byline-diagrams', within(15000), installation);
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    await page.waitForTimeout(1000);
+  } while (Date.now() < deadline);
+
+  // Nothing worked: dump what IS in the byline region so the next run is a fix,
+  // not another guess. The URL and the editor-title probe are in the message
+  // because "our item is missing" and "we are not on the page we think we are"
+  // produce the same empty dump. The icon path names each entry's installation.
+  const dump = await page.evaluate(() => {
+    const out: string[] = [];
+    document.querySelectorAll('button, a, [role="button"]').forEach(el => {
+      const t = (el.textContent || '').trim();
+      if (!t || t.length > 40) return;
+      const testid = el.getAttribute('data-testid') || '';
+      const cls = (el.getAttribute('class') || '').slice(0, 60);
+      if (/diagram/i.test(t) || /byline/i.test(testid) || /byline/i.test(cls)) {
+        const icon = el.querySelector('img')?.getAttribute('src') || '';
+        out.push(`<${el.tagName.toLowerCase()} data-testid="${testid}" class="${cls}">${t} icon=${icon}`);
+      }
+    });
+    return out.slice(0, 40);
+  });
+  const inEditor = await page
+    .locator('[data-test-id="editor-title"]')
+    .count()
+    .catch(() => 0);
+  throw new Error(
+    `Could not open the diagrams byline for Forge installation ${path} within ${timeoutMs}ms.\n` +
+      `URL: ${page.url()}\n` +
+      `Confluence editor title present: ${inEditor > 0}\n` +
+      `Byline-ish candidates on the page:\n${dump.join('\n') || '(none found)'}`,
+    { cause: lastError },
+  );
 }
 
 /**

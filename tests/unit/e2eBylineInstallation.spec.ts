@@ -1,5 +1,5 @@
 import type { Frame, Page } from '@playwright/test'
-import { expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createDiagramFromByline, frameWithTestId, openBylineModal } from '../e2e-tests/helpers/byline'
 
 vi.mock('../e2e-tests/helpers/starterGallery', () => ({ dismissStarterGalleryIfPresent: async () => {} }))
@@ -120,4 +120,40 @@ it('still accepts a tunnelled frame, which a local Forge tunnel serves from loca
   } as unknown as Frame
   const page = { frames: () => [tunnelled], waitForTimeout: async () => {} } as unknown as Page
   expect(await frameWithTestId(page, 'send-feedback', 50)).toBe(tunnelled)
+})
+
+/** A page whose byline button mounts before it can respond: early clicks open nothing. */
+function lateByline({ deadClicks, mounted = true }: { deadClicks: number, mounted?: boolean }) {
+  const frames: Frame[] = []
+  const click = vi.fn(async () => {
+    if (click.mock.calls.length > deadClicks) frames.push(forgeFrame('cdn.prod.atlassian-dev.net', 'staging'))
+  })
+  const button = { count: async () => mounted ? 1 : 0, click, filter: () => button }
+  const page = {
+    frames: () => frames,
+    locator: () => button,
+    waitForTimeout: async (ms: number) => { vi.advanceTimersByTime(ms) },
+    url: () => 'https://example.invalid/wiki/pages/1',
+    evaluate: async () => ['<button data-testid="byline-forge-app-button">Diagrams Lite - qa icon=/app/qa/'],
+  } as unknown as Page
+  return { page, click }
+}
+
+describe('openBylineModal on a slow page', () => {
+  beforeEach(() => { vi.useFakeTimers() })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('clicks again when the first click opened no modal', async () => {
+    const { page, click } = lateByline({ deadClicks: 1 })
+    const frame = await openBylineModal(page, 60000)
+    expect(frame.url()).toContain('/app/staging/')
+    expect(click).toHaveBeenCalledTimes(2)
+  })
+
+  it('gives up within the timeout and lists the entries that were on the page', async () => {
+    const { page } = lateByline({ deadClicks: 0, mounted: false })
+    const started = Date.now()
+    await expect(openBylineModal(page, 5000)).rejects.toThrow(/\/app\/staging\/[\s\S]*Diagrams Lite - qa/)
+    expect(Date.now() - started).toBeLessThanOrEqual(6000)
+  })
 })

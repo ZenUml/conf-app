@@ -96,9 +96,15 @@ so launchd does not end it with the sync job:
 
     /usr/bin/python3 -B disk_record.py --free BYTES --at EPOCH_SECONDS
 
-It records folder and database sizes every hour, and at once (adding volume free space, swap, local snapshot
-count and process names) when two readings in a row differ by 1 GB or more. Records hold paths, sizes, times
-and process names only, stay on the Mac in `~/.local/share/remarkable-board/disk-records/` and are removed
-after 7 days. Anything it could not read completely is `incomplete`, never 0. The sync script itself lives
+| When | Record |
+|---|---|
+| Every hour | light: the big databases, `/private/tmp`, `/private/var/folders` |
+| Every 6 hours | full: light plus caches, agent folders, Application Support and Orca worktrees |
+| Two readings in a row differ by 1 GB or more | scene at once (volume free space, swap, local snapshot count, process names, database sizes), then light, then full unless a full record for a change was made in the last 30 minutes |
+
+The scene is noted even while another record is being made. A process that starts and ends between two
+readings is not seen. Records hold paths, sizes, times and process names only, stay on the Mac in
+`~/.local/share/remarkable-board/disk-records/` and are removed after 7 days. Anything it could not read
+completely is `incomplete`, never 0. The sync script itself lives
 only on the Mac.
 

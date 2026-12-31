@@ -29,7 +29,11 @@ class Recording(unittest.TestCase):
         (self.home / "Library/Application Support/com.apple.private").mkdir()
         (self.home / ".codex").mkdir()
         (self.home / ".codex/thread_history_1.sqlite").write_bytes(b"x" * 100)
-        patches = (mock.patch.object(disk_record, "folders", lambda home: [(home / ".codex", False)]),
+        self.tmp, self.var = self.root / "tmp", self.root / "var"
+        self.tmp.mkdir()
+        self.var.mkdir()
+        patches = (mock.patch.object(disk_record, "TMP", self.tmp), mock.patch.object(disk_record, "VAR_FOLDERS", self.var),
+                   mock.patch.object(disk_record, "folders", lambda home: [(home / ".codex", False)]),
                    mock.patch.object(disk_record, "machine", lambda: MACHINE))
         for patch in patches:
             patch.start()
@@ -38,10 +42,14 @@ class Recording(unittest.TestCase):
     def run_reading(self, gb, at):
         return [json.loads(path.read_text()) for path in disk_record.run(self.out, self.home, reading(gb, at))]
 
-    def test_first_reading_records_hourly_without_machine_facts(self):
+    def later(self, seconds, gb, at):
+        with mock.patch.object(disk_record.time, "time", return_value=self.started + seconds):
+            return [(made["trigger"], made["tier"]) for made in self.run_reading(gb, at)]
+
+    def test_first_reading_records_a_full_one_without_a_scene(self):
         (made,) = self.run_reading(80, 1000)
-        self.assertEqual((made["trigger"], made["complete"]), ("hourly", True))
-        self.assertNotIn("machine", made)
+        self.assertEqual((made["trigger"], made["tier"], made["complete"]), ("hourly", "full", True))
+        self.assertNotIn("scene", made)
         self.assertEqual(made["databases"][str(self.home / ".codex/thread_history_1.sqlite")],
                          {"status": "ok", "bytes": 100})
         support = self.home / "Library/Application Support"
@@ -62,24 +70,72 @@ class Recording(unittest.TestCase):
         self.run_reading(80, 1000)
         self.assertEqual(self.run_reading(79.000000001, 1240), [])  # just under 1 GB, hourly not due
         (made,) = self.run_reading(78, 1480)
-        self.assertEqual(made["trigger"], "drop")
-        self.assertEqual(made["machine"], MACHINE)
+        self.assertEqual((made["trigger"], made["tier"]), ("drop", "full"))
+        self.assertEqual(made["scene"]["processes"], MACHINE["processes"])
         self.assertEqual((made["previous_reading"]["sampled_at"], made["reading"]["sampled_at"]), (1240, 1480))
 
     def test_rise_of_exactly_one_gigabyte_records(self):
         self.run_reading(80, 1000)
         (made,) = self.run_reading(81, 1240)
         self.assertEqual(made["trigger"], "rise")
-        self.assertIn("machine", made)
+        self.assertIn("scene", made)
 
     def test_an_old_reading_is_ignored(self):
         self.run_reading(80, 1000)
         self.assertEqual(self.run_reading(10, 900), [])
 
-    def test_hourly_again_after_an_hour(self):
-        self.run_reading(80, 1000)
-        with mock.patch.object(disk_record.time, "time", return_value=time.time() + 3600):
-            self.assertEqual([made["trigger"] for made in self.run_reading(80, 4600)], ["hourly"])
+    def test_light_every_hour_and_full_every_six_hours(self):
+        self.started = time.time()
+        self.assertEqual(self.later(0, 80, 1000), [("hourly", "full")])
+        self.assertEqual(self.later(1800, 80, 2000), [])
+        self.assertEqual(self.later(3600, 80, 3000), [("hourly", "light")])
+        self.assertEqual(self.later(6 * 3600, 80, 4000), [("hourly", "full")])
+
+    def test_a_second_change_within_30_minutes_is_light_only(self):
+        self.started = time.time()
+        self.later(0, 80, 1000)
+        self.assertEqual(self.later(240, 78, 1240), [("drop", "full")])
+        self.assertEqual(self.later(480, 80, 1480), [("rise", "light")])
+        self.assertEqual(self.later(240 + 1800, 78, 1720), [("drop", "full")])
+
+    def test_a_light_record_holds_no_slow_folder(self):
+        self.started = time.time()
+        self.later(0, 80, 1000)
+        with mock.patch.object(disk_record.time, "time", return_value=self.started + 3600):
+            (made,) = self.run_reading(80, 4600)
+        self.assertEqual(sorted(made["folders"]), sorted([str(self.tmp), str(self.var)]))
+        self.assertNotIn("application_support", made)
+        self.assertNotIn("orca_workspaces", made)
+        self.assertIn(str(self.home / ".codex/thread_history_1.sqlite"), made["databases"])
+
+    def test_tmp_and_var_folders_are_listed_and_small_entries_merged(self):
+        user = self.var / "ab/demo-user"
+        for folder in (self.tmp / "demo-big", self.tmp / "demo-small", self.tmp / "demo-tiny",
+                       user / "T/demo-app", user / "T/demo-cache", user / "C", user / "X"):
+            folder.mkdir(parents=True)
+        for big in (self.tmp / "demo-big/data", user / "T/demo-app/data", user / "C/data"):
+            big.write_bytes(b"x" * 8192)
+        with mock.patch.object(disk_record, "SMALL", 4096):
+            (made,) = self.run_reading(80, 1000)
+        self.assertEqual(sorted(made["tmp_children"]),
+                         sorted([disk_record.SMALL_NAME, str(self.tmp / "demo-big")]))
+        self.assertEqual(made["tmp_children"][disk_record.SMALL_NAME]["entries"], 2)
+        self.assertEqual(sorted(made["var_folders"]),
+                         sorted([disk_record.SMALL_NAME, str(user / "C"), str(user / "T")]))  # X is small
+        self.assertEqual(sorted(made["var_temporary"]),
+                         sorted([disk_record.SMALL_NAME, str(user / "T/demo-app")]))
+        self.assertGreaterEqual(made["folders"][str(self.var)]["bytes"], 16384)
+
+    @unittest.skipIf(os.geteuid() == 0, "root reads everything")
+    def test_an_unreadable_entry_is_listed_not_merged(self):
+        locked = self.tmp / "demo-locked"
+        locked.mkdir()
+        locked.chmod(0)
+        self.addCleanup(locked.chmod, 0o700)
+        (made,) = self.run_reading(80, 1000)
+        self.assertEqual(made["tmp_children"][str(locked)]["status"], "incomplete")
+        self.assertNotEqual(made["tmp_children"][str(locked)].get("at_least_bytes"), 0)
+        self.assertEqual(made["folders"][str(self.tmp)]["status"], "incomplete")
 
     def test_a_change_during_a_recording_is_queued_not_lost(self):
         self.run_reading(80, 1000)
@@ -87,6 +143,18 @@ class Recording(unittest.TestCase):
             self.assertTrue(held)
             self.assertEqual(self.run_reading(70, 1240), [])  # at most one recorder
         self.assertEqual([made["trigger"] for made in self.run_reading(70, 1480)], ["drop"])
+
+    def test_scene_is_collected_at_the_drop_even_while_a_recording_runs(self):
+        self.run_reading(80, 1000)
+        drop_time = time.time() + 10
+        with disk_record.Lock(self.out / "record.lock", wait=False):
+            with mock.patch.object(disk_record.time, "time", return_value=drop_time):
+                self.assertEqual(self.run_reading(70, 1240), [])
+        with mock.patch.object(disk_record.time, "time", return_value=drop_time + 500):
+            (made,) = self.run_reading(70, 1480)
+        self.assertEqual(made["scene"]["collected_at"], int(drop_time))
+        self.assertEqual(made["scene"]["processes"], MACHINE["processes"])
+        self.assertEqual(made["scene"]["databases"][str(self.home / ".codex/thread_history_1.sqlite")]["bytes"], 100)
 
     def test_timeout_is_incomplete_never_zero(self):
         walk = disk_record.Walk(time.monotonic() - 1)

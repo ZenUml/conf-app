@@ -2,8 +2,11 @@
 """Record the scene when the Mac's free space changes suddenly. Runs on the Mac, never on the board host.
 
 The Mac sync starts it after each reading has been sent: `disk_record.py --free BYTES --at EPOCH`.
-It writes a record of folder sizes every hour, and at once (with volume free space, swap, local snapshot
-count and process names) when two readings in a row differ by 1 GB or more. It reads only and cleans
+It writes a light record every hour (the big databases, /private/tmp, /private/var/folders) and a full one
+(also caches, agent folders, Application Support, Orca worktrees) every 6 hours. When two readings in a row
+differ by 1 GB or more it notes the scene at once (volume free space, swap, local snapshot count, process
+names, database sizes), then writes a light record and, unless one was made for a change in the last 30
+minutes, the full one. A process that starts and ends between two readings is not seen. It reads only and cleans
 nothing but its own records older than 7 days. A record holds paths, sizes, times and process names:
 never arguments, file contents or environment values. Records stay on the Mac.
 
@@ -27,9 +30,16 @@ from pathlib import Path
 
 GB = 1_000_000_000
 HOURLY_SECONDS = 3600
+FULL_SECONDS = 6 * 3600
+EVENT_FULL_GAP = 1800  # at most one full record for changes in this time
+LIGHT_LIMIT = 60  # cap on the light part; the target is under 30
+SMALL = 50_000_000
+SMALL_NAME = "(under 50 MB)"
 KEEP_SECONDS = 7 * 86400
 TARGET_SECONDS = 120  # one folder
 TOTAL_SECONDS = 900  # one record
+TMP = Path("/private/tmp")
+VAR_FOLDERS = Path("/private/var/folders")
 OUT = Path.home() / ".local/share/remarkable-board/disk-records"
 RECORD_NAME = re.compile(r"^diskrec-(\d{8}T\d{6})Z-(hourly|drop|rise)(-\d+)?\.json(\.tmp)?$")
 
@@ -50,16 +60,15 @@ def databases(home):
 
 def folders(home):
     """(path, skip protected first-level names)"""
-    return [(Path("/private/tmp"), False), (Path("/private/var/folders"), False),
-            (home / "Library/Caches", True), (home / ".codex", False), (home / ".claude", False)]
+    return [(home / "Library/Caches", True), (home / ".codex", False), (home / ".claude", False)]
 
 
 class Walk:
     """Allocated size of a tree. Stays on one volume and follows no symlink."""
 
-    def __init__(self, deadline):
+    def __init__(self, deadline, links=None):
         self.deadline, self.bytes, self.denied, self.failed, self.timed_out = deadline, 0, 0, 0, False
-        self.links = set()
+        self.links = set() if links is None else links
 
     def add(self, info):
         if info.st_nlink > 1 and not stat.S_ISDIR(info.st_mode):
@@ -121,14 +130,105 @@ def result(walk):
     return found
 
 
-def measure(path, end, skip_protected=False):
+def measure(path, end, skip_protected=False, links=None):
     if time.monotonic() >= end:
         return {"status": "incomplete", "reasons": ["timeout"]}
     if not os.path.lexists(path):
         return {"status": "missing"}
-    walk = Walk(min(end, time.monotonic() + TARGET_SECONDS))
+    walk = Walk(min(end, time.monotonic() + TARGET_SECONDS), links)
     walk.tree(path, skip_protected)
     return result(walk)
+
+
+def combine(results):
+    """One size for several; incomplete when any of them is."""
+    size = sum(found.get("bytes", found.get("at_least_bytes", 0)) for found in results)
+    reasons = sorted({reason for found in results for reason in found.get("reasons", ())})
+    if not reasons:
+        return {"status": "ok", "bytes": size}
+    combined = {"status": "incomplete", "reasons": reasons}
+    if size:
+        combined["at_least_bytes"] = size
+    return combined
+
+
+def merge_small(entries):
+    """Put the completely read entries under 50 MB into one. An incomplete one may be large, so it stays."""
+    small = [name for name, found in entries.items() if found["status"] == "ok" and found["bytes"] < SMALL]
+    kept = {name: found for name, found in entries.items() if name not in small}
+    if small:
+        kept[SMALL_NAME] = dict(combine([entries[name] for name in small]), entries=len(small))
+    return kept
+
+
+def children(root, end, links):
+    """Each first-level child of root on the same volume, or None when root cannot be listed."""
+    try:
+        device = os.lstat(root).st_dev
+        names = sorted(os.listdir(root))
+    except FileNotFoundError:
+        return {}
+    except OSError:
+        return None
+    found = {}
+    for name in names:
+        path = root / name
+        try:
+            if os.lstat(path).st_dev != device:
+                continue
+        except OSError:
+            pass  # measure() reports it
+        size = measure(path, end, links=links)
+        if size["status"] != "missing":
+            found[str(path)] = size
+    return found
+
+
+UNLISTED = {"status": "incomplete", "reasons": ["permission"]}
+
+
+def temporary(end):
+    """(total, first-level children) of /private/tmp."""
+    found = children(TMP, end, set())
+    if found is None:
+        return UNLISTED, {}
+    return combine(found.values()), merge_small(found)
+
+
+def var_folders(end):
+    """(total, T C X of each user directory, first-level children of each T) of /private/var/folders."""
+    links, users, inside_t, unlisted = set(), {}, {}, []
+    try:
+        firsts = sorted(os.listdir(VAR_FOLDERS))
+    except OSError:
+        return UNLISTED, {}, {}
+    for first in firsts:
+        try:
+            seconds = sorted(os.listdir(VAR_FOLDERS / first))
+        except NotADirectoryError:
+            continue
+        except OSError:
+            unlisted.append(str(VAR_FOLDERS / first))
+            continue
+        for second in seconds:
+            user = VAR_FOLDERS / first / second
+            try:
+                parts = sorted(os.listdir(user))
+            except OSError:
+                unlisted.append(str(user))
+                continue
+            for part in parts:
+                if part == "T":
+                    inside = children(user / part, end, links)
+                    if inside is None:
+                        users[str(user / part)] = UNLISTED
+                    else:
+                        users[str(user / part)] = combine(inside.values())
+                        inside_t.update(merge_small(inside))
+                else:
+                    users[str(user / part)] = measure(user / part, end, links=links)
+    users.update({path: UNLISTED for path in unlisted})
+    return combine(users.values()), merge_small(users), inside_t
 
 
 def application_support(home, end):
@@ -185,7 +285,7 @@ def database_sizes(home):
 
 def output(*command):
     try:
-        return subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=20,
+        return subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=5,
                               check=True).stdout
     except Exception:
         return None
@@ -222,28 +322,44 @@ def write(path, document):
     os.replace(temporary, path)
 
 
-def record(out, home, trigger, reading, previous=None):
+def scene(home):
+    """What was there at the moment of a change. Quick: no folder is walked."""
+    started, collected = time.monotonic(), int(time.time())
+    found = machine()
+    found.update(collected_at=collected, databases=database_sizes(home),
+                 seconds=round(time.monotonic() - started, 1))
+    return found
+
+
+def record(out, home, job):
     started, clock = time.time(), time.monotonic()
     stamp = datetime.datetime.fromtimestamp(started, datetime.timezone.utc).strftime("%Y%m%dT%H%M%S")
-    path, number = out / f"diskrec-{stamp}Z-{trigger}.json", 1
+    path, number = out / f"diskrec-{stamp}Z-{job['trigger']}.json", 1
     while path.exists():
         number += 1
-        path = out / f"diskrec-{stamp}Z-{trigger}-{number}.json"
-    document = {"trigger": trigger, "started_at": int(started), "reading": reading, "previous_reading": previous,
-                "complete": False, "databases": database_sizes(home), "folders": {}, "application_support": {},
-                "orca_workspaces": {}}
-    if trigger != "hourly":
-        document["machine"] = machine()  # first: process names should be from the moment of the change
+        path = out / f"diskrec-{stamp}Z-{job['trigger']}-{number}.json"
+    document = {"trigger": job["trigger"], "tier": job["tier"], "started_at": int(started), "reading": job["reading"],
+                "previous_reading": job.get("previous"), "complete": False, "databases": database_sizes(home),
+                "folders": {}}
+    if job.get("scene"):
+        document["scene"] = job["scene"]
     write(path, document)
-    end = clock + TOTAL_SECONDS
-    for folder, skip in folders(home):
-        document["folders"][str(folder)] = measure(folder, end, skip)
+    # The light part, for both tiers.
+    end = clock + LIGHT_LIMIT
+    document["folders"][str(TMP)], document["tmp_children"] = temporary(end)
+    write(path, document)
+    total, document["var_folders"], document["var_temporary"] = var_folders(end)
+    document["folders"][str(VAR_FOLDERS)] = total
+    document["light_seconds"] = round(time.monotonic() - clock, 1)
+    write(path, document)
+    if job["tier"] == "full":
+        end = clock + TOTAL_SECONDS
+        for folder, skip in folders(home):
+            document["folders"][str(folder)] = measure(folder, end, skip)
+            write(path, document)
+        document["application_support"] = dict(application_support(home, end))
         write(path, document)
-    for child, size in application_support(home, end):
-        document["application_support"][child] = size
-    write(path, document)
-    for tree, size in worktrees(home, end):  # the slowest, so last
-        document["orca_workspaces"][tree] = size
+        document["orca_workspaces"] = dict(worktrees(home, end))  # the slowest, so last
     document.update(complete=True, seconds=round(time.monotonic() - clock, 1))
     write(path, document)
     return path
@@ -285,8 +401,9 @@ def load_state(out):
         return {}
 
 
-def note_reading(out, reading):
-    """Compare with the reading before it and queue a change, even while another process is recording."""
+def note_reading(out, home, reading):
+    """Compare with the reading before it. On a change, note the scene now and queue it, even while another
+    process is recording."""
     with Lock(out / "state.lock", wait=True):
         state = load_state(out)
         last = state.get("last")
@@ -296,30 +413,40 @@ def note_reading(out, reading):
             change = reading["free_bytes"] - last["free_bytes"]
             if abs(change) >= GB:
                 state.setdefault("pending", []).append(
-                    {"trigger": "drop" if change < 0 else "rise", "reading": reading, "previous": last})
+                    {"trigger": "drop" if change < 0 else "rise", "reading": reading, "previous": last,
+                     "scene": scene(home)})
                 state["pending"] = state["pending"][-10:]
         state["last"] = reading
         write(out / "state.json", state)
 
 
 def take_job(out, now):
-    """The next record to make: a queued change first, else the hourly one when it is due."""
+    """The next record to make: a queued change first, else the full or light one that is due."""
     with Lock(out / "state.lock", wait=True):
         state = load_state(out)
         if state.get("pending"):
             job = state["pending"].pop(0)
-        elif state.get("last") and now - state.get("recorded_at", 0) >= HOURLY_SECONDS - 120:
-            job = {"trigger": "hourly", "reading": state["last"], "previous": None}
+            job["tier"] = "light"
+            if now - state.get("event_full_at", 0) >= EVENT_FULL_GAP:
+                job["tier"], state["event_full_at"] = "full", now
+        elif not state.get("last"):
+            return None
+        elif now - state.get("full_at", 0) >= FULL_SECONDS - 120:
+            job = {"trigger": "hourly", "tier": "full", "reading": state["last"]}
+        elif now - state.get("recorded_at", 0) >= HOURLY_SECONDS - 120:
+            job = {"trigger": "hourly", "tier": "light", "reading": state["last"]}
         else:
             return None
-        state["recorded_at"] = now  # every record holds the sizes, so it also counts as the hourly one
+        state["recorded_at"] = now  # every record holds the light part
+        if job["tier"] == "full":
+            state["full_at"] = now
         write(out / "state.json", state)
         return job
 
 
 def run(out, home, reading):
     out.mkdir(mode=0o700, parents=True, exist_ok=True)
-    note_reading(out, reading)
+    note_reading(out, home, reading)
     with Lock(out / "record.lock", wait=False) as free:
         if not free:
             return []  # the running recorder takes what was queued
@@ -330,7 +457,7 @@ def run(out, home, reading):
             if not job:
                 break
             signal.alarm(TOTAL_SECONDS + 120)  # last resort for a call that never returns
-            made.append(record(out, home, job["trigger"], job["reading"], job["previous"]))
+            made.append(record(out, home, job))
             signal.alarm(0)
         return made
 

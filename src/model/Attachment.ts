@@ -14,7 +14,7 @@ import { trackAnalyticsEvent } from '@/utils/analytics/trackAnalyticsEvent';
 import { errorMessage } from '@/lib/errors.js';
 import type { Surface } from '@/utils/analytics/catalog';
 import { currentMermaidBackup } from '@/lib/mermaidBackup';
-import { describePngStateFailure, readPngState, writePngState } from '@/lib/pngExportState.js';
+import { describePngStateFailure, pngStateDenial, readPngState, writePngState } from '@/lib/pngExportState.js';
 import { legacyMacroUuid } from '@/lib/legacyMacroUuid.js';
 import { isLegacyRestoredOnThisPage } from '@/utils/legacyBackupEligibility';
 import { rateLimitCooldownRemainingMs, startRateLimitCooldown } from '@/utils/attachment/rateLimitCooldown';
@@ -32,6 +32,9 @@ async function recordPngState(
   surface: 'editor' | 'viewer' = 'viewer',
   startAttempt = false,
   expectedVersion?: number | null,
+  // Telemetry only: which write a 401/403 refused, and a look at the record
+  // this write replaces (see pngStateDenial).
+  extra: { deniedKind?: 'create' | 'update'; onPrevious?: (value: unknown) => void } = {},
 ): Promise<'written' | 'superseded' | 'unavailable'> {
   try {
   const { requestConfluence } = await import('@forge/bridge');
@@ -54,6 +57,7 @@ async function recordPngState(
     }),
     {
       pageId, customContentId, state, attemptId, startedAt, contentHash, attachmentId, startAttempt, expectedVersion,
+      deniedKind: extra.deniedKind, onPrevious: extra.onPrevious,
       // The editor's save blocks on this write under a 6s cap that must also
       // cover the PNG capture, so it gets no conflict-retry time beyond one request.
       ...(surface === 'editor' ? { deadlineMs: 1500 } : {}),
@@ -69,6 +73,20 @@ async function recordPngState(
     console.warn('PNG export state write failed:', error);
     return 'unavailable';
   }
+}
+
+/**
+ * `attachment_upload_succeeded` properties when the PNG state remembered an
+ * earlier 401/403: the write that finally landed after a refusal. These events
+ * are sent at rate 1 (eventSampling.ts sampleRateOverrideFor).
+ */
+function recoveryProps(denial: ReturnType<typeof pngStateDenial>): Record<string, string | number> {
+  if (!denial) return {};
+  return {
+    recovered_from_state: 'upload_denied',
+    recovered_after_ms: Math.max(0, Date.now() - denial.deniedAt),
+    denied_operation: denial.deniedKind ?? 'unknown',
+  };
 }
 
 // ============================================================================
@@ -1284,6 +1302,9 @@ async function createAttachmentIfContentChanged(
   // Mixpanel instead of only recoverable by count-matching against
   // `attachment_upload_app_fallback_started` at 10% sampling (#392).
   const writeProgress: AttachmentWriteProgress = {};
+  // The write this attempt makes (new attachment or new version), for the
+  // denial kind a 401/403 records in the PNG state.
+  let uploadIsUpdate: boolean | undefined;
   const pngAttemptId = crypto.randomUUID();
   const pngStartedAt = Date.now();
   let pngAttemptStarted = false;
@@ -1323,9 +1344,13 @@ async function createAttachmentIfContentChanged(
         return;
       }
       const mermaidBackfill = diagramType === 'mermaid' && !opts?.fromSave;
+      // An earlier 401/403 this PNG still remembers. If this attempt lands, the
+      // success event says so and how long the backup was missing or stale.
+      let previousDenial: ReturnType<typeof pngStateDenial> = null;
       const beginAttempt = async (expectedVersion?: number | null) => {
         const result = await recordPngState(attachmentPageId, macroCustomContentId, 'generating',
-          pngAttemptId, pngStartedAt, hash, undefined, opts?.fromSave ? 'editor' : 'viewer', true, expectedVersion);
+          pngAttemptId, pngStartedAt, hash, undefined, opts?.fromSave ? 'editor' : 'viewer', true, expectedVersion,
+          { onPrevious: (value) => { previousDenial = pngStateDenial(value) ?? previousDenial; } });
         pngAttemptStarted = result === 'written';
         return result;
       };
@@ -1335,6 +1360,7 @@ async function createAttachmentIfContentChanged(
       const identifier = identifierOverride ?? await getIdentifier();
       const attachmentName = attachmentNameByIdentifier(identifier!);
       let target = uploadTargetFor(pageId, attachment || undefined);
+      uploadIsUpdate = target.isUpdate;
 
       trackEvent('version:' + target.versionNumber, 'upload_attachment', 'export', ctx);
 
@@ -1381,6 +1407,7 @@ async function createAttachmentIfContentChanged(
         if (latest && (latest.comment === effectiveHash || !attachment
           || latest.id !== attachment.id || latest.version?.number !== attachment.version?.number)) return;
         target = uploadTargetFor(pageId, latest || undefined);
+        uploadIsUpdate = target.isUpdate;
         // A read-only viewer can still use the app fallback. Only an
         // observed competing claim invalidates the attachment snapshot.
         if (await beginAttempt(claim.expectedVersion) === 'superseded') return;
@@ -1425,6 +1452,7 @@ async function createAttachmentIfContentChanged(
         ...(skippedDuplicate ? { skipped_duplicate: true } : {}),
         ...(writeProgress.lookupHttpStatus !== undefined ? { lookup_http_status: writeProgress.lookupHttpStatus } : {}),
         ...(opts?.fromSave ? { from_save: true } : {}),
+        ...recoveryProps(previousDenial),
       });
       await recordPngState(pageId, macroCustomContentId, 'ready', pngAttemptId,
         pngStartedAt, hash, attachmentMeta.attachmentId, opts?.fromSave ? 'editor' : 'viewer');
@@ -1533,7 +1561,8 @@ async function createAttachmentIfContentChanged(
     }
     if (pngAttemptStarted) await recordPngState(attachmentPageId, macroCustomContentId,
       !pngCaptureCompleted ? 'generation_failed' : httpStatus === 401 || httpStatus === 403 ? 'upload_denied' : 'upload_failed',
-      pngAttemptId, pngStartedAt, hash, undefined, opts?.fromSave ? 'editor' : 'viewer');
+      pngAttemptId, pngStartedAt, hash, undefined, opts?.fromSave ? 'editor' : 'viewer', false, undefined,
+      uploadIsUpdate === undefined ? {} : { deniedKind: uploadIsUpdate ? 'update' : 'create' });
     // The function still throws (callers wrap this in try/catch already), but we
     // now record the failure with full join-key context so it can be correlated
     // with the backend `macro_export_failed` event.

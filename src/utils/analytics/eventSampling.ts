@@ -783,6 +783,19 @@ function baseSampleRateFor(name: string, now: number): number {
   return currentRate;
 }
 
+/**
+ * Occurrences of a sampled name that are sent at full rate, decided by their
+ * properties. `attachment_upload_succeeded` is 1% in the budget window, which
+ * would leave a handful of the uploads that land after an earlier 401/403
+ * (`recovered_from_state`). Those are bounded by the refusals that precede
+ * them: about 100 to 200 a week in December 2026 (save-time and view-time
+ * upload_denied together), so under 1,000 events a month.
+ */
+export function sampleRateOverrideFor(name: string, props?: Record<string, unknown>): number | undefined {
+  if (name === "attachment_upload_succeeded" && props?.recovered_from_state) return 1;
+  return undefined;
+}
+
 export interface SampleDecision {
   /** Whether to emit this occurrence. */
   keep: boolean;
@@ -798,8 +811,9 @@ export function decideSample(
   name: string,
   rng: () => number = Math.random,
   now = Date.now(),
+  props?: Record<string, unknown>,
 ): SampleDecision {
-  const rate = sampleRateFor(name, now);
+  const rate = sampleRateOverrideFor(name, props) ?? sampleRateFor(name, now);
   if (rate >= 1) return { keep: true, rate: 1 };
   if (rate <= 0) return { keep: false, rate: 0 };
   return { keep: rng() < rate, rate };

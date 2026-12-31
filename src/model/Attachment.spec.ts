@@ -2188,6 +2188,52 @@ describe('Attachment', () => {
         );
       });
 
+      it('marks the upload that lands after a remembered 401/403 and says how long after', async () => {
+        vi.mocked(captureBlob).mockResolvedValue(new Blob(['test'], { type: 'image/png' }));
+        mockApWrapper.getAttachmentsV2.mockResolvedValue([]);
+        mockForgeRequest.mockResolvedValue({});
+        const deniedAt = Date.now() - 2 * 3_600_000;
+        // Written by a release before lastDenied*: the state alone says denied.
+        let property: any = {
+          schemaVersion: 1, pageId: 'page-123', customContentId: 'saved-id-999', state: 'upload_denied',
+          attemptId: 'attempt-old', startedAt: deniedAt - 1000, updatedAt: deniedAt,
+        };
+        let version = 1;
+        mockRequestConfluence.mockImplementation(async (url: string, opts: any) => {
+          if (String(url).includes('/api/v2/pages/') && String(url).includes('/properties')) {
+            if (opts.method === 'GET') return {
+              ok: true, status: 200, json: async () => ({ results: [{ id: 'property-1', version: { number: version }, value: property }] }),
+            };
+            property = JSON.parse(opts.body).value;
+            version++;
+            return { ok: true, status: 200, json: async () => ({}) };
+          }
+          return { ok: true, status: 200, text: vi.fn().mockResolvedValue(JSON.stringify({ results: [{ id: 'att-saved-1' }] })) };
+        });
+
+        await createAttachmentIfContentChanged('test content', 'sequence', { customContentId: 'saved-id-999' });
+
+        const succeeded = mockTrackEvent.mock.calls.find((c: unknown[]) => c[1] === 'attachment_upload_succeeded');
+        expect(succeeded?.[3]).toMatchObject({ recovered_from_state: 'upload_denied', denied_operation: 'unknown' });
+        expect(succeeded?.[3].recovered_after_ms).toBeGreaterThanOrEqual(2 * 3_600_000);
+        expect(property).toMatchObject({ state: 'ready' });
+        expect(property).not.toHaveProperty('lastDeniedAt');
+      });
+
+      it('sends no recovery marker on an ordinary upload', async () => {
+        vi.mocked(captureBlob).mockResolvedValue(new Blob(['test'], { type: 'image/png' }));
+        mockApWrapper.getAttachmentsV2.mockResolvedValue([]);
+        mockForgeRequest.mockResolvedValue({});
+        mockRequestConfluence.mockResolvedValue({
+          ok: true, status: 200, text: vi.fn().mockResolvedValue(JSON.stringify({ results: [{ id: 'att-saved-1' }] })),
+        });
+
+        await createAttachmentIfContentChanged('test content', 'sequence', { customContentId: 'saved-id-999' });
+
+        const succeeded = mockTrackEvent.mock.calls.find((c: unknown[]) => c[1] === 'attachment_upload_succeeded');
+        expect(succeeded?.[3]).not.toHaveProperty('recovered_from_state');
+      });
+
       it('routes save-time uploads through the async backend and emits attachment_upload_queued', async () => {
         // perf/publish-async-backup: fromSave no longer blocks on the user-side
         // POST + PUT. It hands the PNG to /forge-upload-attachment in async mode;
@@ -2242,7 +2288,8 @@ describe('Attachment', () => {
           customContentId: 'saved-id-1000', fromSave: true,
         })).rejects.toMatchObject({ status: 403 });
 
-        expect(property).toMatchObject({ state: 'upload_denied', customContentId: 'saved-id-1000' });
+        expect(property).toMatchObject({ state: 'upload_denied', customContentId: 'saved-id-1000', lastDeniedKind: 'create' });
+        expect(property.lastDeniedAt).toEqual(expect.any(Number));
         expect(mockTrackEvent).toHaveBeenCalledWith(
           'http_403', 'attachment_upload_failed', 'export', expect.objectContaining({ http_status: 403 }),
         );

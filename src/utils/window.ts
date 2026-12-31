@@ -119,7 +119,7 @@ export async function _awaitableTrackEvent(
   // Preview and CI builds stop a few names in every category (eventSampling.ts).
   if (isStoppedInPreviewBuild(action)) return;
   if (isBrowserAnalyticsMuted(forgeGlobal.forgeContext?.environmentType)) return;
-  const sample = category === 'error' ? { keep: true, rate: 1 } : decideSample(action);
+  const sample = category === 'error' ? { keep: true, rate: 1 } : decideSample(action, Math.random, Date.now(), resetEventDetails);
   if (!sample.keep) return;
   try {
     initMixpanel();

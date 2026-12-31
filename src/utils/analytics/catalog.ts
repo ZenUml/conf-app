@@ -1771,6 +1771,12 @@ export type AnalyticsEventName =
   // denominator; every queued event should be followed by exactly one of
   // these. `failure_stage` splits WHERE the server-side write died
   // (read_check / upload / properties_put / handler_error).
+  // `_failed` with event_label `app_not_permitted` (was `http_403` before the
+  // release of this label): Confluence refused the app's own write with a
+  // PermissionException; `denied_operation` says create or update (only a
+  // refused update leaves an older PNG for exports). `_succeeded` with
+  // `recovered_from_state: 'upload_denied'` is a write that landed after such a
+  // refusal; `recovered_after_ms` is how long after.
   | "attachment_upload_async_succeeded"
   | "attachment_upload_async_failed"
   // The async counterpart of `attachment_upload_skipped`: the save-time write

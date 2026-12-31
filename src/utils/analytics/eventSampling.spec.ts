@@ -344,6 +344,14 @@ describe("eventSampling", () => {
       }
       expect(kept).toBe(10); // values 0.00..0.09 → keep
     });
+
+    it("sends an attachment_upload_succeeded that lands after a refusal at full rate", () => {
+      const inBudget = Date.parse("2026-12-31T00:00:00Z");
+      expect(decideSample("attachment_upload_succeeded", () => 0.5, inBudget).keep).toBe(false);
+      expect(decideSample("attachment_upload_succeeded", () => 0.999, inBudget, { recovered_from_state: "upload_denied" }))
+        .toEqual({ keep: true, rate: 1 });
+      expect(decideSample("upload_attachment", () => 0.5, inBudget, { recovered_from_state: "upload_denied" }).keep).toBe(false);
+    });
   });
 
   it("every configured rate is within [0, 1]", () => {

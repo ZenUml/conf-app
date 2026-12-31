@@ -8,7 +8,7 @@ import { requireForgeUserToken } from "./utils/forgeUserToken";
 import { mixpanelTrack } from "./service/mixpanelService";
 import { getAtlassianInstanceClientDomain } from "./utils/dbUtils";
 import type { D1Database } from "@cloudflare/workers-types";
-import { describePngStateFailure, writePngState } from "../src/lib/pngExportState.js";
+import { describePngStateFailure, pngStateDenial, writePngState } from "../src/lib/pngExportState.js";
 import { decideDecemberEmergencySample } from "../src/lib/decemberEmergencySampling.js";
 
 // ---------------------------------------------------------------------------
@@ -167,6 +167,22 @@ function extractConfluenceMessage(body: string): string {
 }
 
 /**
+ * Confluence refused the app's own attachment write with a PermissionException:
+ * the app account lacks attachment permission in that space or behind a page
+ * restriction. Which write it refused, from the message: a new attachment
+ * ("User not permitted to create attachments for content: …") or a new
+ * version ("You do not have permission to update this Attachment"). Only a
+ * refused update leaves an older PNG in place for exports to show.
+ */
+export function appPermissionDenial(result: UploadResult): 'create' | 'update' | 'unknown' | null {
+  if (result.ok || result.status !== 403 || result.stage !== 'upload') return null;
+  if (!/PermissionException/.test(result.body)) return null;
+  if (/not permitted to create attachment/i.test(result.body)) return 'create';
+  if (/permission to update/i.test(result.body)) return 'update';
+  return 'unknown';
+}
+
+/**
  * Pick the event name and label for an async outcome.
  *
  * The interesting case is a 404 from the upload leg. The sync path already
@@ -193,6 +209,9 @@ function classifyAsyncOutcome(
   result: UploadResult,
 ): { event: 'attachment_upload_async_succeeded' | 'attachment_upload_async_failed' | 'attachment_upload_async_skipped'; label: string } {
   if (result.ok) return { event: 'attachment_upload_async_succeeded', label: 'succeeded' };
+  // Still a failure (no PNG was written), but a permission gap on the
+  // customer's side, not a fault in the write. Was `http_403` before.
+  if (appPermissionDenial(result)) return { event: 'attachment_upload_async_failed', label: 'app_not_permitted' };
   if (result.status === 404 && result.stage === 'upload') {
     if (result.pageStatus && result.pageStatus !== 'current') {
       return { event: 'attachment_upload_async_skipped', label: 'page_not_published' };
@@ -223,6 +242,8 @@ async function reportAsyncOutcome(
   forgeContext: ForgeRequestData['forgeContext'],
   params: { pageId: string; attachmentName: string; contentType: string },
   result: UploadResult,
+  // The 401/403 the PNG state remembered before this write (pngStateDenial).
+  previousDenial: ReturnType<typeof pngStateDenial> = null,
 ): Promise<void> {
   const token = env?.MIXPANEL_TOKEN;
   if (!token) return; // not configured (local dev / tests) — nothing to report to
@@ -239,6 +260,7 @@ async function reportAsyncOutcome(
     }
 
     const outcome = classifyAsyncOutcome(result);
+    const deniedOperation = appPermissionDenial(result);
 
     await mixpanelTrack(
       {
@@ -258,8 +280,16 @@ async function reportAsyncOutcome(
         from_save: true,
         lookup_http_status: result.lookupStatus,
         ...(result.ok
-          ? { attachment_id: result.attachmentId, version_number: result.versionNumber }
+          ? {
+              attachment_id: result.attachmentId, version_number: result.versionNumber,
+              ...(previousDenial ? {
+                recovered_from_state: 'upload_denied',
+                recovered_after_ms: Math.max(0, Date.now() - previousDenial.deniedAt),
+                denied_operation: previousDenial.deniedKind ?? 'unknown',
+              } : {}),
+            }
           : {
+              ...(deniedOperation ? { denied_operation: deniedOperation } : {}),
               http_status: result.status,
               failure_stage: result.stage,
               // The Confluence `message`, not the envelope that used to eat the
@@ -631,6 +661,7 @@ export const onRequest = async ({
         attachmentName: params.attachmentName,
         contentType,
       };
+      let previousDenial: ReturnType<typeof pngStateDenial> = null;
       const recordTerminalState = async (r: UploadResult) => {
         if (contentType !== 'image/png' || typeof pngAttemptId !== 'string' || !/^[\w-]{8,80}$/.test(pngAttemptId)) return;
         // A failed user read-check never authorizes an app-token page write.
@@ -653,6 +684,8 @@ export const onRequest = async ({
             pageId: String(pageId), customContentId, state, attemptId: pngAttemptId,
             startedAt: Date.now(), contentHash: String(hash),
             ...(r.ok ? { attachmentId: r.attachmentId } : {}),
+            deniedKind: appPermissionDenial(r) ?? undefined,
+            onPrevious: (value: unknown) => { previousDenial = pngStateDenial(value); },
           }, (operation: string, error: unknown) => {
             console.warn(`forge-upload-attachment: PNG state ${operation} failed`, error);
             propertyFailures.push({ operation, error });
@@ -692,7 +725,7 @@ export const onRequest = async ({
           // The client is gone by now, so this is the ONLY place the outcome
           // can be recorded (#392).
           await recordTerminalState(r);
-          await reportAsyncOutcome(env, data.forgeContext, reportParams, r);
+          await reportAsyncOutcome(env, data.forgeContext, reportParams, r, previousDenial);
         })
         .catch(async (e) => {
           console.error('forge-upload-attachment[async]: handler error', e);

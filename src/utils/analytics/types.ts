@@ -651,6 +651,12 @@ export type AnalyticsProperties = {
   attachment_name?: string;
   /** Sorted key names (never values) of a macro config with no customContentId, on macro_export_failed `missing_custom_content_id`. */
   macro_config_keys?: string;
+  /**
+   * macro_export_failed with no customContentId: 'empty' = a config object with
+   * no key of ours (failure_reason `empty_macro_config`), 'absent' = no config
+   * object, 'present' = keys but no id (both `missing_custom_content_id`).
+   */
+  macro_config_state?: 'absent' | 'empty' | 'present';
   // Load-failed recovery panel — "Try again" (load_failed_retry_clicked /
   // load_failed_retry_resolved). `retry_attempt` counts retries of the SAME
   // macro inside one browser session and starts at 1; it survives the reload
@@ -1871,6 +1877,18 @@ export type AnalyticsProperties = {
   suppressed_count?: number;
   denied_age_ms?: number;
   denial_memoized?: boolean;
+  // A PNG backup write refused with 401/403 and the write that later landed.
+  // attachment_upload_async_failed `app_not_permitted`: which write Confluence
+  // refused the app ('create' a new attachment, 'update' a new version of an
+  // existing one — only that leaves an older PNG for exports to show).
+  // attachment_upload_succeeded / attachment_upload_async_succeeded: set only
+  // when the PNG state (src/lib/pngExportState.js) remembered a refusal;
+  // `recovered_after_ms` is the time from that refusal to this write, and
+  // `denied_operation` is 'unknown' when the refusal predates the field.
+  // Browser `attachment_upload_succeeded` carrying it is sent at rate 1.
+  denied_operation?: 'create' | 'update' | 'unknown';
+  recovered_from_state?: 'upload_denied';
+  recovered_after_ms?: number;
   // load_custom_content_v2_missing: why the custom content could not be
   // loaded. `load_status` is 'not_found' only for an all-404 NOT_FOUND
   // envelope (the case that triggers recovery), else 'other_error';

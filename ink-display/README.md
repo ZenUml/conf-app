@@ -88,3 +88,23 @@ Keep the current installed plists as rollback copies.
 Do not remove the former checkout while the Kindle job or its worktrees use it.
 
 See `board/DESIGN.md` for section contracts.
+
+## Mac disk recorder (not enabled by this repository)
+
+`board/disk_record.py` runs on the Mac. The Mac sync starts it after each reading is sent, in its own session
+so launchd does not end it with the sync job:
+
+    /usr/bin/python3 -B disk_record.py --free BYTES --at EPOCH_SECONDS
+
+| When | Record |
+|---|---|
+| Every hour | light: the big databases, `/private/tmp`, `/private/var/folders` |
+| Every 6 hours | full: light plus caches, agent folders, Application Support and Orca worktrees |
+| Two readings in a row differ by 1 GB or more | scene at once (volume free space, swap, local snapshot count, process names as the kernel holds them (16 characters), database sizes), then light, then full unless a full record for a change was made in the last 30 minutes |
+
+The scene is noted even while another record is being made. A process that starts and ends between two
+readings is not seen. Records hold paths, sizes, times and process names only, stay on the Mac in
+`~/.local/share/remarkable-board/disk-records/` and are removed after 7 days. Anything it could not read
+completely is `incomplete`, never 0. The sync script itself lives
+only on the Mac.
+

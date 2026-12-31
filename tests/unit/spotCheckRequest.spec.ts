@@ -4,7 +4,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { SPOT_APPS, checkRows, parseRequest, passed, playwrightArgs, summary } from '../e2e-tests/spot/request.mjs';
+import { SPOT_APPS, checkRows, parseRequest, passed, prBuildVersion, playwrightArgs, summary } from '../e2e-tests/spot/request.mjs';
 import { APP_PROFILES } from '../e2e-tests/config/apps';
 
 const cwd = resolve(__dirname, '../e2e-tests');
@@ -25,6 +25,28 @@ describe('spot check request', () => {
     expect(parseRequest({ app: 'zenuml-full@stg', expectedVersion: ci }).expectedVersion).toBe(ci);
     expect(() => parseRequest({ ...request, expectedVersion: 'v2026.12.302338-full' })).toThrow(/is for full/);
     expect(() => parseRequest({ ...request, expectedVersion: '' })).toThrow(/must look like/);
+  });
+
+  it('names a PR build by the PR number and its head commit', () => {
+    const head = 'b'.repeat(40), repository = 'o/r';
+    const pr = { state: 'open', head: { sha: head, repo: { full_name: repository } } };
+    expect(prBuildVersion(pr, { repository, number: '12' })).toBe(`pr-12-${head}`);
+    // A given version is checked as given: the run then fails when the site loads another commit.
+    const other = `pr-12-${'c'.repeat(40)}`;
+    expect(prBuildVersion(pr, { repository, number: '12', expected: other })).toBe(other);
+    expect(parseRequest({ app: 'zenuml-lite@pr', expectedVersion: other }).prNumber).toBe('12');
+    expect(() => prBuildVersion(pr, { repository, number: '12', expected: `pr-13-${head}` })).toThrow(/PR 12/);
+    expect(() => parseRequest({ app: 'zenuml-lite@pr', expectedVersion: `ci-${head}-lite` })).toThrow(/pr-<number>/);
+    expect(() => parseRequest({ ...request, expectedVersion: `pr-12-${head}` })).toThrow(/must look like/);
+  });
+
+  it('refuses a fork, a closed PR and anything but a PR number', () => {
+    const repository = 'o/r';
+    const pr = { state: 'open', head: { sha: 'b'.repeat(40), repo: { full_name: repository } } };
+    expect(() => prBuildVersion({ ...pr, head: { ...pr.head, repo: { full_name: 'fork/r' } } }, { repository, number: '12' })).toThrow(/fork/);
+    expect(() => prBuildVersion({ ...pr, head: { ...pr.head, repo: null } }, { repository, number: '12' })).toThrow(/fork/);
+    expect(() => prBuildVersion({ ...pr, state: 'closed' }, { repository, number: '12' })).toThrow(/open/);
+    for (const number of ['', '0', '1 2', '1;id', '../1']) expect(() => prBuildVersion(pr, { repository, number }), number).toThrow(/PR number/);
   });
 
   it('takes a spec file name or a tag, never a path, an option or shell text', () => {

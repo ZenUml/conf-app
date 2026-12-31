@@ -34,6 +34,8 @@ FULL_SECONDS = 6 * 3600
 EVENT_FULL_GAP = 1800  # at most one full record for changes in this time
 LIGHT_LIMIT = 60  # cap on the light part; the target is under 30
 SMALL = 50_000_000
+SCENE_SECONDS = 60  # last resort for noting a change
+FUTURE = 3600  # a stored reading this far ahead of a new one is wrong
 SMALL_NAME = "(under 50 MB)"
 KEEP_SECONDS = 7 * 86400
 TARGET_SECONDS = 120  # one folder
@@ -133,11 +135,24 @@ def result(walk):
 def measure(path, end, skip_protected=False, links=None):
     if time.monotonic() >= end:
         return {"status": "incomplete", "reasons": ["timeout"]}
-    if not os.path.lexists(path):
+    try:
+        os.lstat(path)
+    except FileNotFoundError:
         return {"status": "missing"}
+    except PermissionError:
+        return {"status": "incomplete", "reasons": ["permission"]}
+    except OSError:
+        return {"status": "incomplete", "reasons": ["error"]}
     walk = Walk(min(end, time.monotonic() + TARGET_SECONDS), links)
     walk.tree(path, skip_protected)
     return result(walk)
+
+
+def measure_named(path, end, skip_protected=False):
+    """A folder we name ourselves. A symlink there may lead anywhere, so it is reported and not followed."""
+    if os.path.islink(path):
+        return {"status": "incomplete", "reasons": ["symlink"]}
+    return measure(path, end, skip_protected)
 
 
 def combine(results):
@@ -259,6 +274,9 @@ def worktrees(home, end):
         yield str(root), {"status": "incomplete", "reasons": ["permission"]}
         return
     for repo in repos:
+        if os.path.islink(root / repo):
+            yield str(root / repo), {"status": "incomplete", "reasons": ["symlink"]}
+            continue
         try:
             names = sorted(os.listdir(root / repo))
         except NotADirectoryError:
@@ -267,7 +285,7 @@ def worktrees(home, end):
             yield str(root / repo), {"status": "incomplete", "reasons": ["permission"]}
             continue
         for name in names:
-            yield str(root / repo / name), measure(root / repo / name, end)
+            yield str(root / repo / name), measure_named(root / repo / name, end)
 
 
 def database_sizes(home):
@@ -308,8 +326,8 @@ def machine():
     text = output("/usr/bin/tmutil", "listlocalsnapshots", "/System/Volumes/Data")
     if text is not None:
         snapshots = sum(line.startswith("com.apple.") for line in text.splitlines())
-    # -c prints the executable name only; -o comm= asks for no arguments.
-    text = output("/bin/ps", "-A", "-c", "-o", "comm=")
+    # ucomm is the kernel's name of the executable. comm can show a process title that holds arguments.
+    text = output("/bin/ps", "-A", "-o", "ucomm=")
     if text:
         processes = dict(sorted(collections.Counter(line.strip() for line in text.splitlines() if line.strip()).items()))
     return {"volume_free_bytes": volumes, "swap_bytes": swap, "local_snapshots": snapshots, "processes": processes}
@@ -331,7 +349,8 @@ def scene(home):
     return found
 
 
-def record(out, home, job):
+def record(out, home, job, written=lambda: None):
+    """Write one record. `written` is called once the record first exists on disk."""
     started, clock = time.time(), time.monotonic()
     stamp = datetime.datetime.fromtimestamp(started, datetime.timezone.utc).strftime("%Y%m%dT%H%M%S")
     path, number = out / f"diskrec-{stamp}Z-{job['trigger']}.json", 1
@@ -344,6 +363,7 @@ def record(out, home, job):
     if job.get("scene"):
         document["scene"] = job["scene"]
     write(path, document)
+    written()
     # The light part, for both tiers.
     end = clock + LIGHT_LIMIT
     document["folders"][str(TMP)], document["tmp_children"] = temporary(end)
@@ -355,7 +375,7 @@ def record(out, home, job):
     if job["tier"] == "full":
         end = clock + TOTAL_SECONDS
         for folder, skip in folders(home):
-            document["folders"][str(folder)] = measure(folder, end, skip)
+            document["folders"][str(folder)] = measure_named(folder, end, skip)
             write(path, document)
         document["application_support"] = dict(application_support(home, end))
         write(path, document)
@@ -371,9 +391,12 @@ def clean(out, now):
         match = RECORD_NAME.match(entry.name)
         if not match or not entry.is_file(follow_symlinks=False):
             continue
-        made = datetime.datetime.strptime(match.group(1), "%Y%m%dT%H%M%S").replace(tzinfo=datetime.timezone.utc)
-        if now - made.timestamp() > KEEP_SECONDS:
-            os.unlink(entry.path)
+        try:
+            made = datetime.datetime.strptime(match.group(1), "%Y%m%dT%H%M%S").replace(tzinfo=datetime.timezone.utc)
+            if now - made.timestamp() > KEEP_SECONDS:
+                os.unlink(entry.path)
+        except (ValueError, OSError):
+            continue  # one bad file must not stop recording
 
 
 class Lock:
@@ -407,6 +430,8 @@ def note_reading(out, home, reading):
     with Lock(out / "state.lock", wait=True):
         state = load_state(out)
         last = state.get("last")
+        if last and last["sampled_at"] - reading["sampled_at"] > FUTURE:
+            last = None
         if last and reading["sampled_at"] <= last["sampled_at"]:
             return
         if last:
@@ -421,45 +446,57 @@ def note_reading(out, home, reading):
 
 
 def take_job(out, now):
-    """The next record to make: a queued change first, else the full or light one that is due."""
+    """The next record to make: a queued change first, else the full or light one that is due.
+    Nothing is changed until commit_job(), so a record that cannot be written is tried again."""
     with Lock(out / "state.lock", wait=True):
         state = load_state(out)
-        if state.get("pending"):
-            job = state["pending"].pop(0)
-            job["tier"] = "light"
-            if now - state.get("event_full_at", 0) >= EVENT_FULL_GAP:
-                job["tier"], state["event_full_at"] = "full", now
-        elif not state.get("last"):
-            return None
-        elif now - state.get("full_at", 0) >= FULL_SECONDS - 120:
-            job = {"trigger": "hourly", "tier": "full", "reading": state["last"]}
-        elif now - state.get("recorded_at", 0) >= HOURLY_SECONDS - 120:
-            job = {"trigger": "hourly", "tier": "light", "reading": state["last"]}
-        else:
-            return None
+    if state.get("pending"):
+        job = dict(state["pending"][0], queued=True)
+        job["tier"] = "full" if now - state.get("event_full_at", 0) >= EVENT_FULL_GAP else "light"
+    elif not state.get("last"):
+        return None
+    elif now - state.get("full_at", 0) >= FULL_SECONDS - 120:
+        job = {"trigger": "hourly", "tier": "full", "reading": state["last"]}
+    elif now - state.get("recorded_at", 0) >= HOURLY_SECONDS - 120:
+        job = {"trigger": "hourly", "tier": "light", "reading": state["last"]}
+    else:
+        return None
+    return job
+
+
+def commit_job(out, job, now):
+    with Lock(out / "state.lock", wait=True):
+        state = load_state(out)
+        if job.get("queued"):
+            state["pending"] = [other for other in state.get("pending", []) if other["reading"] != job["reading"]]
+            if job["tier"] == "full":
+                state["event_full_at"] = now
         state["recorded_at"] = now  # every record holds the light part
         if job["tier"] == "full":
             state["full_at"] = now
         write(out / "state.json", state)
-        return job
 
 
 def run(out, home, reading):
     out.mkdir(mode=0o700, parents=True, exist_ok=True)
-    note_reading(out, home, reading)
-    with Lock(out / "record.lock", wait=False) as free:
-        if not free:
-            return []  # the running recorder takes what was queued
-        clean(out, time.time())
-        made = []
-        while len(made) < 3:
-            job = take_job(out, time.time())
-            if not job:
-                break
-            signal.alarm(TOTAL_SECONDS + 120)  # last resort for a call that never returns
-            made.append(record(out, home, job))
-            signal.alarm(0)
-        return made
+    try:
+        signal.alarm(SCENE_SECONDS)
+        note_reading(out, home, reading)
+        with Lock(out / "record.lock", wait=False) as free:
+            if not free:
+                return []  # the running recorder takes what was queued
+            clean(out, time.time())
+            made = []
+            while len(made) < 3:
+                now = time.time()
+                job = take_job(out, now)
+                if not job:
+                    break
+                signal.alarm(TOTAL_SECONDS + 120)  # last resort for a call that never returns
+                made.append(record(out, home, job, lambda: commit_job(out, job, now)))
+            return made
+    finally:
+        signal.alarm(0)
 
 
 def main(argv=None):

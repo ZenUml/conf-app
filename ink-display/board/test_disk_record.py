@@ -1,7 +1,10 @@
 """The Mac's disk recorder. Only temporary directories are walked; the machine commands are faked."""
 import datetime
+import errno
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -157,6 +160,66 @@ class Recording(unittest.TestCase):
         self.assertEqual(made["scene"]["processes"], MACHINE["processes"])
         self.assertEqual(made["scene"]["databases"][str(self.home / ".codex/thread_history_1.sqlite")]["bytes"], 100)
 
+    def test_a_change_is_kept_when_its_record_cannot_be_written(self):
+        self.run_reading(80, 1000)
+        real = disk_record.write
+
+        def full_disk(path, document):
+            if path.name.startswith("diskrec-"):
+                raise OSError(errno.ENOSPC, "no space")
+            real(path, document)
+
+        with mock.patch.object(disk_record, "write", full_disk):
+            self.assertRaises(OSError, self.run_reading, 70, 1240)
+        (made,) = self.run_reading(70, 1480)
+        self.assertEqual((made["trigger"], made["tier"], made["reading"]["sampled_at"]), ("drop", "full", 1240))
+        self.assertEqual(self.run_reading(70, 1720), [])
+
+    def test_noting_a_scene_is_bounded_by_an_alarm(self):
+        order = []
+        self.run_reading(80, 1000)
+        with mock.patch.object(disk_record.signal, "alarm", lambda seconds: order.append(seconds)), \
+                mock.patch.object(disk_record, "machine", lambda: order.append("scene") or dict(MACHINE)):
+            self.run_reading(70, 1240)
+        self.assertGreater(order[0], 0)
+        self.assertLess(order.index(order[0]), order.index("scene"))
+        self.assertEqual(order[-1], 0)
+
+    def test_a_reading_from_the_future_does_not_stop_detection(self):
+        self.run_reading(80, 10**10)
+        self.run_reading(80, 1000)
+        self.assertEqual([made["trigger"] for made in self.run_reading(70, 1240)], ["drop"])
+
+    def test_a_bad_record_name_does_not_stop_cleanup(self):
+        self.out.mkdir()
+        (self.out / "diskrec-20261399T000000Z-drop.json").write_text("x")
+        (self.out / "diskrec-20200101T000000Z-drop.json").write_text("x")
+        disk_record.clean(self.out, time.time())
+        self.assertEqual(os.listdir(self.out), ["diskrec-20261399T000000Z-drop.json"])
+
+    @unittest.skipIf(os.geteuid() == 0, "root reads everything")
+    def test_an_entry_that_cannot_be_entered_is_not_missing_or_zero(self):
+        closed = self.tmp / "demo-closed"
+        closed.mkdir()
+        (closed / "data").write_bytes(b"x" * 8192)
+        closed.chmod(0o400)  # listable, not searchable
+        self.addCleanup(closed.chmod, 0o700)
+        found = disk_record.measure(closed / "data", time.monotonic() + 60)
+        self.assertEqual((found["status"], found["reasons"]), ("incomplete", ["permission"]))
+        self.assertEqual(disk_record.children(closed, time.monotonic() + 60, set())[str(closed / "data")], found)
+
+    def test_a_symlinked_target_is_neither_followed_nor_sized(self):
+        outside = self.root / "outside"
+        (outside / "tree").mkdir(parents=True)
+        (self.home / "orca/workspaces").mkdir(parents=True)
+        (self.home / "orca/workspaces/demo-repo").symlink_to(outside)
+        (self.home / ".claude").symlink_to(outside)
+        with mock.patch.object(disk_record, "folders", lambda home: [(home / ".claude", False)]):
+            (made,) = self.run_reading(80, 1000)
+        link = {"status": "incomplete", "reasons": ["symlink"]}
+        self.assertEqual(made["folders"][str(self.home / ".claude")], link)
+        self.assertEqual(made["orca_workspaces"], {str(self.home / "orca/workspaces/demo-repo"): link})
+
     def test_timeout_is_incomplete_never_zero(self):
         walk = disk_record.Walk(time.monotonic() - 1)
         walk.tree(self.home)
@@ -205,6 +268,16 @@ class Recording(unittest.TestCase):
 
 
 class Machine(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "darwin", "the Mac's ps and df")
+    def test_a_process_title_with_an_argument_is_not_recorded(self):
+        child = subprocess.Popen(["/bin/bash", "-c", 'exec -a "demo tool --token=FAKEVALUE" /bin/sleep 30'])
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        time.sleep(1)
+        processes = disk_record.machine()["processes"]
+        self.assertIn("sleep", processes)
+        self.assertNotIn("FAKEVALUE", json.dumps(processes))
+
     def test_only_names_are_asked_for_and_failures_are_null_not_zero(self):
         commands = []
 
@@ -215,7 +288,7 @@ class Machine(unittest.TestCase):
         with mock.patch.object(disk_record, "output", fake):
             found = disk_record.machine()
         self.assertEqual(set(found.values()), {None})
-        self.assertIn(("/bin/ps", "-A", "-c", "-o", "comm="), commands)
+        self.assertIn(("/bin/ps", "-A", "-o", "ucomm="), commands)
 
 
 if __name__ == "__main__":

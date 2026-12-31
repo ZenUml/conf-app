@@ -134,25 +134,27 @@ gh workflow run spot-check-cloud.yml --ref main \
   -f app=zenuml-lite@prod -f expected-version=v2026.12.302338-lite -f spec=view-and-edit.spec.ts
 ```
 
-- `app`: `zenuml-lite|zenuml-full|diagramly` `@stg|@prod`. `spec`: a file in `spot/`, a tag such as `@view-edit`, or empty for all. `expected-version`: the release tag, or `ci-<sha>-<variant>` on staging. The run fails before any check when the loaded macro reports another version.
+- `app`: `zenuml-lite|zenuml-full|diagramly` `@stg|@prod`, or `zenuml-lite@pr` (see below). `spec`: a file in `spot/`, a tag such as `@view-edit`, or empty for all. `expected-version`: the release tag, or `ci-<sha>-<variant>` on staging. The run fails before any check when the loaded macro reports another version.
 - For a new check, copy `spot/view-and-edit.spec.ts`. One test per planned assertion; screenshots through `spot/fixture.ts`.
 - The job summary has one PASS/FAIL row per check. Screenshots and video (also of passing checks) are in the `spot-media-<attempt>` artifact; see below. Traces and reports stay sealed with `E2E_ARTIFACT_KEY` ([e2e-artifacts](../../../docs/ops/e2e-artifacts.md)). If you did not open the media, say the screenshots were not reviewed.
 - A production run writes test pages on our own site and takes turns with the production smoke.
 
-### Check a branch before merge
+### Check a PR's build before merge
 
-Add the spec to `tests/e2e-tests/spot/` on the branch, push, and run it against a staging site:
+Every same-repository PR that can change the app has its own Lite environment `pr-<N>` on whimet6 (`PR dev environment` workflow). Its build reports `pr-<N>-<head commit>`, and no other PR deploys to it. Wait for `Deploy: PR dev environment` on the current head, then:
 
 ```bash
 gh workflow run spot-check-cloud.yml --ref <branch> \
-  -f app=zenuml-lite@stg -f expected-version=ci-<main sha>-lite -f spec=<name>.spec.ts
+  -f app=zenuml-lite@pr -f pr-number=<N> -f spec=<name>.spec.ts
 ```
 
-`--ref` selects the workflow and the checks, not the app under test. **A run can only verify the version that the staging site has deployed at that moment.** The version step logs `Expected X, loaded Y` and stops before any check when they differ.
+The expected version is the PR's head commit at the start of the run; the version step fails before any check when the environment has another build. A new push waits until the check ends. `--ref` selects the workflow and the checks, so put a new spec on the PR branch; its code runs with the robot login, so read a branch before you run it.
 
-- After a `main` build, staging reports `ci-<main sha>-<variant>`. That does not contain the branch's app changes.
-- A manual `Staging Deploy` from a branch replaces the shared staging site, and the build reports the latest release tag (`v…-<variant>`), so the version step cannot tell it from that release. Record the deploy run next to the result.
-- The PR validation deploy uses a separate PR site, which the `app` profiles do not include.
+Limits: Lite only. The environment has the PR's front end and Forge code, not its Cloudflare backend (`functions/`): it calls the `main` staging backend. A PR that changes only `functions/`, `tests/`, `docs/` or most of `scripts/` gets no environment. A fork or closed PR is refused.
+
+### Check on staging
+
+A run against `@stg` verifies only the version that the staging site has deployed at that moment: after a `main` build that is `ci-<main sha>-<variant>`, which does not contain a branch's app changes.
 
 ### Open the screenshots and video
 

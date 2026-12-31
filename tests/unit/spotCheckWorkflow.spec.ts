@@ -16,7 +16,22 @@ describe('cloud spot check workflow', () => {
     expect(Object.keys(spot.on ?? spot[String(true)])).toEqual(['workflow_dispatch']);
     const { inputs } = (spot.on ?? spot[String(true)]).workflow_dispatch;
     expect(inputs.app.options.sort()).toEqual(Object.keys(SPOT_APPS).sort());
-    expect(inputs['expected-version'].required).toBe(true);
+  });
+
+  it('gives no secret to a run before the request is checked, which refuses forks', () => {
+    const { validate, auth, spot: check } = spot.jobs;
+    expect(JSON.stringify(validate)).not.toContain('secrets.');
+    expect(validate.permissions).toEqual({ contents: 'read', 'pull-requests': 'read' });
+    expect(auth.needs).toBe('validate');
+    expect(check.needs).toEqual(['validate', 'auth']);
+  });
+
+  it('holds the PR environment against a new deploy of the same PR', () => {
+    const deploy = load('pr-dev-environment.yml').concurrency;
+    expect(deploy.group).toBe('pr-dev-environment-${{ github.event.pull_request.number }}');
+    expect(spot.concurrency.group).toContain("format('pr-dev-environment-{0}', inputs.pr-number)");
+    // With the default queue, a newly queued run cancels the one that waits.
+    expect(deploy.queue).toBe('max');
   });
 
   it('puts no expression into shell text', () => {

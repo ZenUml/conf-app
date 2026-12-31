@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -103,6 +103,64 @@ test('without a key nothing is written and the message names the cause', () => {
     assert.equal(run(['require-key'], { E2E_ARTIFACT_KEY: key }).code, 1);
   }
   assert.equal(run(['require-key']).code, 0);
+});
+
+const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+const WEBM = Buffer.from('1a45dfa3a34286810142f7810142f281', 'hex');
+const pair = dir => {
+  const names = { private: join(dir, 'private/spot.key'), public: join(dir, 'spot.pub') };
+  const result = run(['keygen', '--private-key', names.private, '--out', names.public]);
+  assert.equal(result.code, 0, result.output);
+  assert.doesNotMatch(result.output, /PRIVATE KEY/);
+  return names;
+};
+
+test('media sealed to a public key opens only with its private key', () => {
+  const dir = folder(), keys = pair(dir), other = pair(folder()), sealed = join(dir, 'out/media.enc');
+  write(dir, 'media/a.png', PNG);
+  write(dir, 'media/one/video.webm', WEBM);
+  const made = run(['seal', '--public-key', keys.public, '--out', sealed, join(dir, 'media')], { E2E_ARTIFACT_KEY: '' });
+  assert.equal(made.code, 0, made.output);
+  assert.equal(run(['check', join(dir, 'out')]).code, 0);
+  assert.equal(readFileSync(sealed).includes('video.webm'), false);
+  const opened = run(['open', '--private-key', keys.private, '--out', join(dir, 'opened'), sealed], { E2E_ARTIFACT_KEY: '' });
+  assert.equal(opened.code, 0, opened.output);
+  assert.deepEqual(readFileSync(join(dir, 'opened/one/video.webm')), WEBM);
+  const bytes = readFileSync(sealed);
+  const changed = at => { const copy = Buffer.from(bytes); copy[at] ^= 1; return copy; };
+  const attempts = [[bytes, other.private], [changed(20), keys.private], [changed(bytes.length - 30), keys.private], [bytes.subarray(0, 100), keys.private]];
+  attempts.forEach(([content, key], index) => {
+    const out = join(dir, `bad-${index}`);
+    const result = run(['open', '--private-key', key, '--out', out, write(dir, `bad-${index}.enc`, content)]);
+    assert.equal(result.code, 1, `attempt ${index}`);
+    assert.equal(existsSync(out), false, `attempt ${index}`);
+  });
+});
+
+test('media sealing refuses anything that is not a png or webm', () => {
+  const dir = folder(), keys = pair(dir);
+  const cases = { 'trace.zip': 'PK', 'auth-state-example.json': state, 'report.html': '<html>', 'renamed.png': state, 'renamed.webm': gzipSync(state) };
+  for (const [name, content] of Object.entries(cases)) {
+    const media = folder(), out = join(dir, `${name}.enc`);
+    write(media, 'ok.png', PNG);
+    write(media, `nested/${name}`, content);
+    const result = run(['seal', '--public-key', keys.public, '--out', out, media]);
+    assert.equal(result.code, 1, name);
+    assert.match(result.output, /only png and webm/, name);
+    assert.equal(existsSync(out), false, name);
+  }
+  const linked = folder();
+  symlinkSync(write(dir, 'elsewhere.png', PNG), join(linked, 'link.png'));
+  assert.equal(run(['seal', '--public-key', keys.public, '--out', join(dir, 'link.enc'), linked]).code, 1);
+});
+
+test('keygen keeps an existing private key, readable by its owner only', () => {
+  const dir = folder(), keys = pair(dir), before = readFileSync(keys.private);
+  assert.equal(statSync(keys.private).mode & 0o777, 0o600);
+  const publicKey = readFileSync(keys.public);
+  assert.equal(run(['keygen', '--private-key', keys.private, '--out', keys.public]).code, 0);
+  assert.deepEqual(readFileSync(keys.private), before);
+  assert.deepEqual(readFileSync(keys.public), publicKey);
 });
 
 test('a wrong key, a changed byte or a cut file opens nothing', () => {

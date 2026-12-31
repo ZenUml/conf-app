@@ -3,6 +3,7 @@ blob-report/
 test-results/
 screenshots/
 auth-state.json
+spot-media/
 .api-lock
 test-pages.json
 smoke-test-result-*.png

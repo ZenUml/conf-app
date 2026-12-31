@@ -17,6 +17,11 @@ step reads each uploaded file and stops the upload when it finds login state.
 `blob-report-preview` and `export-modal-report` come from jobs that get no
 credentials and use a local dev server.
 
+The cloud spot check also uploads `spot-media-*`: screenshots and video only,
+sealed to the public key `scripts/ci/spot-evidence.pub`, so that
+`E2E_ARTIFACT_KEY` is not needed to read them. How to open:
+[spot-check skill](../../.claude/skills/spot-check/SKILL.md#open-the-screenshots-and-video).
+
 ## Read a report on your computer
 
 ```sh

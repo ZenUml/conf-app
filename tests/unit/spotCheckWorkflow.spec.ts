@@ -25,8 +25,16 @@ describe('cloud spot check workflow', () => {
 
   it('uploads only sealed files', () => {
     const uploads = steps.filter((step) => step.uses?.startsWith('actions/upload-artifact@'));
-    expect(uploads.map((step) => step.with.path)).toEqual(['sealed/']);
+    expect(uploads.map((step) => step.with.path)).toEqual(['sealed/', 'sealed-media/']);
     expect(uploads[0].if).toContain("steps.sealed.outcome == 'success'");
+    expect(uploads[1].if).toContain("steps.media.outcome == 'success'");
+  });
+
+  it('checks the media for login state, then seals it to the public key', () => {
+    const run: string = steps.find((step) => step.id === 'media').run;
+    expect(run).toContain('check --optional --state tests/e2e-tests tests/e2e-tests/spot-media');
+    expect(run).toContain('seal --optional --public-key scripts/ci/spot-evidence.pub');
+    expect(JSON.stringify(steps.find((step) => step.id === 'media').env)).not.toContain('E2E_ARTIFACT_KEY');
   });
 
   it('takes turns with the production smoke on the one robot account', () => {

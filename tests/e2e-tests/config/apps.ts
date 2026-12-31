@@ -162,7 +162,7 @@ export const APP_PROFILES: Record<string, AppProfile> = {
   'zenuml-lite@pr': {
     id: 'zenuml-lite@pr',
     domain: 'whimet6.atlassian.net',
-    spaceKey: 'SD',
+    spaceKey: 'WHIMET6',
     // Test pages are made through the API, which needs no parent page.
     parentPageId: '',
     parentPageName: '',

@@ -109,6 +109,12 @@ class Recording(unittest.TestCase):
         self.assertEqual(self.later(3600, 80, 4000), [("hourly", "light")])
         self.assertEqual(self.later(3600 - 60, 80, 5000), [])  # a small correction brings nothing forward
 
+    def test_a_clock_set_back_does_not_pause_light_records_alone(self):
+        self.started = time.time()
+        self.later(0, 80, 1000)
+        self.assertEqual(self.later(3600, 80, 2000), [("hourly", "light")])
+        self.assertEqual(self.later(1000, 80, 3000), [("hourly", "light")])  # only the light time is ahead
+
     def test_a_clock_set_back_does_not_hold_back_the_full_record_of_a_change(self):
         self.started = time.time()
         self.later(10 * 86400, 80, 1000)

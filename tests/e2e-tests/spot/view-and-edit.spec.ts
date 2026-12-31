@@ -31,7 +31,8 @@ test.describe('Existing diagram', { tag: ['@view-edit'] }, () => {
     await editor.locator('.cm-content[contenteditable="true"]').first().click();
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.insertText(`title Spot check ${stamp}\nClient->Server: ${message}`);
-    await expect(editor.getByText(message).last()).toBeVisible({ timeout: TIMEOUTS.FRAME_LOAD });
+    // The preview pane only: the code editor on the left holds the same text.
+    await expect(editor.locator('#workspace-right').getByText(message).first()).toBeVisible({ timeout: TIMEOUTS.FRAME_LOAD });
     await screenshot(page, '02-edited');
     await clickEditorPublish(page);
     await expectModalClosed(page, 'edit', TIMEOUTS.FRAME_LOAD);

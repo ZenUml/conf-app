@@ -81,3 +81,10 @@ it('reports UUID generation failure without calling the server or marking an att
     expect(welcomeAttemptState(member)).toBe('available')
   } finally { uuid.mockRestore() }
 })
+
+it('passes on only well-formed second reads of the claim', async () => {
+  remote.mockResolvedValue({ claimed: false, reason: 'claim_failed', WELCOME_READ_RETRIES: ['full_status:none', 'other:second', 7] })
+  const note = vi.fn()
+  expect(await requestWelcomeClaim(member, note)).toBe('claim_failed')
+  expect(note).toHaveBeenCalledExactlyOnceWith(['claim_full_status:none'])
+})

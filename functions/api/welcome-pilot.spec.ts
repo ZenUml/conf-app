@@ -183,6 +183,7 @@ describe('Lite welcome pilot endpoint', () => {
       await pending
       expect(await result.mock.calls[0][0].json()).toEqual({
         survey: null, WELCOME_SKIP: { assignment: welcome, reason: 'pilot_verification_timeout', pending: ['exemptions'] },
+        WELCOME_READ_RETRIES: ['exemptions:none'],
       })
       expect(db.prepare('SELECT COUNT(*) AS n FROM LiteWelcomeClaim').get()?.n).toBe(0)
     } finally {
@@ -224,6 +225,99 @@ describe('Lite welcome pilot endpoint', () => {
     beforeEach(() => { vi.useFakeTimers() })
     afterEach(() => { vi.useRealTimers() })
 
+    describe('and only the first attempt hangs', () => {
+      /** `hung` attempts never settle; later ones run normally. */
+      function stuck(read: typeof reads[number], hung = 1) {
+        const ctx = context()
+        const attempts = vi.fn()
+        const get = ctx.env.KV_FEATURE_FLAGS.get
+        const key = read === 'first_touch' ? 'insert-hint:site:example' : 'PAYWALL_EXEMPTIONS'
+        const take = <T>(run: () => Promise<T>) => {
+          attempts()
+          return attempts.mock.calls.length <= hung ? new Promise<T>(() => {}) : run()
+        }
+        if (read !== 'full_status') ctx.env.KV_FEATURE_FLAGS.get = name => name === key ? take(() => get(name)) : get(name)
+        else {
+          const prepare = ctx.env.DB.prepare
+          ctx.env.DB.prepare = sql => {
+            const statement = prepare(sql)
+            if (!sql.includes('FROM ForgeInstallation') || sql.includes('INSERT')) return statement
+            return { bind: (...values) => ({ ...statement.bind(...values), first: () => take(statement.bind(...values).first) }) }
+          }
+        }
+        return { ctx, attempts }
+      }
+      async function claimAt(ctx: ReturnType<typeof context>) {
+        const response = Promise.resolve(onRequestPost(ctx as never))
+        await vi.advanceTimersByTimeAsync(5000)
+        return (await response).json()
+      }
+      const claims = () => db.prepare('SELECT COUNT(*) AS n FROM LiteWelcomeClaim').get()?.n
+
+      it.each(reads)('offers the welcome from the second %s read', async read => {
+        const { ctx, attempts } = stuck(read)
+        const { at, body } = await lookupAt(ctx)
+        expect({ at, pilot: body.WELCOME_PILOT, retries: body.WELCOME_READ_RETRIES })
+          .toEqual({ at: 600, pilot: welcome, retries: [`${read}:second`] })
+        expect(attempts).toHaveBeenCalledTimes(2)
+      })
+
+      it.each(reads)('claims once from the second %s read', async read => {
+        const { ctx, attempts } = stuck(read)
+        const writes = vi.spyOn(ctx.env.DB, 'prepare')
+        expect(await claimAt(ctx)).toEqual({ claimed: true, WELCOME_READ_RETRIES: [`${read}:second`] })
+        expect(attempts).toHaveBeenCalledTimes(2)
+        expect(writes.mock.calls.filter(([sql]) => sql.includes('INSERT'))).toHaveLength(1)
+        expect(claims()).toBe(1)
+      })
+
+      it.each(reads)('never sends a third %s read and ends at the deadline', async read => {
+        const { ctx, attempts } = stuck(read, 2)
+        const { at, body } = await lookupAt(ctx)
+        expect({ at, skip: body.WELCOME_SKIP, pilot: body.WELCOME_PILOT, retries: body.WELCOME_READ_RETRIES }).toEqual({
+          at: 1800, skip: { assignment: welcome, reason: 'pilot_verification_timeout', pending: [read] },
+          pilot: undefined, retries: [`${read}:none`],
+        })
+        expect(attempts).toHaveBeenCalledTimes(2)
+      })
+
+      it.each([welcome, { ...welcome, arm: 'control' }])('keeps a Full site out of the $arm group', async assignment => {
+        kv.set('welcome:pilot:v1:example', JSON.stringify(assignment))
+        db.prepare('INSERT INTO ForgeInstallation VALUES (?, ?, ?)').run('site-a', 'd9e4002b-120b-426b-834b-402a4a5adce7', '2020-01-01')
+        const { body } = await lookupAt(stuck('full_status').ctx)
+        expect(body).toMatchObject({ WELCOME_SKIP: { reason: 'pilot_full_installed' } })
+        expect(body).not.toHaveProperty('WELCOME_PILOT')
+        expect(await claimAt(stuck('full_status').ctx)).toMatchObject({ claimed: false, reason: 'pilot_full_installed' })
+        expect(claims()).toBe(0)
+      })
+
+      it('waits for the other attempt when the first Full status read fails late', async () => {
+        const ctx = context()
+        const prepare = ctx.env.DB.prepare
+        let attempt = 0
+        ctx.env.DB.prepare = sql => {
+          if (!sql.includes('FROM ForgeInstallation')) return prepare(sql)
+          return { bind: () => ({ first: () => ++attempt === 1
+            ? new Promise((_, reject) => setTimeout(() => reject(new Error('D1 unavailable')), 700))
+            : after(300, null) }) } as never
+        }
+        const { at, body } = await lookupAt(ctx)
+        expect({ at, pilot: body.WELCOME_PILOT, retries: body.WELCOME_READ_RETRIES })
+          .toEqual({ at: 900, pilot: welcome, retries: ['full_status:second'] })
+      })
+
+      it('does not offer when both Full status attempts fail', async () => {
+        const ctx = context()
+        const prepare = ctx.env.DB.prepare
+        ctx.env.DB.prepare = sql => sql.includes('FROM ForgeInstallation')
+          ? { bind: () => ({ first: () => new Promise((_, reject) => setTimeout(() => reject(new Error('down')), 700)) }) } as never
+          : prepare(sql)
+        const { at, body } = await lookupAt(ctx)
+        expect({ at, reason: body.WELCOME_SKIP?.reason, pilot: body.WELCOME_PILOT, retries: body.WELCOME_READ_RETRIES })
+          .toEqual({ at: 1300, reason: 'pilot_verification_failed', pilot: undefined, retries: ['full_status:none'] })
+      })
+    })
+
     it.each(reads)('offers the welcome when the %s read takes 700 ms', async read => {
       expect(await lookupAt(slow(read, 700))).toMatchObject({ at: 700, body: { survey: null, WELCOME_PILOT: welcome } })
     })
@@ -232,7 +326,7 @@ describe('Lite welcome pilot endpoint', () => {
     it.each([welcome, control])('returns the $arm result when the Full status read takes 1500 ms', async assignment => {
       kv.set('welcome:pilot:v1:example', JSON.stringify(assignment))
       expect(await lookupAt(slow('full_status', 1500))).toEqual({ at: 1500, body: {
-        survey: null, WELCOME_PILOT: assignment, WELCOME_FULL_STATUS_MS: 1500,
+        survey: null, WELCOME_PILOT: assignment, WELCOME_FULL_STATUS_MS: 1500, WELCOME_READ_RETRIES: ['full_status:first'],
       } })
     })
 
@@ -240,6 +334,7 @@ describe('Lite welcome pilot endpoint', () => {
       db.prepare('INSERT INTO ForgeInstallation VALUES (?, ?, ?)').run('site-a', 'd9e4002b-120b-426b-834b-402a4a5adce7', '2020-01-01')
       expect(await lookupAt(slow('full_status', 1500))).toEqual({ at: 1500, body: {
         survey: null, WELCOME_SKIP: { assignment: welcome, reason: 'pilot_full_installed' }, WELCOME_FULL_STATUS_MS: 1500,
+        WELCOME_READ_RETRIES: ['full_status:first'],
       } })
     })
 

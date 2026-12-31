@@ -1,7 +1,7 @@
 import type { ForgeRequestContext, ForgeRequestData } from '../utils/authenticate';
 import { json } from '../OkResponse';
 import { isUuid } from '../utils/ids';
-import { liteMember, readAssignment, readPilot, type VerificationProbe, type WelcomeEnv } from '../service/welcomePilot';
+import { liteMember, readAssignment, readPilot, readRetries, type VerificationProbe, type WelcomeEnv } from '../service/welcomePilot';
 import { hasForgeUserToken } from '../utils/forgeUserToken';
 import { withDeadline } from '../../src/lib/withTimeout';
 
@@ -124,7 +124,8 @@ export const onRequestGet: PagesFunction<Env, string, ForgeRequestData> = async 
         ...(pilot === 'pilot_verification_timeout' ? { pending: [...probe.pending] } : {}),
       },
     } : {};
-    return json({ ...diagnostics, ...(pilot && typeof pilot === 'object' && { WELCOME_PILOT: pilot }),
+    const retries = record && typeof record === 'object' ? readRetries(probe) : undefined;
+    return json({ ...diagnostics, ...(retries && { WELCOME_READ_RETRIES: retries }), ...(pilot && typeof pilot === 'object' && { WELCOME_PILOT: pilot }),
       ...(record && typeof record === 'object' && probe.fullStatusMs !== undefined
         && { WELCOME_FULL_STATUS_MS: probe.fullStatusMs }), survey: survey ? {
       uuid: survey.uuid,

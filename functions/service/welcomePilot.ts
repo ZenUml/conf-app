@@ -12,6 +12,8 @@ export interface WelcomeEnv {
 
 const LITE_APP_ID = '8ad26115-211f-4216-971b-0540f606303d'
 const DAY_MS = 86_400_000
+// A single read can hang while the others answer. Finished Full status reads stay under this.
+const SECOND_READ_MS = 600
 
 function siteSubdomain(siteUrl?: string): string | undefined {
   if (!siteUrl) return undefined
@@ -36,13 +38,54 @@ export async function readAssignment(env: WelcomeEnv, fit: ForgeRequestContext) 
     ? { site, pilot, firstTouchWaivedFor: value.first_touch_waived_for as unknown } : null
 }
 
+/**
+ * A read still unanswered after SECOND_READ_MS is sent once more, and the first good
+ * answer wins. A failure before that is the result, as is a failure of both.
+ * Reads only: never pass a write.
+ */
+function readTwiceIfSlow<T>(
+  read: () => Promise<T>, good: (value: T) => boolean, note: (winner: 'first' | 'second' | 'none') => void,
+): Promise<T> {
+  return new Promise((resolve, reject) => {
+    let open = 0
+    let sentTwice = false
+    let done = false
+    const finish = (winner: 'first' | 'second' | 'none') => {
+      done = true
+      clearTimeout(timer)
+      if (sentTwice) note(winner)
+    }
+    const send = (attempt: 'first' | 'second') => {
+      open++
+      read().then(value => {
+        open--
+        if (done || (!good(value) && open)) return
+        finish(good(value) ? attempt : 'none')
+        resolve(value)
+      }, error => {
+        open--
+        if (done || open) return
+        finish('none')
+        reject(error)
+      })
+    }
+    const timer = setTimeout(() => { sentTwice = true; note('none'); send('second') }, SECOND_READ_MS)
+    send('first')
+  })
+}
+
 /** Filled while verification runs, for the lookup's diagnostics. */
 export interface VerificationProbe {
   /** Reads still in flight. */
   pending: Set<VerificationRead>
   /** Set only once the Full status read has finished. */
   fullStatusMs?: number
+  /** Reads sent a second time, and which attempt answered. */
+  secondReads?: Partial<Record<VerificationRead, 'first' | 'second' | 'none'>>
 }
+
+export const readRetries = ({ secondReads }: VerificationProbe) =>
+  secondReads && Object.entries(secondReads).map(([read, winner]) => `${read}:${winner}`)
 
 export async function readPilot(
   env: WelcomeEnv, fit: ForgeRequestContext & { cloudId: string },
@@ -55,18 +98,19 @@ export async function readPilot(
   // cohort assignment. Recheck the first-touch record on every admission.
   // A Full installation can outlive the trial window. Suppress even an old
   // installation (including a possible uninstall) or an unknown decision.
-  const track = <T>(name: VerificationRead, work: Promise<T>) => {
+  const track = <T>(name: VerificationRead, read: () => Promise<T>, good: (value: T) => boolean = () => true) => {
     const started = Date.now()
     probe.pending.add(name)
-    return work.finally(() => {
+    return readTwiceIfSlow(read, good, winner => { (probe.secondReads ??= {})[name] = winner }).finally(() => {
       probe.pending.delete(name)
       if (name === 'full_status') probe.fullStatusMs = Date.now() - started
     })
   }
   const [auto, exemptions, full] = await Promise.all([
-    track('first_touch', env.KV_FEATURE_FLAGS.get(insertHintAutoKey(site))),
-    track('exemptions', env.KV_FEATURE_FLAGS.get('PAYWALL_EXEMPTIONS')),
-    track('full_status', readFullStatus(env.DB, fit.cloudId)),
+    track('first_touch', () => env.KV_FEATURE_FLAGS.get(insertHintAutoKey(site))),
+    track('exemptions', () => env.KV_FEATURE_FLAGS.get('PAYWALL_EXEMPTIONS')),
+    // readFullStatus reports an error as 'unknown', so that is not an answer.
+    track('full_status', () => readFullStatus(env.DB, fit.cloudId), status => status !== 'unknown'),
   ])
   if (full === 'unknown') return 'pilot_verification_failed'
   // The owner can waive an absent record for a site installed before these

@@ -15,6 +15,15 @@ export const claimRejectionReasons = [
 export const verificationReads = ['first_touch', 'exemptions', 'full_status'] as const
 export type VerificationRead = typeof verificationReads[number]
 
+/** A verification read sent a second time, and which attempt answered. `claim_` marks the recheck before opening. */
+export type ReadRetry = `${'' | 'claim_'}${VerificationRead}:${'first' | 'second' | 'none'}`
+const retry = new RegExp(`^(${verificationReads.join('|')}):(first|second|none)$`)
+
+export function parseReadRetries(value: unknown, prefix: '' | 'claim_' = ''): ReadRetry[] | undefined {
+  const found = Array.isArray(value) ? value.filter(item => typeof item === 'string' && retry.test(item)) : []
+  return found.length ? found.map(item => `${prefix}${item}` as ReadRetry) : undefined
+}
+
 export type PilotLookupSkipReason = typeof pilotLookupSkipReasons[number]
 export type PilotVerificationResult = typeof pilotIneligibleReasons[number] | 'pilot_verification_failed'
 
@@ -39,4 +48,6 @@ export type WelcomeSkipReason =
   | 'page_background_before_open' | 'modal_open_failed' | 'modal_context_invalid'
   | 'modal_render_failed' | 'modal_closed_before_shown'
 
-export type ReportWelcomeSkip = (reason: WelcomeSkipReason, pendingReads?: VerificationRead[]) => false
+export type ReportWelcomeSkip = (
+  reason: WelcomeSkipReason, pendingReads?: VerificationRead[], claimRetries?: ReadRetry[],
+) => false

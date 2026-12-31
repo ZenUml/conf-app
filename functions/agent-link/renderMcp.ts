@@ -55,11 +55,12 @@ import { mixpanelImportServiceEvents, type MixpanelPropertyValue } from '../serv
 import {
   MCP_SERVER_VERSION as RENDER_SERVER_VERSION,
   SESSION_HEADER,
+  clientInfoFromMeta,
   clientInfoFromSessionId,
   clientInfoOf,
   countryOf,
   hashSessionId,
-  isInternalProbe,
+  internalProbeProps,
   isKnownBot,
   isTimeout,
   mintSessionId,
@@ -134,15 +135,17 @@ type RenderEventName = 'agent_link_mcp_initialized' | 'agent_link_mcp_tool_calle
  * Count an event that could not be sent because the request carried no
  * session id of ours (a client that skipped `initialize` or drops the header).
  * One row per UTC day and event in McpRenderUntracked, so the gap is
- * measurable instead of hidden under a shared constant distinct_id.
+ * measurable instead of hidden under a shared constant distinct_id. Our own
+ * calls are counted under `<event>:internal`, so a query on the event's name
+ * reads everyone else's; the two rows together are the total.
  */
-async function countUntracked(env: RenderEnv, event: RenderEventName, nowMs: number): Promise<void> {
+async function countUntracked(env: RenderEnv, event: RenderEventName, internal: boolean, nowMs: number): Promise<void> {
   if (!env.DB) return;
   try {
     await env.DB.prepare(
       `INSERT INTO McpRenderUntracked (day, event, count) VALUES (?1, ?2, 1)
        ON CONFLICT(day, event) DO UPDATE SET count = count + 1`,
-    ).bind(new Date(nowMs).toISOString().slice(0, 10), event).run();
+    ).bind(new Date(nowMs).toISOString().slice(0, 10), internal ? `${event}:internal` : event).run();
   } catch (e) {
     console.warn('[render-mcp] untracked counter failed', { reason: e instanceof Error ? e.name : 'unknown_error' });
   }
@@ -160,7 +163,7 @@ async function track(
   event: RenderEventName,
   props: Record<string, MixpanelPropertyValue>,
 ): Promise<void> {
-  if (!sessionId) return countUntracked(env, event, nowMs);
+  if (!sessionId) return countUntracked(env, event, props.internal_probe === true, nowMs);
   if (!env.MIXPANEL_TOKEN) return;
   const session = await hashSessionId(sessionId);
   const client = clientInfoFromSessionId(sessionId);
@@ -210,15 +213,15 @@ export async function handleRenderRpc(
   body: { id?: JsonRpcId; method?: string; params?: unknown },
   deps: RenderMcpDeps = {},
 ): Promise<Response> {
-  // Only a request carrying our probe key is our own check: this path has no
-  // user or site that could say so. `?via=internal` stays a channel, not proof.
+  // Our own checks are known by the probe key or a client name only we send:
+  // this path has no user or site that could say so. `?via=internal` stays a
+  // channel. All of it labels events; nothing below may branch on it.
   const channel = mcpChannelOf(request.url);
-  const internalProbe = isInternalProbe(request, env);
   const now = deps.nowMs ?? Date.now;
   let sessionId = sessionIdOf(request);
   const trackEvent = (event: RenderEventName, props: Record<string, MixpanelPropertyValue>) =>
     track(env, sessionId, now(), event, {
-      internal_probe: internalProbe,
+      ...internalProbeProps(request, env, clientInfoFromSessionId(sessionId), clientInfoFromMeta(body.params)),
       mcp_channel: channel,
       country: countryOf(request),
       // A scanner's own initialize names it, so later calls in its session do too.

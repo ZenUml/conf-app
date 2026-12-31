@@ -2247,6 +2247,10 @@ export type AnalyticsEventName =
   // window, which every call extends, and otherwise starts one; and a call
   // from a new registration is named after the client the user last ran
   // under the same name.
+  // Since 2027-01 the other events this endpoint sends (diagram / page writes,
+  // `agent_link_app_view_requested` / `_failed`, `agent_link_identity_unresolved`,
+  // `agent_link_oauth_refresh_failed` / `_revoked`) carry `internal_probe` too,
+  // judged from that request alone: its key, session header or `_meta`.
   | "agent_link_mcp_tool_called"
   | "agent_link_mcp_initialized"
   // Once per headless MCP session whose `_initialized` named no site: sent
@@ -2267,8 +2271,10 @@ export type AnalyticsEventName =
   // limiter could not decide (D1 missing or failing) and let the call through,
   // `reason: 'rate_limit_unavailable'` rides the successful call. Our own smoke,
   // release-verification and E2E calls carry `internal_probe: true`: the
-  // server sets it only when the `x-zenuml-internal-probe` header equals its
-  // MCP_INTERNAL_PROBE_KEY secret, never from clientInfo or `?via=`. For a ZenUML source, `render_issues` lists
+  // server sets it when the `x-zenuml-internal-probe` header equals its
+  // MCP_INTERNAL_PROBE_KEY secret (`internal_probe_source: 'key'`), or, since
+  // 2027-01, when the client's name is exactly one of INTERNAL_CLIENT_NAMES
+  // (`'client_name'`; mcpAnalytics.ts), never from `?via=`. For a ZenUML source, `render_issues` lists
   // the recognised mistakes (AgentLinkRenderIssue; omitted when none) and
   // `render_warnings_returned` says whether lint warnings went back with a
   // source that parsed, so first-attempt pass rate and the mistake mix are
@@ -2284,7 +2290,7 @@ export type AnalyticsEventName =
   // `surface: 'mcp'` and the v1 session fields, and their distinct id is
   // `render:<mcp_session_id>` (before: unknown_user_account_id). A request
   // with no session id of ours sends nothing; it is counted per day in D1
-  // McpRenderUntracked instead.
+  // McpRenderUntracked instead, our own calls under `<event>:internal`.
   | "activation_nudge_clicked"
   | "activation_served"
   // Should be ~impossible by construction (the pipeline stamps the property only
@@ -2880,7 +2886,7 @@ export type AgentLinkRenderTypeSource = "given" | "detected";
 // On every `mcp_mode: 'render'` backend event. `none` = no `via` (existing
 // installs, a bare URL); `other` = a value outside this list (the raw value is
 // client-controlled text and is never recorded). `internal` is our own
-// connectors; it does not set `internal_probe`, which needs the probe key.
+// connectors; it does not set `internal_probe`.
 export type AgentLinkMcpChannel =
   | "docs"
   | "plugin-claude"
@@ -2891,6 +2897,11 @@ export type AgentLinkMcpChannel =
   | "internal"
   | "other"
   | "none";
+
+// How an MCP call was recognised as ours (`internal_probe_source`, sent only
+// with `internal_probe: true`): the secret probe key, or only the client name,
+// which anyone could send.
+export type AgentLinkInternalProbeSource = "key" | "client_name";
 
 // What render_diagram recognised in a ZenUML ("sequence") source
 // (agent_link_mcp_tool_called, `render_issues`). Lint warnings on a source

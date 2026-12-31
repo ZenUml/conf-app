@@ -2,7 +2,8 @@
 // Release verification against a live MCP endpoint, as our own traffic: every
 // request carries the internal probe key (mcp-probe-key.mjs), so the server
 // records it as `internal_probe: true`. Use this instead of a hand-written
-// curl or a connector; a call without the key counts as a customer.
+// curl or a connector; a call without the key counts as a customer unless its
+// client name is in INTERNAL_CLIENT_NAMES (functions/agent-link/mcpAnalytics.ts).
 import { mcpProbeHeaders } from './mcp-probe-key.mjs';
 
 const USAGE = `Usage: node scripts/ci/mcp-verify.mjs <https://endpoint/mcp> [--tool <name>] [--args '<json>'] [--bearer-env <VAR>] [--client <name>]
@@ -10,6 +11,7 @@ const USAGE = `Usage: node scripts/ci/mcp-verify.mjs <https://endpoint/mcp> [--t
   Runs initialize, tools/list and, with --tool, one tools/call.
   Default --tool for a render endpoint: render_diagram on a one-line sequence.
   --bearer-env names an env var holding an OAuth access token (headless /agent-link/mcp).
+  --client defaults to release-verify, a name the server knows as ours.
   Needs MCP_INTERNAL_PROBE_KEY (env or .env.forge.local).`;
 
 export async function verifyMcp({ endpoint, tool, args = {}, bearer, client = 'release-verify', headers = mcpProbeHeaders(), fetchImpl = fetch }) {

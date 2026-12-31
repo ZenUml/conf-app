@@ -135,6 +135,7 @@ gh workflow run spot-check-cloud.yml --ref main \
 ```
 
 - `app`: `zenuml-lite|zenuml-full|diagramly` `@stg|@prod`. `spec`: a file in `spot/`, a tag such as `@view-edit`, or empty for all. `expected-version`: the release tag, or `ci-<sha>-<variant>` on staging. The run fails before any check when the loaded macro reports another version.
+- `spec=@routine` runs view, edit and reload for Mermaid, PlantUML and Graph ([routine-diagrams.spec.ts](../../../tests/e2e-tests/spot/routine-diagrams.spec.ts)); `@view-edit` the sequence sample. Empty runs both.
 - For a new check, copy `spot/view-and-edit.spec.ts`. One test per planned assertion; screenshots through `spot/fixture.ts`.
 - The job summary has one PASS/FAIL row per check. Screenshots and video (also of passing checks) are in the `spot-media-<attempt>` artifact; see below. Traces and reports stay sealed with `E2E_ARTIFACT_KEY` ([e2e-artifacts](../../../docs/ops/e2e-artifacts.md)). If you did not open the media, say the screenshots were not reviewed.
 - A production run writes test pages on our own site and takes turns with the production smoke.

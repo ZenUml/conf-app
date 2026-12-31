@@ -101,6 +101,20 @@ class Recording(unittest.TestCase):
         self.assertEqual(self.later(480, 80, 1480), [("rise", "light")])
         self.assertEqual(self.later(240 + 1800, 78, 1720), [("drop", "full")])
 
+    def test_a_clock_set_back_does_not_pause_scheduled_records(self):
+        self.started = time.time()
+        self.later(10 * 86400, 80, 1000)  # the clock was a long way ahead
+        self.assertEqual(self.later(0, 80, 2000), [("hourly", "full")])
+        self.assertEqual(self.later(1800, 80, 3000), [])
+        self.assertEqual(self.later(3600, 80, 4000), [("hourly", "light")])
+        self.assertEqual(self.later(3600 - 60, 80, 5000), [])  # a small correction brings nothing forward
+
+    def test_a_clock_set_back_does_not_hold_back_the_full_record_of_a_change(self):
+        self.started = time.time()
+        self.later(10 * 86400, 80, 1000)
+        self.assertEqual(self.later(10 * 86400 + 240, 78, 1240), [("drop", "full")])
+        self.assertEqual(self.later(480, 80, 1480)[0], ("rise", "full"))
+
     def test_a_light_record_holds_no_slow_folder(self):
         self.started = time.time()
         self.later(0, 80, 1000)
@@ -175,6 +189,24 @@ class Recording(unittest.TestCase):
         self.assertEqual((made["trigger"], made["tier"], made["reading"]["sampled_at"]), ("drop", "full", 1240))
         self.assertEqual(self.run_reading(70, 1720), [])
 
+    def test_a_failing_state_write_leaves_no_partial_records(self):
+        self.run_reading(80, 1000)
+        before = sorted(self.out.glob("diskrec-*"))
+        real, previous = disk_record.write, [""]
+
+        def state_fails_after_a_record(path, document):
+            last, previous[0] = previous[0], path.name
+            if path.name == "state.json" and last.startswith("diskrec-"):
+                raise OSError(errno.ENOSPC, "no space")
+            real(path, document)
+
+        with mock.patch.object(disk_record, "write", state_fails_after_a_record):
+            for at in (1240, 1480, 1720):
+                self.assertRaises(OSError, self.run_reading, 70, at)
+        self.assertEqual(sorted(self.out.glob("diskrec-*")), before)
+        (made,) = self.run_reading(70, 1960)
+        self.assertEqual((made["trigger"], made["reading"]["sampled_at"]), ("drop", 1240))
+
     def test_noting_a_scene_is_bounded_by_an_alarm(self):
         order = []
         self.run_reading(80, 1000)
@@ -219,6 +251,20 @@ class Recording(unittest.TestCase):
         link = {"status": "incomplete", "reasons": ["symlink"]}
         self.assertEqual(made["folders"][str(self.home / ".claude")], link)
         self.assertEqual(made["orca_workspaces"], {str(self.home / "orca/workspaces/demo-repo"): link})
+
+    def test_a_symlinked_worktree_root_is_not_followed(self):
+        outside = self.root / "outside"
+        (outside / "workspaces/repo/tree").mkdir(parents=True)
+        for link, target in (("orca/workspaces", outside / "workspaces"), ("orca", outside)):
+            with self.subTest(link=link):
+                path = self.home / link
+                path.parent.mkdir(exist_ok=True)
+                path.symlink_to(target)
+                self.assertEqual(dict(disk_record.worktrees(self.home, time.monotonic() + 60)),
+                                 {str(self.home / "orca/workspaces"): {"status": "incomplete", "reasons": ["symlink"]}})
+                path.unlink()
+                if link == "orca/workspaces":
+                    path.parent.rmdir()
 
     def test_timeout_is_incomplete_never_zero(self):
         walk = disk_record.Walk(time.monotonic() - 1)

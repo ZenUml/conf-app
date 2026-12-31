@@ -36,6 +36,7 @@ LIGHT_LIMIT = 60  # cap on the light part; the target is under 30
 SMALL = 50_000_000
 SCENE_SECONDS = 60  # last resort for noting a change
 FUTURE = 3600  # a stored reading this far ahead of a new one is wrong
+SLACK = 120  # timer jitter and small clock corrections
 SMALL_NAME = "(under 50 MB)"
 KEEP_SECONDS = 7 * 86400
 TARGET_SECONDS = 120  # one folder
@@ -265,6 +266,9 @@ def worktrees(home, end):
     """Each worktree (orca/workspaces/REPO/WORKTREE) on its own, so a slow run still gives sizes that compare.
     Files that two worktrees share count in both."""
     root = home / "orca/workspaces"
+    if os.path.islink(root) or os.path.islink(root.parent):
+        yield str(root), {"status": "incomplete", "reasons": ["symlink"]}
+        return
     if not os.path.lexists(root):
         yield str(root), {"status": "missing"}
         return
@@ -350,7 +354,8 @@ def scene(home):
 
 
 def record(out, home, job, written=lambda: None):
-    """Write one record. `written` is called once the record first exists on disk."""
+    """Write one record. `written` is called once the record first exists on disk; if it fails, the record
+    is removed, so a job that will be tried again leaves no partial one behind."""
     started, clock = time.time(), time.monotonic()
     stamp = datetime.datetime.fromtimestamp(started, datetime.timezone.utc).strftime("%Y%m%dT%H%M%S")
     path, number = out / f"diskrec-{stamp}Z-{job['trigger']}.json", 1
@@ -363,7 +368,11 @@ def record(out, home, job, written=lambda: None):
     if job.get("scene"):
         document["scene"] = job["scene"]
     write(path, document)
-    written()
+    try:
+        written()
+    except OSError:
+        path.unlink(missing_ok=True)
+        raise
     # The light part, for both tiers.
     end = clock + LIGHT_LIMIT
     document["folders"][str(TMP)], document["tmp_children"] = temporary(end)
@@ -445,6 +454,11 @@ def note_reading(out, home, reading):
         write(out / "state.json", state)
 
 
+def since(stamp, now):
+    """Seconds since a stored time. One the clock has since been set back past counts as long ago."""
+    return now - stamp if stamp - now <= SLACK else float("inf")
+
+
 def take_job(out, now):
     """The next record to make: a queued change first, else the full or light one that is due.
     Nothing is changed until commit_job(), so a record that cannot be written is tried again."""
@@ -452,12 +466,12 @@ def take_job(out, now):
         state = load_state(out)
     if state.get("pending"):
         job = dict(state["pending"][0], queued=True)
-        job["tier"] = "full" if now - state.get("event_full_at", 0) >= EVENT_FULL_GAP else "light"
+        job["tier"] = "full" if since(state.get("event_full_at", 0), now) >= EVENT_FULL_GAP else "light"
     elif not state.get("last"):
         return None
-    elif now - state.get("full_at", 0) >= FULL_SECONDS - 120:
+    elif since(state.get("full_at", 0), now) >= FULL_SECONDS - SLACK:
         job = {"trigger": "hourly", "tier": "full", "reading": state["last"]}
-    elif now - state.get("recorded_at", 0) >= HOURLY_SECONDS - 120:
+    elif since(state.get("recorded_at", 0), now) >= HOURLY_SECONDS - SLACK:
         job = {"trigger": "hourly", "tier": "light", "reading": state["last"]}
     else:
         return None

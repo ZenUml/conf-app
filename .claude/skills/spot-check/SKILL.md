@@ -125,6 +125,20 @@ Analytics reference: [docs/analytics-reference.md](../../../docs/analytics-refer
    **create-test-page** skill only for API-only rendering checks that intentionally bypass creation.
 4. **Execute** — run each planned check. Capture evidence after key steps to `/tmp/spot-check/conf-app/` (never the repo). Report pass / fail / skipped per assertion.
 
+## From the cloud (GitHub Actions)
+
+Use this when no local browser session is available. The `Cloud Spot Check` workflow logs in with the smoke robot; nothing is stored on the machine that starts it. Checks are Playwright specs in [tests/e2e-tests/spot/](../../../tests/e2e-tests/spot/), which neither the smoke suite nor PR E2E collects.
+
+```bash
+gh workflow run spot-check-cloud.yml --ref main \
+  -f app=zenuml-lite@prod -f expected-version=v2026.12.302338-lite -f spec=view-and-edit.spec.ts
+```
+
+- `app`: `zenuml-lite|zenuml-full|diagramly` `@stg|@prod`. `spec`: a file in `spot/`, a tag such as `@view-edit`, or empty for all. `expected-version`: the release tag, or `ci-<sha>-<variant>` on staging. The run fails before any check when the loaded macro reports another version.
+- For a new check, copy `spot/view-and-edit.spec.ts`, push it to a branch and pass `--ref <branch>`. One test per planned assertion; screenshots through `spot/fixture.ts`.
+- The job summary has one PASS/FAIL row per check. Screenshots and reports are sealed; opening them needs `E2E_ARTIFACT_KEY` ([e2e-artifacts](../../../docs/ops/e2e-artifacts.md)). Without the key, say the screenshots were not reviewed.
+- A production run writes test pages on our own site and takes turns with the production smoke.
+
 ## Forge iframe tooling
 
 Forge Custom UI renders in sandboxed cross-origin iframes (OOPIFs). Three tools cross that boundary.

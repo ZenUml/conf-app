@@ -1467,6 +1467,7 @@
 | Byline / Banner / Plan and usage / Locations | `src/components/Byline/*.spec.ts`；`src/routes/pageBanner.spec.ts`；`src/components/PlanUsage/*.spec.ts`；`tests/e2e-tests/tests/insert/paywall-page-banner.spec.ts` |
 | Fullscreen recovery | `src/components/FullscreenRecovery/*.spec.ts`；`src/utils/paywall/fullscreenRecovery*.spec.ts`；`functions/service/fullscreenRecovery*.spec.ts` |
 | 外部 Agent / OAuth / MCP Apps | `tests/e2e-tests/tests/agent-link/`；`functions/agent-link/**/*.spec.ts`；`tests/unit/` 的 MCP/view/tool 相关契约 |
+| 改动的定向抽查（云端手动启动，不进 smoke 与 PR E2E，不计为格子覆盖） | `tests/e2e-tests/spot/` |
 
 ## 本轮源码审阅范围
 

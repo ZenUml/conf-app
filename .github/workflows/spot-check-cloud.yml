@@ -129,3 +129,22 @@ jobs:
           name: spot-check-${{ github.run_attempt }}
           path: sealed/
           retention-days: 30
+      # Screenshots and video only, readable without E2E_ARTIFACT_KEY.
+      # To open them: .claude/skills/spot-check/SKILL.md
+      - name: Seal screenshots and video for reviewers
+        id: media
+        if: always()
+        run: |
+          node scripts/ci/e2e-artifact.mjs check --optional --state tests/e2e-tests tests/e2e-tests/spot-media
+          node scripts/ci/e2e-artifact.mjs seal --optional --public-key scripts/ci/spot-evidence.pub --out sealed-media/media.enc tests/e2e-tests/spot-media
+          node scripts/ci/e2e-artifact.mjs check --optional sealed-media/
+        env:
+          ZENUML_STAGE_PASSWORD: ${{ endsWith(inputs.app, '@prod') && secrets.ZENUML_PROD_PASSWORD || secrets.ZENUML_STAGE_PASSWORD }}
+          ATLASSIAN_OTP: ${{ secrets.ATLASSIAN_OTP }}
+      - name: Upload screenshots and video
+        if: always() && steps.media.outcome == 'success'
+        uses: actions/upload-artifact@v6
+        with:
+          name: spot-media-${{ github.run_attempt }}
+          path: sealed-media/
+          retention-days: 30

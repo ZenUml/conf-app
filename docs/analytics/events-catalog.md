@@ -294,6 +294,7 @@ The frontend's `attachment_upload_queued` is the denominator: every queued uploa
 | `_succeeded` | write landed |
 | `_skipped` (`page_not_published`) | 404 on the upload leg **and** the page is not `current` — benign, the async twin of `attachment_upload_skipped`; v1 has no published content to attach to yet and the view-time backfill is the net |
 | `_failed` (`app_no_access`) | 404 **and** the page IS `current` — the app cannot see the page at all (#211) |
+| `_failed` (`app_not_permitted`) | 403 on the upload leg with a Confluence `PermissionException`: the app account may not add or update attachments there (space permission or page restriction). `denied_operation` is `create` or `update` (`unknown` if the message names neither). Was `http_403` before the release that added this label (first Lite and Full release after 2026-12-31), so `http_403` drops by the same amount; sum the two to compare across it |
 | `_failed` (`http_<status>`) | everything else, including a 404 with unknown page status (never assume benign without evidence) and any 401/403, which stays a failure because the caller is the page editor at save time |
 
 | Property | Notes |
@@ -306,8 +307,12 @@ The frontend's `attachment_upload_queued` is the denominator: every queued uploa
 | `page_id`, `cloud_id`, `client_domain` | tenant/page attribution (`client_domain` resolved from D1 when available) |
 | `content_type` | `image/png` (backup) or `application/json` (diagram-source snapshot) |
 | `surface` | always `backend` |
+| `denied_operation` | `_failed` `app_not_permitted` only: `create` \| `update` \| `unknown` |
+| `recovered_from_state`, `recovered_after_ms`, `denied_operation` | `_succeeded` only, when the PNG state remembered an earlier 401/403 for this PNG: `upload_denied`, milliseconds since that refusal, and which write it refused (`unknown` for a refusal recorded before the field) |
 
 **Sampling:** unsampled. Volume tracks saves, not views.
+
+**Recovery after a refusal (both paths).** The PNG state page property (`src/lib/pngExportState.js`) keeps `lastDeniedAt` / `lastDeniedKind` from a 401/403 until a write lands. The write that lands reports it: `attachment_upload_async_succeeded` (save time, unsampled) or browser `attachment_upload_succeeded` (view time). The browser event is 1% in the budget window, but an occurrence carrying `recovered_from_state` is sent at rate 1 (`sampleRateOverrideFor` in `eventSampling.ts`), under 1,000 extra events a month at December 2026 volumes. Refusals recorded before the release count as `upload_denied` state with its `updatedAt` as the refusal time.
 
 ## Architecture Tokens (removed 2026-12-09)
 

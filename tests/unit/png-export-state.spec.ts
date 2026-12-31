@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { describePngStateFailure, pngStateKey, readPngState, writePngState } from '../../src/lib/pngExportState.js';
+import { describePngStateFailure, pngStateDenial, pngStateKey, readPngState, writePngState } from '../../src/lib/pngExportState.js';
 
 const now = Date.parse('2026-10-19T00:00:00Z');
 const input = (pageId = '1', customContentId = '10', attemptId = 'attempt-a', state = 'generating') => ({
@@ -209,5 +209,34 @@ describe('PNG export page state', () => {
     expect(describePngStateFailure('update', new Error('property_timeout'))).toEqual({ outcome: 'failed', failure_reason: 'property_timeout' });
     expect(describePngStateFailure('read', new Error('Cannot send on a destroyed connection')).failure_reason)
       .toBe('Cannot send on a destroyed connection');
+  });
+
+  it('remembers a refusal across later attempts until a write lands', async () => {
+    const { records, request } = store();
+    const t = (m: number) => now + m * 60_000;
+    expect(await writePngState(request, input(), undefined, t(0))).toBe(true);
+    expect(await writePngState(request, { ...input('1', '10', 'attempt-a', 'upload_denied'), deniedKind: 'update' }, undefined, t(1))).toBe(true);
+    expect(records.get(pngStateKey('10'))!.value).toMatchObject({ state: 'upload_denied', lastDeniedAt: t(1), lastDeniedKind: 'update' });
+
+    // A later attempt that fails for another reason keeps the refusal.
+    let seen: unknown;
+    expect(await writePngState(request, { ...input('1', '10', 'attempt-b'), startedAt: t(2), onPrevious: (v: unknown) => { seen = v; } }, undefined, t(2))).toBe(true);
+    expect(pngStateDenial(seen)).toEqual({ deniedAt: t(1), deniedKind: 'update' });
+    expect(await writePngState(request, { ...input('1', '10', 'attempt-b', 'upload_failed'), startedAt: t(2) }, undefined, t(3))).toBe(true);
+    expect(records.get(pngStateKey('10'))!.value).toMatchObject({ state: 'upload_failed', lastDeniedAt: t(1), lastDeniedKind: 'update' });
+
+    // The write that lands reads the refusal once and clears it.
+    expect(await writePngState(request, { ...input('1', '10', 'attempt-c'), startedAt: t(4) }, undefined, t(4))).toBe(true);
+    let beforeReady: unknown;
+    expect(await writePngState(request, { ...input('1', '10', 'attempt-c', 'ready'), startedAt: t(4), onPrevious: (v: unknown) => { beforeReady = v; } }, undefined, t(5))).toBe(true);
+    expect(pngStateDenial(beforeReady)).toEqual({ deniedAt: t(1), deniedKind: 'update' });
+    expect(records.get(pngStateKey('10'))!.value).not.toHaveProperty('lastDeniedAt');
+    expect(pngStateDenial(records.get(pngStateKey('10'))!.value)).toBeNull();
+  });
+
+  it('reads a refusal from a record written before the lastDenied fields existed', () => {
+    expect(pngStateDenial({ state: 'upload_denied', updatedAt: now })).toEqual({ deniedAt: now });
+    expect(pngStateDenial({ state: 'upload_failed', updatedAt: now })).toBeNull();
+    expect(pngStateDenial(undefined)).toBeNull();
   });
 });

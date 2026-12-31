@@ -638,13 +638,37 @@ describe('forge-upload-attachment', () => {
       it('reports the failing stage when the app-side upload is rejected', async () => {
         const calls = await runAsync({
           read: fetchResponse(200, '{}'),
-          upload: fetchResponse(403, 'PermissionException'),
+          upload: fetchResponse(403, 'Forbidden'),
         });
 
         const event = trackedEvent(calls);
         expect(event.event).toBe('attachment_upload_async_failed');
         expect(event.properties).toMatchObject({
           event_label: 'http_403',
+          http_status: 403,
+          failure_stage: 'upload',
+        });
+        expect(event.properties).not.toHaveProperty('denied_operation');
+      });
+
+      it.each([
+        ['User not permitted to create attachments for content: ContentId{id=12345}', 'create'],
+        ['You do not have permission to update this Attachment', 'update'],
+        ['Not permitted', 'unknown'],
+      ])('labels a Confluence PermissionException for the app app_not_permitted (%s)', async (message, operation) => {
+        const calls = await runAsync({
+          read: fetchResponse(200, '{"status":"current"}'),
+          upload: fetchResponse(403, JSON.stringify({
+            statusCode: 403,
+            message: `com.atlassian.confluence.api.service.exceptions.api.PermissionException: ${message}`,
+          })),
+        });
+
+        const event = trackedEvent(calls);
+        expect(event.event).toBe('attachment_upload_async_failed');
+        expect(event.properties).toMatchObject({
+          event_label: 'app_not_permitted',
+          denied_operation: operation,
           http_status: 403,
           failure_stage: 'upload',
         });
@@ -671,14 +695,15 @@ describe('forge-upload-attachment', () => {
         expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/properties'))).toBe(false);
       });
 
-      async function runWithPngState(uploadStatus: number, stateWriteStatus = 200, stateReadStatus = 200) {
+      async function runWithPngState(uploadStatus: number, stateWriteStatus = 200, stateReadStatus = 200,
+        { stored = {}, uploadBody = 'permission denied' }: { stored?: Record<string, unknown>; uploadBody?: string } = {}) {
         const attemptId = 'attempt-12345678';
         const start = Date.now() - 1000;
         const property = {
           id: 'property-77', version: { number: 1 },
           value: { schemaVersion: 1, pageId: '12345', customContentId: '456',
             state: 'generating', attemptId, startedAt: start, updatedAt: start,
-            contentHash: basePayload.hash },
+            contentHash: basePayload.hash, ...stored } as Record<string, unknown>,
         };
         fetchMock.mockImplementation((url: string, init: any) => {
           const target = String(url);
@@ -697,7 +722,7 @@ describe('forge-upload-attachment', () => {
           if (target.includes('/child/attachment/') && init?.method === 'PUT') return Promise.resolve(fetchResponse(200, '{}'));
           if (target.endsWith('/child/attachment') && init?.method === 'POST') return Promise.resolve(fetchResponse(
             uploadStatus,
-            uploadStatus === 200 ? '{"results":[{"id":"att-ready"}]}' : 'permission denied',
+            uploadStatus === 200 ? '{"results":[{"id":"att-ready"}]}' : uploadBody,
           ));
           throw new Error(`unexpected ${init?.method} ${target}`);
         });
@@ -746,6 +771,33 @@ describe('forge-upload-attachment', () => {
         expect(propertyPut?.[1].headers.Authorization).toBe('Bearer sys-token');
         expect(events.some(e => e.event === 'png_export_state_changed' && e.properties.cloud_id === 'cloud-1')).toBe(true);
         expect(events.some(e => e.event === 'attachment_upload_async_succeeded')).toBe(true);
+      });
+
+      it('reports how long after an earlier refusal the PNG was written', async () => {
+        const random = vi.spyOn(Math, 'random').mockReturnValue(0.5);
+        onTestFinished(() => random.mockRestore());
+        const deniedAt = Date.now() - 3_600_000;
+        const { property, events } = await runWithPngState(200, 200, 200, { stored: { lastDeniedAt: deniedAt, lastDeniedKind: 'update' } });
+        const succeeded = events.find(e => e.event === 'attachment_upload_async_succeeded');
+        expect(succeeded?.properties).toMatchObject({ recovered_from_state: 'upload_denied', denied_operation: 'update' });
+        expect(succeeded?.properties.recovered_after_ms).toBeGreaterThanOrEqual(3_600_000);
+        expect(succeeded?.properties.recovered_after_ms).toBeLessThan(3_660_000);
+        expect(property.value).not.toHaveProperty('lastDeniedAt');
+      });
+
+      it('sends no recovery marker when the PNG state remembers no refusal', async () => {
+        const random = vi.spyOn(Math, 'random').mockReturnValue(0.5);
+        onTestFinished(() => random.mockRestore());
+        const { events } = await runWithPngState(200);
+        expect(events.find(e => e.event === 'attachment_upload_async_succeeded')?.properties).not.toHaveProperty('recovered_from_state');
+      });
+
+      it('records which write a PermissionException refused in the PNG state', async () => {
+        const { property } = await runWithPngState(403, 200, 200, {
+          uploadBody: JSON.stringify({ statusCode: 403, message: 'com.atlassian.confluence.api.service.exceptions.api.PermissionException: User not permitted to create attachments for content: ContentId{id=12345}' }),
+        });
+        expect(property.value).toMatchObject({ state: 'upload_denied', lastDeniedKind: 'create' });
+        expect(property.value.lastDeniedAt).toEqual(expect.any(Number));
       });
 
       it('writes upload_denied after an authorized async upload rejection', async () => {

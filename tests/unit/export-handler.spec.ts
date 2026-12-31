@@ -1157,6 +1157,24 @@ describe('Forge export resolver (src/export.js)', () => {
       const failed = rows.find((r) => r.event === 'macro_export_failed');
       expect(failed?.properties?.failure_reason).toBe('missing_custom_content_id');
       expect(failed?.properties?.macro_config_keys).toBe('updatedAt,uuid');
+      expect(failed?.properties?.macro_config_state).toBe('present');
+    });
+
+    it.each([
+      ['an empty config', { config: {} }, 'empty_macro_config', 'empty'],
+      ['a config with only host keys', { config: { _hostKey: 'x' } }, 'empty_macro_config', 'empty'],
+      ['no config at all', {}, 'missing_custom_content_id', 'absent'],
+    ])('labels %s apart from a config without an id, with the same document', async (_name, extra, reason, state) => {
+      const payload = {
+        exportType: 'other',
+        context: { cloudId: 'c', siteUrl: 'https://acme.atlassian.net', contentId: '777', ...extra },
+      };
+      const doc: any = await handler(payload);
+      expect(JSON.stringify(doc)).toContain('Diagram content not available for export');
+      const rows = mixpanelBodiesFromFetch(fetch) as Array<{ event?: string; properties?: Record<string, unknown> }>;
+      const failed = rows.find((r) => r.event === 'macro_export_failed');
+      expect(failed?.properties?.failure_reason).toBe(reason);
+      expect(failed?.properties?.macro_config_state).toBe(state);
     });
   });
 });

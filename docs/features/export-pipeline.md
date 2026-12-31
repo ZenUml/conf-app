@@ -126,7 +126,8 @@ const format = payload.exportType           // email, other, etc. — when Confl
 | `attachments_api_429` | Confluence still rate-limited the attachment list (as the app or as the user) after the retries. An export that succeeds on a retry is not a failure |
 | `custom_content_api_429` | Same, for a custom-content read the export cannot do without: the `draftKey` lookup, or the AsyncAPI spec |
 | `needs_authentication` | 401/403 — auth/permission issue |
-| `missing_custom_content_id` | Macro config has no `customContentId`, no resolvable `draftKey` and no Connect-era `uuid`. `macro_config_keys` lists the config's key names (never values) to size the cause |
+| `missing_custom_content_id` | Macro config has no `customContentId`, no resolvable `draftKey` and no Connect-era `uuid`. `macro_config_keys` lists the config's key names (never values) to size the cause; `macro_config_state` is `present` (keys, no id) or `absent` (no config object). AsyncAPI export keeps this label for every macro without an id |
+| `empty_macro_config` | The macro's config object exists but holds no key of ours (`macro_config_state: empty`). Counted under `missing_custom_content_id` before the release that added this label (first Lite and Full release after 2026-12-31); sum the two to compare across it. Same document as `missing_custom_content_id` |
 | `unexpected_error:{name}` | Unhandled exception — includes `email`/`other` format types |
 
 ---

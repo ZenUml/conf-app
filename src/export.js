@@ -154,6 +154,10 @@ export function extractExportContext(payload) {
   // causes (empty config, unresolved draftKey, ...) without copying content.
   const macroConfigKeys = [...new Set(macroConfigs.flatMap((c) => Object.keys(c)))]
     .filter((k) => !k.startsWith('_')).sort().join(',');
+  // 'empty': a config object is there but holds no key of ours (only
+  // `_`-prefixed host keys, or none): a macro instance with no parameters at
+  // all. 'absent': no config object anywhere in the payload.
+  const macroConfigState = macroConfigs.length === 0 ? 'absent' : macroConfigKeys ? 'present' : 'empty';
 
   const attachmentName = customContentId
     ? `zenuml-${customContentId}.png`
@@ -164,7 +168,7 @@ export function extractExportContext(payload) {
   // the first trackExportEvent call; default to 'none' ("not yet resolved")
   // so a caller that forgets the step still emits an explicit sentinel
   // instead of a silently absent property.
-  return { format, cloudId, clientDomain, spaceKey, accountId, pageId, customContentId, draftKey, legacyUuid, macroConfigKeys, attachmentName, macroType: 'none' };
+  return { format, cloudId, clientDomain, spaceKey, accountId, pageId, customContentId, draftKey, legacyUuid, macroConfigKeys, macroConfigState, attachmentName, macroType: 'none' };
 }
 
 // ---------------------------------------------------------------------------
@@ -576,8 +580,12 @@ export const handler = async (payload) => {
       console.warn(`Export: no customContentId, page ${pageId}`);
       await trackExportEvent('macro_export_failed', {
         ...joinKeyProps(ctx),
-        failure_reason: 'missing_custom_content_id',
+        // A macro whose config holds no key at all is told apart from one
+        // whose config lacks an id (or has no config): both were
+        // `missing_custom_content_id` before.
+        failure_reason: ctx.macroConfigState === 'empty' ? 'empty_macro_config' : 'missing_custom_content_id',
         macro_config_keys: ctx.macroConfigKeys,
+        macro_config_state: ctx.macroConfigState,
       });
       return createErrorDocument("Diagram content not available for export");
     }

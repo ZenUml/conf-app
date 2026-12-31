@@ -114,8 +114,9 @@ class Recording(unittest.TestCase):
                        user / "T/demo-app", user / "T/demo-cache", user / "C", user / "X"):
             folder.mkdir(parents=True)
         for big in (self.tmp / "demo-big/data", user / "T/demo-app/data", user / "C/data"):
-            big.write_bytes(b"x" * 8192)
-        with mock.patch.object(disk_record, "SMALL", 4096):
+            big.write_bytes(b"x" * 262144)
+        # Above what empty directories take (4096 bytes each on ext4, none on APFS).
+        with mock.patch.object(disk_record, "SMALL", 65536):
             (made,) = self.run_reading(80, 1000)
         self.assertEqual(sorted(made["tmp_children"]),
                          sorted([disk_record.SMALL_NAME, str(self.tmp / "demo-big")]))
@@ -124,7 +125,7 @@ class Recording(unittest.TestCase):
                          sorted([disk_record.SMALL_NAME, str(user / "C"), str(user / "T")]))  # X is small
         self.assertEqual(sorted(made["var_temporary"]),
                          sorted([disk_record.SMALL_NAME, str(user / "T/demo-app")]))
-        self.assertGreaterEqual(made["folders"][str(self.var)]["bytes"], 16384)
+        self.assertGreaterEqual(made["folders"][str(self.var)]["bytes"], 2 * 262144)
 
     @unittest.skipIf(os.geteuid() == 0, "root reads everything")
     def test_an_unreadable_entry_is_listed_not_merged(self):

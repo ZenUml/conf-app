@@ -74,6 +74,7 @@ import type {
   McpProductType,
   AgentLinkAppVariant,
   AgentLinkMcpSessionSource,
+  AgentLinkInternalProbeSource,
   AgentLinkMcpSiteSource,
   AgentLinkRenderValidation,
   AgentLinkRenderTypeSource,
@@ -1644,12 +1645,18 @@ export type AnalyticsProperties = {
   country?: string;
   app_variant?: AgentLinkAppVariant;
   // True on calls from our own checks (CI smoke, release verification, E2E),
-  // which have no user or site for `is_internal_client_domain` to read. The
-  // server decides: the x-zenuml-internal-probe header must equal its
-  // MCP_INTERNAL_PROBE_KEY secret; clientInfo and `?via=internal` never
-  // count. Since MCP tracking v1 both MCP servers send false otherwise. False is not proof of a customer: a
-  // person on the team testing a connector looks the same.
+  // which have no user or site for `is_internal_client_domain` to read. True
+  // when the x-zenuml-internal-probe header equals the server's
+  // MCP_INTERNAL_PROBE_KEY secret, or the client's name is exactly one of
+  // INTERNAL_CLIENT_NAMES (functions/agent-link/mcpAnalytics.ts); `?via=internal`
+  // never counts. The name is self-reported, so this is for reports only, never
+  // access, limits or billing. Both MCP servers send false otherwise. False is
+  // not proof of a customer: a person on the team testing a connector looks the
+  // same. To exclude our own calls: `internal_probe` is not true.
   internal_probe?: boolean;
+  // Only when `internal_probe` is true: 'key' = the probe key matched;
+  // 'client_name' = only the self-reported name did.
+  internal_probe_source?: AgentLinkInternalProbeSource;
   // Render endpoint: true when the request comes from a known internet
   // scanner or MCP directory crawler (clientInfo such as
   // `internet-census-mcp-scanner` or `pluginfast-mcp-directory`, or a

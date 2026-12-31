@@ -165,6 +165,16 @@ describe('targeted survey page-banner eligibility', () => {
     expect(observe).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ pilot, fullStatusMs: 1500 }));
   });
 
+  it('passes on only well-formed second reads', async () => {
+    vi.stubEnv('PRODUCT_TYPE', 'lite');
+    const pilot = { arm: 'welcome', experiment: 'lite-welcome-v1', expires_at: '2099-01-01T00:00:00Z' };
+    boundary.remote.mockResolvedValueOnce({ survey: null, WELCOME_PILOT: pilot,
+      WELCOME_READ_RETRIES: ['full_status:second', 'full_status:third', 'other:first'] });
+    const observe = vi.fn();
+    await loadTargetedSurvey(observe);
+    expect(observe).toHaveBeenCalledExactlyOnceWith({ pilot, readRetries: ['full_status:second'] });
+  });
+
   it('passes on only the fixed pending read names', async () => {
     vi.stubEnv('PRODUCT_TYPE', 'lite');
     const assignment = { arm: 'welcome', experiment: 'lite-welcome-v1', expires_at: '2099-01-01T00:00:00Z' };

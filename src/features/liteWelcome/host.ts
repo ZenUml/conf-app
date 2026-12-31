@@ -11,10 +11,10 @@ import { WELCOME_EXPERIMENT, WELCOME_GALLERY_ROUTE, type WelcomePilot } from './
 import { requestWelcomeClaim, WELCOME_DEADLINE_MS } from './transport'
 import { checkWelcomeCreator } from './creatorEligibility'
 import { claimModalDiagnostic, readModalExposure } from './modalExposure'
-import type { ReportWelcomeSkip, WelcomeSkipReason } from './skipReasons'
+import type { ReadRetry, ReportWelcomeSkip, WelcomeSkipReason } from './skipReasons'
 
 export async function maybeOpenLiteWelcome(
-  reportSkip: ReportWelcomeSkip, pilot?: WelcomePilot, fullStatusMs?: number,
+  reportSkip: ReportWelcomeSkip, pilot?: WelcomePilot, fullStatusMs?: number, lookupRetries?: ReadRetry[],
 ): Promise<boolean> {
   let failure: WelcomeSkipReason = 'context_init_failed'
   let displayKey: string | undefined
@@ -47,9 +47,12 @@ export async function maybeOpenLiteWelcome(
     if (creator !== 'eligible') return reportSkip(creator)
     if (document.visibilityState !== 'visible') return reportSkip('page_background_after_checks')
     failure = 'claim_failed'
-    const claim = await requestWelcomeClaim(identity)
-    if (claim !== 'claimed') return reportSkip(claim)
-    if (document.visibilityState !== 'visible') return reportSkip('page_background_before_open')
+    let claimRetries: ReadRetry[] | undefined
+    const claim = await requestWelcomeClaim(identity, retries => { claimRetries = retries })
+    const skipAfterClaim = (reason: WelcomeSkipReason) => claimRetries ? reportSkip(reason, undefined, claimRetries) : reportSkip(reason)
+    if (claim !== 'claimed') return skipAfterClaim(claim)
+    if (document.visibilityState !== 'visible') return skipAfterClaim('page_background_before_open')
+    const readRetries = (lookupRetries || claimRetries) && [...lookupRetries ?? [], ...claimRetries ?? []]
 
     failure = 'modal_open_failed'
     displayKey = crypto.randomUUID()
@@ -60,7 +63,7 @@ export async function maybeOpenLiteWelcome(
       closeOnEscape: true,
       closeOnOverlayClick: false,
       context: {
-        macroMode: 'lite-welcome', returnPath, galleryPath, displayKey, welcomeSkipPilot: pilot, welcomeFullStatusMs: fullStatusMs,
+        macroMode: 'lite-welcome', returnPath, galleryPath, displayKey, welcomeSkipPilot: pilot, welcomeFullStatusMs: fullStatusMs, welcomeReadRetries: readRetries,
       },
       onClose: async (result?: { handled?: boolean; gallery?: string }) => {
         try {

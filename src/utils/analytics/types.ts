@@ -1030,6 +1030,7 @@ export type AnalyticsProperties = {
   welcome_skip_backfilled?: boolean;
   welcome_full_status_ms?: number;
   welcome_pending_reads?: Array<'first_touch' | 'exemptions' | 'full_status'>;
+  welcome_read_retries?: string[];
   welcome_skip_occurred_at_ms?: number;
   welcome_interacted?: boolean;
   welcome_close_method?: WelcomeEventProperties["welcome_close_method"];

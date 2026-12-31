@@ -105,3 +105,13 @@ it('reports a Forge open failure and treats missing native close exposure as unk
   await options.onClose()
   expect(skip).not.toHaveBeenCalled()
 })
+
+it('carries the second reads of the lookup and the claim into the dialog and a later skip', async () => {
+  h.claim.mockImplementation(async (_identity, note) => { note(['claim_full_status:second']); return 'claimed' })
+  expect(await maybeOpenLiteWelcome(skip, undefined, undefined, ['full_status:first'])).toBe(true)
+  expect(vi.mocked(openModal).mock.lastCall![0].context)
+    .toMatchObject({ welcomeReadRetries: ['full_status:first', 'claim_full_status:second'] })
+  h.claim.mockImplementation(async (_identity, note) => { note(['claim_full_status:none']); return 'claim_failed' })
+  expect(await maybeOpenLiteWelcome(skip)).toBe(false)
+  expect(skip).toHaveBeenCalledExactlyOnceWith('claim_failed', undefined, ['claim_full_status:none'])
+})

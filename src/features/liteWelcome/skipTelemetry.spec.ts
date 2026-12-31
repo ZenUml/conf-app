@@ -77,6 +77,13 @@ it('keeps the Full status duration of the visit that observed the reason', () =>
   expect(payload().map(row => row.properties.welcome_full_status_ms)).toEqual([1500, 1500])
 })
 
+it('records the second reads of the lookup and the claim', () => {
+  const telemetry = create()
+  telemetry.remember(pilot, 600, ['full_status:second'])
+  telemetry.report('claim_failed', undefined, ['claim_full_status:none'])
+  expect(payload()[0].properties.welcome_read_retries).toEqual(['full_status:second', 'claim_full_status:none'])
+})
+
 it('keeps a nonpilot site silent and clears an unconfirmed visit before a later opt-in', () => {
   create().report('targeted_survey_failed')
   const notAssigned = create()

@@ -139,7 +139,7 @@ describe('forgeIndex page-banner host: page_editor_opened', () => {
     const pilot = { arm: 'welcome', experiment: 'lite-welcome-v1', expires_at: '2099-01-01T00:00:00Z' };
     h.survey.mockImplementation(async observe => { observe({ pilot }); return 'welcome'; });
     await (await import('@/forgeIndex')).default;
-    expect(h.remember).toHaveBeenCalledExactlyOnceWith(pilot, undefined);
+    expect(h.remember).toHaveBeenCalledExactlyOnceWith(pilot, undefined, undefined);
     const ordered = [h.csat, h.survey, h.title, h.open].map(call => call.mock.invocationCallOrder[0]);
     expect(ordered).toEqual([...ordered].sort((a, b) => a - b));
     expect(h.report).not.toHaveBeenCalled();

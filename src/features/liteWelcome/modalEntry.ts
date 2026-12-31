@@ -45,7 +45,10 @@ export async function mountWelcome(reportSkip: ReportWelcomeSkip = () => false) 
     window.removeEventListener('pagehide', reportUnshown)
     rememberWelcomeShown(identity)
     saveModalExposure(displayKey, { shownAt, interacted })
-    void trackBeforeCommit('welcome_shown', { ...telemetry, welcome_full_status_ms: modal.welcomeFullStatusMs })
+    void trackBeforeCommit('welcome_shown', {
+      ...telemetry, welcome_full_status_ms: modal.welcomeFullStatusMs,
+      welcome_read_retries: modal.welcomeReadRetries,
+    })
   }
   const close = async (options: { method: WelcomeClose } | { gallery: string }) => {
     if (state.busy) return

@@ -32,7 +32,7 @@ import { resolvePageBanner, handlePageBannerRoute, maybeHandleCsatReply, maybeHa
 import { parseWelcomePilot, type WelcomePilot } from '@/features/liteWelcome/pilot';
 import { claimModalDiagnostic } from '@/features/liteWelcome/modalExposure';
 import { welcomeSkipTelemetry } from '@/features/liteWelcome/skipTelemetry';
-import { bannerSkipReasons, type WelcomeSkipReason, type VerificationRead } from '@/features/liteWelcome/skipReasons';
+import { bannerSkipReasons, type WelcomeSkipReason, type VerificationRead, type ReadRetry } from '@/features/liteWelcome/skipReasons';
 import { isPageBannerHost } from './routes/pageBannerHost';
 import { paywallYieldsToAppPage } from './utils/banners/appPageYield';
 import { tryFullscreenViewerPaywall, tryPageEditorPaywall } from '@/utils/paywall/mountPaywallGate';
@@ -132,7 +132,7 @@ async function initializeCriticalPath() {
   if (import.meta.env.PRODUCT_TYPE === 'lite' && context.extension?.modal?.macroMode === 'lite-welcome') {
     const telemetry = welcomeSkipTelemetry(context, 'welcome_dialog');
     const pilot = parseWelcomePilot(context.extension.modal.welcomeSkipPilot);
-    if (pilot) telemetry.remember(pilot, context.extension.modal.welcomeFullStatusMs);
+    if (pilot) telemetry.remember(pilot, context.extension.modal.welcomeFullStatusMs, context.extension.modal.welcomeReadRetries);
     // The modal alone knows whether it was shown. Own one terminal outcome
     // here, including a close error after an invalid context.
     const { displayKey } = context.extension.modal;
@@ -351,10 +351,12 @@ async function initializeCriticalPath() {
       let pilot: WelcomePilot | undefined;
       let pendingReads: VerificationRead[] | undefined;
       let fullStatusMs: number | undefined;
+      let readRetries: ReadRetry[] | undefined;
       const offer = await maybeHandleTargetedSurvey(telemetry && (result => {
         pilot = result.pilot;
         fullStatusMs = result.fullStatusMs;
-        if (pilot) telemetry.remember(pilot, fullStatusMs);
+        readRetries = result.readRetries;
+        if (pilot) telemetry.remember(pilot, fullStatusMs, readRetries);
         else if (result.reason === 'pilot_unassigned') telemetry.forget();
         lookupReason = result.reason;
         pendingReads = result.pendingReads;
@@ -368,7 +370,7 @@ async function initializeCriticalPath() {
       }
       if (import.meta.env.PRODUCT_TYPE === 'lite' && offer === 'welcome') {
         const { maybeOpenLiteWelcome } = await import('@/features/liteWelcome/host');
-        if (await maybeOpenLiteWelcome(reportSkip, pilot, fullStatusMs)) {
+        if (await maybeOpenLiteWelcome(reportSkip, pilot, fullStatusMs, readRetries)) {
           telemetry?.flush();
           return { macroData: null };
         }

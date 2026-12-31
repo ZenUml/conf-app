@@ -5,7 +5,7 @@ import { readUnplacedProperty } from '@/utils/byline/unplacedProperty';
 import { isSurveyTerminal, surveyTerminalKey } from './ownership';
 import { withDeadline } from '@/lib/withTimeout';
 import type { WelcomePilot } from '@/features/liteWelcome/pilot';
-import { pilotLookupSkipReasons, verificationReads, type VerificationRead, type WelcomeSkipReason } from '@/features/liteWelcome/skipReasons';
+import { pilotLookupSkipReasons, verificationReads, type VerificationRead, type WelcomeSkipReason, parseReadRetries, type ReadRetry } from '@/features/liteWelcome/skipReasons';
 
 export interface PublicSurvey {
   uuid: string;
@@ -46,7 +46,7 @@ function validSurvey(value: unknown): value is PublicSurvey {
 
 /** Called only after the existing synchronous page-banner priorities say none. */
 export type ObserveWelcomeLookup = (result: {
-  pilot?: WelcomePilot; reason?: WelcomeSkipReason; pendingReads?: VerificationRead[]; fullStatusMs?: number;
+  pilot?: WelcomePilot; reason?: WelcomeSkipReason; pendingReads?: VerificationRead[]; fullStatusMs?: number; readRetries?: ReadRetry[];
 }) => void;
 
 export async function loadTargetedSurvey(observeWelcome?: ObserveWelcomeLookup): Promise<TargetedSurveyCandidate | 'welcome' | null> {
@@ -76,7 +76,11 @@ export async function loadTargetedSurvey(observeWelcome?: ObserveWelcomeLookup):
       const { parseWelcomePilot } = await import('../liteWelcome/pilot');
       const pilot = parseWelcomePilot(body.WELCOME_PILOT);
       const ms: unknown = body?.WELCOME_FULL_STATUS_MS;
-      const timing = typeof ms === 'number' && Number.isFinite(ms) && ms >= 0 ? { fullStatusMs: ms } : {};
+      const retries = parseReadRetries(body?.WELCOME_READ_RETRIES);
+      const timing = {
+        ...(typeof ms === 'number' && Number.isFinite(ms) && ms >= 0 && { fullStatusMs: ms }),
+        ...(retries && { readRetries: retries }),
+      };
       if (pilot) {
         observeWelcome?.({ pilot, ...timing, ...(pilot.arm === 'control' ? { reason: 'pilot_control' } : {}) });
       } else {

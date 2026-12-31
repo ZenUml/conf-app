@@ -845,9 +845,15 @@ describe('write analytics', () => {
 
   it('records how an accepted update compares, and which diagram, without the id', async () => {
     const dsl = `${CURRENT_DSL}\nB.x()`;
-    const { events, toolCalls } = await rpcCreate(emptyPage(), {}, {
+    // Every event carries a random `$insert_id` UUID, which can contain a
+    // hex-looking id such as `cc-1`. No UUID contains these letters.
+    const contentId = 'diagram-zz';
+    const site = emptyPage();
+    site.content.set(contentId, { ...site.content.get('cc-1') });
+    site.contentVersion.set(contentId, 3);
+    const { events, toolCalls } = await rpcCreate(site, {}, {
       name: 'update_diagram',
-      arguments: { cloudId: CLOUD, contentId: 'cc-1', dsl },
+      arguments: { cloudId: CLOUD, contentId, dsl },
     });
     expect(toolCalls[0].properties.mcp_tool_outcome).toBe('success');
     for (const e of [events[0], toolCalls[0]]) {
@@ -860,7 +866,7 @@ describe('write analytics', () => {
       expect(e.properties.guardrail_kept_pct).toBeGreaterThanOrEqual(100);
       expect(e.properties.guardrail_overridden).toBeUndefined();
     }
-    expect(JSON.stringify([events, toolCalls])).not.toContain('cc-1');
+    expect(JSON.stringify([events, toolCalls])).not.toContain(contentId);
   }, GUARD_TIMEOUT_MS);
 
   it('records a confirmed large removal as overridden, with the same diagram hash as its refusal', async () => {

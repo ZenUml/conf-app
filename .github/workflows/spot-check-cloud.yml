@@ -18,25 +18,32 @@ on:
           - zenuml-lite@prod
           - zenuml-full@prod
           - diagramly@prod
+          - zenuml-lite@pr
+      pr-number:
+        description: 'zenuml-lite@pr only: the PR whose own build is checked'
+        type: string
+        default: ''
       spec:
         description: 'File name in tests/e2e-tests/spot (name.spec.ts) or a tag (@name); empty runs all'
         type: string
         default: ''
       expected-version:
-        description: 'Version the site must load, e.g. v2026.12.302338-lite (staging: ci-<sha>-lite)'
+        description: 'Version the site must load: v2026.12.302338-lite, ci-<sha>-lite on staging; empty for @pr (the PR head)'
         type: string
-        required: true
+        default: ''
 
-run-name: Spot check ${{ inputs.app }} ${{ inputs.expected-version }}
+run-name: Spot check ${{ inputs.app }} ${{ inputs.pr-number && format('PR {0}', inputs.pr-number) || '' }} ${{ inputs.expected-version }}
 
 permissions:
   contents: read
 
 # One robot account for every production site: a production spot check and the
 # production smoke (release.yml, smoke-test.yml) take turns. `queue: max` so
-# that a queued run never cancels another queued run.
+# that a queued run never cancels another queued run. A PR build check takes the
+# PR's own deploy group (pr-dev-environment.yml), so that a new push does not
+# replace the build while it is checked. No other PR deploys to that environment.
 concurrency:
-  group: ${{ endsWith(inputs.app, '@prod') && 'conf-app-prod-robot' || 'conf-app-staging-spot-check' }}
+  group: ${{ inputs.app == 'zenuml-lite@pr' && format('pr-dev-environment-{0}', inputs.pr-number) || (endsWith(inputs.app, '@prod') && 'conf-app-prod-robot' || 'conf-app-staging-spot-check') }}
   cancel-in-progress: false
   queue: max
 
@@ -47,14 +54,22 @@ jobs:
     name: check the request
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      version: ${{ steps.check.outputs.version }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
           node-version: '24.x'
           package-manager-cache: false
-      - run: node tests/e2e-tests/spot/run.mjs --validate
+      - id: check
+        run: node tests/e2e-tests/spot/run.mjs --validate
         env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr-number }}
           APP: ${{ inputs.app }}
           SPOT_SPEC: ${{ inputs.spec }}
           EXPECTED_APP_VERSION: ${{ inputs.expected-version }}
@@ -73,7 +88,7 @@ jobs:
       artifact-key: ${{ secrets.E2E_ARTIFACT_KEY }}
 
   spot:
-    needs: auth
+    needs: [validate, auth]
     name: spot check
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -106,7 +121,7 @@ jobs:
         env:
           APP: ${{ inputs.app }}
           SPOT_SPEC: ${{ inputs.spec }}
-          EXPECTED_APP_VERSION: ${{ inputs.expected-version }}
+          EXPECTED_APP_VERSION: ${{ needs.validate.outputs.version }}
           CI: true
           ZENUML_STAGE_USERNAME: ${{ endsWith(inputs.app, '@prod') && vars.ZENUML_PROD_USERNAME || vars.ZENUML_STAGE_USERNAME }}
           ZENUML_STAGE_PASSWORD: ${{ endsWith(inputs.app, '@prod') && secrets.ZENUML_PROD_PASSWORD || secrets.ZENUML_STAGE_PASSWORD }}

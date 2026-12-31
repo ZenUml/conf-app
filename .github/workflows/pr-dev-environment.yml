@@ -50,8 +50,11 @@ on:
 concurrency:
   # One run per PR. A deploy is not cancelled half way (a half-finished
   # `forge deploy` is worse than queueing); a close waits for it, then cleans up.
+  # A spot check of this PR's build (spot-check-cloud.yml) takes the same group;
+  # `queue: max` so that a queued run never cancels a queued check or deploy.
   group: pr-dev-environment-${{ github.event.pull_request.number }}
   cancel-in-progress: false
+  queue: max
 
 permissions:
   contents: read

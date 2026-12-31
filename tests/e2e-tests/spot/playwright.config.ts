@@ -26,9 +26,12 @@ export default defineConfig({
     actionTimeout: 60000,
     navigationTimeout: 60000,
     launchOptions: { args: ['--disable-blink-features=AutomationControlled'] },
+    // Reviewers watch passing checks too; ./run.mjs collects png and webm only.
+    video: { mode: 'on', size: { width: 1280, height: 720 } },
   },
   projects: [
-    { name: 'auth', testMatch: 'tests/setup/auth.setup.ts', use: { storageState: { cookies: [], origins: [] } } },
+    // No pictures of the login screens.
+    { name: 'auth', testMatch: 'tests/setup/auth.setup.ts', use: { storageState: { cookies: [], origins: [] }, video: 'off', screenshot: 'off' } },
     // The version gate: when it fails, Playwright runs no check.
     { name: 'version', testMatch: 'spot/version.setup.ts', dependencies: ['auth'] },
     { name: 'spot', testMatch: 'spot/**/*.spec.ts', dependencies: ['version'] },

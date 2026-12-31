@@ -5,6 +5,13 @@ on:
     - cron: '0 2 * * *'
   workflow_dispatch:
 
+# One robot account for every production site: this run, the release smoke
+# (release.yml) and a production spot check (spot-check-cloud.yml) take turns.
+concurrency:
+  group: conf-app-prod-robot
+  cancel-in-progress: false
+  queue: max
+
 jobs:
   prod-lite:
     name: Lite Smoke Test (Prod)

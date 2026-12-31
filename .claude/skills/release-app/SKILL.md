@@ -81,6 +81,11 @@ After exit 0 (or exit 2), spot check only the `behavioral` lines in the delta fi
 .claude/skills/release-app/scripts/release.sh <variant> --spot-check na --note "<why this variant cannot reach the change>"
 ```
 
+- A UI check can run without a local browser: the `Cloud Spot Check` workflow, with the release tag as `expected-version` (spot-check skill, "From the cloud"). Put the run URL in the note.
+
+  ```bash
+  gh workflow run spot-check-cloud.yml --ref main -f app=<app>@prod -f expected-version=<tag> -f spec=<file or @tag>
+  ```
 - A check that calls an MCP endpoint goes through the `MCP Release Verify` workflow, which holds the `MCP_INTERNAL_PROBE_KEY` probe key as a repository secret; no local key is needed:
 
   ```bash

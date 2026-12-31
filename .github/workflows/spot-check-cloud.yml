@@ -1,0 +1,131 @@
+name: Cloud Spot Check
+
+# Spot check of one change on one of our own sites, started by hand, with the
+# same robot login as the smoke tests. Checks: tests/e2e-tests/spot/.
+# How to use it: .claude/skills/spot-check/SKILL.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        description: 'Product and site (a profile in tests/e2e-tests/config/apps.ts)'
+        type: choice
+        required: true
+        options:
+          - zenuml-lite@stg
+          - zenuml-full@stg
+          - diagramly@stg
+          - zenuml-lite@prod
+          - zenuml-full@prod
+          - diagramly@prod
+      spec:
+        description: 'File name in tests/e2e-tests/spot (name.spec.ts) or a tag (@name); empty runs all'
+        type: string
+        default: ''
+      expected-version:
+        description: 'Version the site must load, e.g. v2026.12.302338-lite (staging: ci-<sha>-lite)'
+        type: string
+        required: true
+
+run-name: Spot check ${{ inputs.app }} ${{ inputs.expected-version }}
+
+permissions:
+  contents: read
+
+# One robot account for every production site: a production spot check and the
+# production smoke (release.yml, smoke-test.yml) take turns. `queue: max` so
+# that a queued run never cancels another queued run.
+concurrency:
+  group: ${{ endsWith(inputs.app, '@prod') && 'conf-app-prod-robot' || 'conf-app-staging-spot-check' }}
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  # Refuse a bad request before any login. Inputs reach the script as
+  # environment variables only, never as shell text.
+  validate:
+    name: check the request
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24.x'
+          package-manager-cache: false
+      - run: node tests/e2e-tests/spot/run.mjs --validate
+        env:
+          APP: ${{ inputs.app }}
+          SPOT_SPEC: ${{ inputs.spec }}
+          EXPECTED_APP_VERSION: ${{ inputs.expected-version }}
+
+  auth:
+    needs: validate
+    name: auth
+    uses: ./.github/workflows/e2e-auth.yml
+    with:
+      app: ${{ inputs.app }}
+      artifact-name: auth-state-spot-check
+    secrets:
+      username: ${{ endsWith(inputs.app, '@prod') && vars.ZENUML_PROD_USERNAME || vars.ZENUML_STAGE_USERNAME }}
+      password: ${{ endsWith(inputs.app, '@prod') && secrets.ZENUML_PROD_PASSWORD || secrets.ZENUML_STAGE_PASSWORD }}
+      otp: ${{ secrets.ATLASSIAN_OTP }}
+      artifact-key: ${{ secrets.E2E_ARTIFACT_KEY }}
+
+  spot:
+    needs: auth
+    name: spot check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Require the artifact key
+        run: node scripts/ci/e2e-artifact.mjs require-key
+        env:
+          E2E_ARTIFACT_KEY: ${{ secrets.E2E_ARTIFACT_KEY }}
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24.x'
+          cache: pnpm
+      - name: Install E2E test dependencies
+        run: cd tests/e2e-tests && pnpm install --ignore-workspace --frozen-lockfile
+      - name: Install Playwright browsers
+        run: cd tests/e2e-tests && pnpm exec playwright install chromium
+      - name: Download auth state
+        uses: actions/download-artifact@v7
+        with:
+          name: auth-state-spot-check
+          path: sealed-auth
+      - name: Open auth state
+        run: node scripts/ci/e2e-artifact.mjs open-state --out tests/e2e-tests sealed-auth
+        env:
+          E2E_ARTIFACT_KEY: ${{ secrets.E2E_ARTIFACT_KEY }}
+      - name: Run the spot check
+        run: node tests/e2e-tests/spot/run.mjs
+        env:
+          APP: ${{ inputs.app }}
+          SPOT_SPEC: ${{ inputs.spec }}
+          EXPECTED_APP_VERSION: ${{ inputs.expected-version }}
+          CI: true
+          ZENUML_STAGE_USERNAME: ${{ endsWith(inputs.app, '@prod') && vars.ZENUML_PROD_USERNAME || vars.ZENUML_STAGE_USERNAME }}
+          ZENUML_STAGE_PASSWORD: ${{ endsWith(inputs.app, '@prod') && secrets.ZENUML_PROD_PASSWORD || secrets.ZENUML_STAGE_PASSWORD }}
+          ATLASSIAN_OTP: ${{ secrets.ATLASSIAN_OTP }}
+      # To read them: docs/ops/e2e-artifacts.md
+      - name: Seal screenshots and reports
+        id: sealed
+        if: always()
+        run: |
+          for name in screenshots playwright-report test-results; do
+            node scripts/ci/e2e-artifact.mjs seal --optional --out "sealed/$name.enc" "tests/e2e-tests/$name"
+          done
+          node scripts/ci/e2e-artifact.mjs check --optional sealed/
+        env:
+          E2E_ARTIFACT_KEY: ${{ secrets.E2E_ARTIFACT_KEY }}
+      - name: Upload screenshots and reports
+        if: always() && steps.sealed.outcome == 'success'
+        uses: actions/upload-artifact@v6
+        with:
+          name: spot-check-${{ github.run_attempt }}
+          path: sealed/
+          retention-days: 30

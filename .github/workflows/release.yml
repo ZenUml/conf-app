@@ -277,6 +277,11 @@ jobs:
     if: ${{ needs.release.outputs.license != 'asyncapi' }}
     needs: release
     name: Smoke Test (Prod) — ${{ needs.release.outputs.license }}
+    # Takes turns with smoke-test.yml and a production spot check: one robot account.
+    concurrency:
+      group: conf-app-prod-robot
+      cancel-in-progress: false
+      queue: max
     uses: ./.github/workflows/e2e-test.yml
     with:
       app: ${{ needs.release.outputs.license == 'lite' && 'zenuml-lite@prod' || needs.release.outputs.license == 'full' && 'zenuml-full@prod' || 'diagramly@prod' }}

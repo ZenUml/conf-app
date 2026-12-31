@@ -24,9 +24,9 @@ export type McpToolOutcome = typeof MCP_TOOL_OUTCOMES[number];
 
 /**
  * Sent by our own checks (CI smoke, release verification, E2E). Its value must
- * equal the server's MCP_INTERNAL_PROBE_KEY secret, so `internal_probe` is the
- * server's judgement, never the client's: a clientInfo name, a `?via=` tag or a
- * header without the key leaves it false.
+ * equal the server's MCP_INTERNAL_PROBE_KEY secret, so a match is the server's
+ * judgement, never the client's. A `?via=` tag or a header without the key
+ * proves nothing.
  */
 export const INTERNAL_PROBE_HEADER = 'x-zenuml-internal-probe';
 
@@ -35,7 +35,7 @@ export interface InternalProbeEnv {
 }
 
 /** True only when the probe header carries this server's probe key. */
-export function isInternalProbe(request: Request, env: InternalProbeEnv): boolean {
+export function hasProbeKey(request: Request, env: InternalProbeEnv): boolean {
   const key = env.MCP_INTERNAL_PROBE_KEY;
   const sent = request.headers.get(INTERNAL_PROBE_HEADER);
   if (!key || !sent || sent.length !== key.length) return false;
@@ -47,6 +47,45 @@ export function isInternalProbe(request: Request, env: InternalProbeEnv): boolea
 export interface McpClientInfo {
   name: string;
   version: string;
+}
+
+/**
+ * clientInfo names only our own checks send, so a call made without the probe
+ * key (a hand-written release check, say) still leaves customer usage. Exact
+ * and case-sensitive. A name goes here only when it is ours alone: never one a
+ * customer's client could send (claude-code, cursor, mcp-inspector, `test`).
+ *
+ * REPORTING ONLY. The name is self-reported and anyone can send it, so it must
+ * never decide access, rate limits or billing.
+ */
+export const INTERNAL_CLIENT_NAMES: ReadonlySet<string> = new Set([
+  'release-verify', // scripts/ci/mcp-verify.mjs, mcp-release-verify.mjs
+  'render-mcp-ci-smoke', // scripts/ci/check-render-mcp.mjs
+  // Release checks run by hand, seen at render `initialize` in Nov-Dec 2026.
+  'release-verify-lite',
+  'release-verify-nokey',
+  'release-spot-check',
+  'via-tag-probe',
+]);
+
+/** How a call was recognised as ours: the secret key, or only a self-reported name. */
+export type InternalProbeSource = 'key' | 'client_name';
+
+export type InternalProbeProps = { internal_probe: boolean; internal_probe_source?: InternalProbeSource };
+
+/**
+ * `internal_probe` and, when true, `internal_probe_source`, for every MCP
+ * event. `clients` are the names the call is known by (its session's, the
+ * request's own). Analytics only: see INTERNAL_CLIENT_NAMES.
+ */
+export function internalProbeProps(
+  request: Request,
+  env: InternalProbeEnv,
+  ...clients: Array<McpClientInfo | undefined>
+): InternalProbeProps {
+  if (hasProbeKey(request, env)) return { internal_probe: true, internal_probe_source: 'key' };
+  if (clients.some((c) => c && INTERNAL_CLIENT_NAMES.has(c.name))) return { internal_probe: true, internal_probe_source: 'client_name' };
+  return { internal_probe: false };
 }
 
 const ENC = new TextEncoder();
@@ -61,6 +100,19 @@ export function clip(value: unknown): string | undefined {
 export function clientInfoOf(params: unknown): McpClientInfo {
   const info = (params as { clientInfo?: { name?: unknown; version?: unknown } } | undefined)?.clientInfo;
   return { name: clip(info?.name) ?? 'unknown', version: clip(info?.version) ?? 'unknown' };
+}
+
+const META_CLIENT_INFO = 'io.modelcontextprotocol/clientInfo';
+
+/**
+ * The client a single request names in `params._meta`, which the MCP draft
+ * asks clients to send on every request. The only name a request without a
+ * session of ours can carry; undefined when it carries none.
+ */
+export function clientInfoFromMeta(params: unknown): McpClientInfo | undefined {
+  const info = (params as { _meta?: Record<string, unknown> | null } | null | undefined)?._meta?.[META_CLIENT_INFO];
+  const client = clientInfoOf({ clientInfo: info ?? undefined });
+  return client.name === 'unknown' ? undefined : client;
 }
 
 function base64url(bytes: Uint8Array): string {

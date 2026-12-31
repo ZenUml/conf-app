@@ -1,7 +1,7 @@
 // The internal probe key our own MCP calls present (CI smoke, release
-// verification, E2E). The servers mark a call `internal_probe: true` only when
-// the `x-zenuml-internal-probe` header equals their MCP_INTERNAL_PROBE_KEY
-// secret (functions/agent-link/mcpAnalytics.ts). Never print the value.
+// verification, E2E). The servers mark a call `internal_probe: true`, source
+// `key`, when the `x-zenuml-internal-probe` header equals their
+// MCP_INTERNAL_PROBE_KEY secret (functions/agent-link/mcpAnalytics.ts). Never print the value.
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';

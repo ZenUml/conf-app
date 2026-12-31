@@ -3,7 +3,7 @@ import { handleRenderRequest, MAX_SOURCE_CHARS, RENDER_TOOL } from './renderMcp'
 import { ZENUML_RENDER_CHEAT_SHEET } from './zenumlDslGuide';
 import { DIAGRAM_VIEW_URI, UI_MIME_TYPE } from './oauth/mcpApps';
 import { RENDER_LIMIT } from './renderRateLimit';
-import { MCP_TOOL_OUTCOMES, hashSessionId, mintSessionId } from './mcpAnalytics';
+import { INTERNAL_CLIENT_NAMES, MCP_TOOL_OUTCOMES, hashSessionId, mintSessionId } from './mcpAnalytics';
 
 const ORIGIN = 'https://conf-stg-lite.zenuml.com';
 const URL_ = `${ORIGIN}/mcp/render`;
@@ -411,6 +411,18 @@ describe('POST /mcp/render', () => {
       expect(spy).not.toHaveBeenCalled();
     });
 
+    it('limits a client named like our own checks as any other: the name only labels events', async () => {
+      const events = captureEvents();
+      const env = { DB: countingDb(), MIXPANEL_TOKEN: 't' };
+      const session = mintSessionId({ name: 'release-verify', version: '1' });
+      const body = { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'render_diagram', arguments: { diagramType: 'sequence', source: 'A->B: hi' } } };
+      for (let i = 0; i <= RENDER_LIMIT; i++) {
+        await handleRenderRequest(post(body, { 'Mcp-Session-Id': session, 'CF-Connecting-IP': '203.0.113.7' }), env as never);
+      }
+      expect(events.filter((e) => e.properties.mcp_tool_outcome === 'rate_limited')).toHaveLength(1);
+      expect(events.every((e) => e.properties.internal_probe_source === 'client_name')).toBe(true);
+    });
+
     it('reports a refusal as rate_limited and a fail-open call as rate_limit_unavailable', async () => {
       const events = captureEvents();
       const env = { DB: countingDb(), MIXPANEL_TOKEN: 't' };
@@ -490,28 +502,58 @@ describe('POST /mcp/render', () => {
       const KEY = 'k'.repeat(40);
       const toolCall = { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'render_diagram', arguments: { diagramType: 'sequence', source: 'A->B: hi' } } };
       // initialize then tools/call, as a release-verify client would send them.
-      async function session(env: Record<string, string>, headers: Record<string, string> = {}, search = '') {
+      async function session(env: Record<string, string>, headers: Record<string, string> = {}, name = 'claude-code') {
         const events = captureEvents();
-        const init = { jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo: { name: 'release-verify', version: '1' } } };
+        const init = { jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo: { name, version: '1' } } };
         let sessionId = '';
         for (const body of [init, toolCall]) {
           const res = await handleRenderRequest(
-            new Request(`${URL_}${search}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers, ...(sessionId ? { 'Mcp-Session-Id': sessionId } : {}) }, body: JSON.stringify(body) }),
+            new Request(URL_, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers, ...(sessionId ? { 'Mcp-Session-Id': sessionId } : {}) }, body: JSON.stringify(body) }),
             { MIXPANEL_TOKEN: 't', ...env },
             {},
           );
           sessionId ||= res.headers.get('Mcp-Session-Id') ?? '';
         }
         expect(events.map((e) => e.event)).toEqual(['agent_link_mcp_initialized', 'agent_link_mcp_tool_called']);
-        return events.map((e) => e.properties.internal_probe);
+        for (const e of events) expect('internal_probe_source' in e.properties).toBe(e.properties.internal_probe);
+        return events.map((e) => e.properties.internal_probe_source ?? e.properties.internal_probe);
       }
 
-      it('is true only when the probe header carries the server key', async () => {
-        expect(await session({ MCP_INTERNAL_PROBE_KEY: KEY }, { 'x-zenuml-internal-probe': KEY })).toEqual([true, true]);
+      it('is true, by key, when the probe header carries the server key, whatever the name', async () => {
+        for (const name of ['claude-code', 'release-verify']) {
+          expect(await session({ MCP_INTERNAL_PROBE_KEY: KEY }, { 'x-zenuml-internal-probe': KEY }, name)).toEqual(['key', 'key']);
+        }
       });
 
-      it('is false for a release-verify client without the key', async () => {
-        expect(await session({ MCP_INTERNAL_PROBE_KEY: KEY })).toEqual([false, false]);
+      it.each([...INTERNAL_CLIENT_NAMES])('is true, by name, for our own client %s without the key', async (name) => {
+        expect(await session({ MCP_INTERNAL_PROBE_KEY: KEY }, {}, name)).toEqual(['client_name', 'client_name']);
+      });
+
+      it.each(['claude-code', 'Release-Verify', 'release-verify-2', ' release-verify', 'test', 'unknown'])('is false for the client %j', async (name) => {
+        expect(await session({ MCP_INTERNAL_PROBE_KEY: KEY }, {}, name)).toEqual([false, false]);
+      });
+
+      it('counts our own calls without a session apart, by key or by the name in _meta, and changes nothing else', async () => {
+        const events = captureEvents();
+        const rows: unknown[] = [];
+        const DB = { prepare: (sql: string) => ({ bind: (...args: unknown[]) => ({ first: async () => ({ count: 1 }), run: async () => { if (sql.includes('McpRenderUntracked')) rows.push(args[1]); return {}; } }) }) };
+        const answers: unknown[] = [];
+        const send = async (name?: string, headers: Record<string, string> = {}) => {
+          const _meta = name ? { 'io.modelcontextprotocol/clientInfo': { name, version: '1' } } : undefined;
+          const res = await handleRenderRequest(
+            post({ ...toolCall, params: { ...toolCall.params, ...(_meta ? { _meta } : {}) } }, { 'Mcp-Session-Id': '', ...headers }),
+            { MIXPANEL_TOKEN: 't', MCP_INTERNAL_PROBE_KEY: KEY, DB },
+          );
+          answers.push(await res.json());
+        };
+        await send();
+        await send('claude-code');
+        await send('release-verify');
+        await send(undefined, { 'x-zenuml-internal-probe': KEY });
+        const event = 'agent_link_mcp_tool_called';
+        expect(rows).toEqual([event, event, `${event}:internal`, `${event}:internal`]);
+        expect(events).toEqual([]);
+        for (const a of answers) expect(a).toEqual(answers[0]);
       });
 
       it.each([

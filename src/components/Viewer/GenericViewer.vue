@@ -409,6 +409,10 @@
                   <svg v-if="!retryOffered" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" width="14" height="14" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 6H5.25A2.25 2.25 0 0 0 3 8.25v10.5A2.25 2.25 0 0 0 5.25 21h10.5A2.25 2.25 0 0 0 18 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25"/></svg>
                   Contact support
                 </button>
+                <button v-if="retryAfterNotFound" type="button" class="viewer-lf-btn-secondary" data-testid="load-failed-retry" @click="retry">
+                  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" width="14" height="14" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182m0-4.991v4.99"/></svg>
+                  Try again
+                </button>
               </div>
             </div>
             <div v-else class="screen-capture-content" ref="captureNode" :class="{'w-full': isWide, 'screen-capture-content--uncapped': fullscreenUncappedDiagram}">
@@ -609,6 +613,9 @@ import forgeGlobal, { getContext, openUrl } from '@/model/globals/forgeGlobal'
 import { getClientDomain, getSpaceKey } from '@/utils/ContextParameters/ContextParameters'
 import { getForgeCustomContentId } from '@/utils/viewerLoadOutcome'
 import { loadFailedReason } from '@/utils/loadFailedReason'
+import { loadFailedSurface } from '@/utils/loadFailedSurface'
+import { getCachedContent } from '@/utils/renderCache/contentCacheStore'
+import { getRenderIdentity } from '@/utils/analytics/renderIdentity'
 import { readRetryMarker, startRetryMarker, settleRetryMarker, clearRetryMarker, reloadViewer } from '@/utils/loadFailedRetry'
 import { deeplinkHostForProductType, buildEmbedDeeplink } from '@/utils/embedDeeplink'
 import DiagramAttributionFooter from '@/components/Viewer/DiagramAttributionFooter.vue'
@@ -995,6 +1002,12 @@ export default {
     },
     retryOffered() {
       return this.failureReason === 'temporary';
+    },
+    // A 404 can be answered and then served again, so the reader may ask again.
+    // Secondary: the words and the primary action stay those of a final answer.
+    retryAfterNotFound() {
+      return this.hasRetryableFailure && !this.retryOffered
+        && (this.loadError?.directFetchStatus === 'not_found' || this.loadError?.httpStatus === 404);
     },
     failedCustomContentId() {
       return getForgeCustomContentId();
@@ -1500,6 +1513,12 @@ export default {
         trackEvent('load_failed_shown', 'view', 'load_failed_generic', {
           state: state === 'failed_with_source' ? 'with_id' : 'no_id',
           content_id: String(this.failedCustomContentId ?? ''),
+          surface: loadFailedSurface(window.forgeGlobal?.forgeContext),
+          snapshot_lookup: this.loadError?.snapshotLookup ?? 'not_applicable',
+          probe_outcome: this.loadError?.probeOutcome ?? 'not_run',
+          had_cached_copy: !!getCachedContent(String(this.failedCustomContentId ?? '')),
+          // Also on load_custom_content_v2_missing, so the two join per iframe.
+          instance_nonce: getRenderIdentity().instance_nonce,
           // Why the load failed, from the store's DiagramLoadError. Unsampled,
           // unlike customcontent_orphan_observed, so every failed panel says
           // whether it was a 404, a 403/5xx or a thrown fetch (and which).

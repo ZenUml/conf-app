@@ -561,6 +561,7 @@ describe('ApWrapper2', () => {
       expect(trackEvent).toHaveBeenCalledWith('77', 'load_custom_content_v2_missing', 'warning', {
         load_status: 'not_found',
         error_class: 'structured',
+        instance_nonce: expect.any(String),
         http_status: 404,
         error_code: 'NOT_FOUND',
       });
@@ -582,6 +583,7 @@ describe('ApWrapper2', () => {
         expect(trackEvent).toHaveBeenCalledWith('80', 'load_custom_content_v2_missing', 'warning', {
           load_status: 'not_found',
           error_class: 'structured',
+          instance_nonce: expect.any(String),
           http_status: 404,
           error_code: 'NOT_FOUND',
           page_id: '4242',
@@ -615,6 +617,7 @@ describe('ApWrapper2', () => {
       expect(trackEvent).toHaveBeenCalledWith('78', 'load_custom_content_v2_missing', 'warning', {
         load_status: 'other_error',
         error_class: 'structured',
+        instance_nonce: expect.any(String),
         http_status: 403,
         error_code: 'PERMISSION_DENIED',
       });
@@ -628,6 +631,7 @@ describe('ApWrapper2', () => {
       expect(trackEvent).toHaveBeenCalledWith('79', 'load_custom_content_v2_missing', 'warning', {
         load_status: 'other_error',
         error_class: 'malformed',
+        instance_nonce: expect.any(String),
       });
     });
   });

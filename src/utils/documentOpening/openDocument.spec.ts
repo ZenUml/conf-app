@@ -162,7 +162,7 @@ describe('openDocument (Slice 1 core pipeline)', () => {
     });
     expect(outcome).toEqual({
       kind: 'failed',
-      error: { kind: 'not_found', customContentId: 'cc-1', indeterminate: false },
+      error: { kind: 'not_found', customContentId: 'cc-1', indeterminate: false, probeResult: { recoverable: false } },
     });
   });
 
@@ -175,7 +175,7 @@ describe('openDocument (Slice 1 core pipeline)', () => {
     const outcome = await openDocument({ policy: 'write', context: {}, target: baseTarget() });
     expect(outcome).toEqual({
       kind: 'failed',
-      error: { kind: 'not_found', customContentId: 'cc-1', indeterminate: false },
+      error: { kind: 'not_found', customContentId: 'cc-1', indeterminate: false, probeResult: { recoverable: false } },
     });
   });
 

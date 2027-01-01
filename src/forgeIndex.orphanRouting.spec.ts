@@ -5,6 +5,7 @@ const h = vi.hoisted(() => ({
   loadCustomContentWithOrphanRecovery: vi.fn(),
   graphViewerImported: vi.fn(),
   reportOrphanObserved: vi.fn(),
+  fetchSnapshot: vi.fn(),
   mountRoot: vi.fn(),
   fullscreen: false,
   fullscreenGate: vi.fn().mockResolvedValue(false),
@@ -54,6 +55,11 @@ vi.mock('@/utils/orphanTelemetry', () => ({
 }));
 vi.mock('@/model/Attachment', () => ({ default: vi.fn() }));
 vi.mock('@/utils/paywall/mountPaywallGate', () => ({ tryFullscreenViewerPaywall: h.fullscreenGate, tryPageEditorPaywall: vi.fn().mockResolvedValue(false) }));
+vi.mock('@/model/SnapshotAttachment', () => ({
+  fetchSnapshot: h.fetchSnapshot,
+  snapshotToDiagram: vi.fn(),
+  maybeBackfillSnapshot: vi.fn(async () => undefined),
+}));
 vi.mock('@/mount-root', () => ({ mountRoot: h.mountRoot }));
 vi.mock('@/components/DiagramPortal.vue', () => ({ default: {} }));
 vi.mock('@/forge-graph-viewer', () => {
@@ -76,6 +82,7 @@ describe('shared Forge entrypoint orphan routing', () => {
     localStorage.clear();
     h.fullscreen = false;
     h.fullscreenGate.mockResolvedValue(false);
+    h.fetchSnapshot.mockResolvedValue(undefined);
     h.context = {
       moduleKey: 'zenuml-graph-macro-lite',
       extension: {
@@ -158,4 +165,25 @@ describe('shared Forge entrypoint orphan routing', () => {
     expect(h.mountRoot).toHaveBeenCalledTimes(1);
   });
 
+
+  it.each([
+    ['none', () => Promise.resolve(undefined)],
+    ['read_failed', () => Promise.reject(new Error('HTTP 500'))],
+  ])('records snapshot_lookup %s on the load error', async (expected, fetchSnapshot) => {
+    h.context.moduleKey = 'zenuml-sequence-macro-lite';
+    h.fetchSnapshot.mockImplementation(fetchSnapshot);
+    h.loadCustomContentWithOrphanRecovery.mockResolvedValue({
+      customContent: undefined,
+      directFetchStatus: 'not_found',
+      directFetchHttpStatus: 404,
+      probeResult: { recoverable: false, candidateCount: 0, pageChildrenTotal: 0 },
+    });
+    const { default: initialized } = await import('@/forgeIndex'); await initialized;
+    const { default: store } = await import('@/model/store2');
+    await vi.waitFor(() => expect(store.state.viewerLoadState).toBe('failed_with_source'));
+    expect(store.state.loadError).toEqual(expect.objectContaining({
+      snapshotLookup: expected,
+      probeOutcome: 'no_sibling',
+    }));
+  });
 });

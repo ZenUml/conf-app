@@ -1468,7 +1468,7 @@ export const ExportEntrySequenceFraming: Story = {
 // configures, so it's set directly here after configureStory() runs.
 
 export const LoadFailedWithSource: Story = {
-  name: 'Load failed — retryable (has a source id)',
+  name: 'Load failed — 404 with a source id',
   decorators: [
     () => {
       configureStory({ diagramType: DiagramType.Mermaid, title: 'Login flow' })
@@ -1545,10 +1545,10 @@ const notFound = () => ({ errors: [{ status: 404, code: 'NOT_FOUND' }] })
 
 export const LoadFailedNotFound = loadFailedStory(
   'Load failed — 404, signed in', 'storybook-user', notFound,
-  'Ask the author of this page to check it.', false)
+  'Ask the author of this page to check it.', true)
 export const LoadFailedNotFoundAnonymous = loadFailedStory(
   'Load failed — 404, not logged in', '', notFound,
-  'Log in to Confluence, then open this page again.', false)
+  'Log in to Confluence, then open this page again.', true)
 export const LoadFailedRateLimited = loadFailedStory(
   'Load failed — 429 rate limited', 'storybook-user', () => ({ errors: [{ status: 429, code: 'TOO_MANY_REQUESTS' }] }),
   'just now', true)

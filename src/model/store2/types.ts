@@ -19,7 +19,20 @@ export interface DiagramLoadError {
    * a non-terminal error never masks a document a recovery path restored.
    */
   terminal?: boolean;
+  /** Same-page sibling lookup after a 404. Absent when no lookup ran. */
+  probeOutcome?: ProbeOutcome;
+  /** Page snapshot attachment fallback. Absent where there is none to try. */
+  snapshotLookup?: SnapshotLookup;
 }
+
+export type ProbeOutcome =
+  | 'no_sibling'
+  | 'lookup_failed'
+  | 'lookup_truncated'
+  | 'multiple_siblings'
+  | 'sibling_unreadable';
+
+export type SnapshotLookup = 'none' | 'read_failed';
 
 export type ViewerLoadState =
   | null

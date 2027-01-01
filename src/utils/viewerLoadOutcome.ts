@@ -3,7 +3,7 @@ import forgeGlobal from '@/model/globals/forgeGlobal';
 import { Diagram, DiagramType, NULL_DIAGRAM } from '@/model/Diagram/Diagram';
 import { getDiagramData } from '@/model/Diagram/DiagramTypeConfig';
 import store from '@/model/store2';
-import type { DiagramLoadError, ViewerLoadState } from '@/model/store2/types';
+import type { DiagramLoadError, ProbeOutcome, ViewerLoadState } from '@/model/store2/types';
 import type { MacroKind } from '@/components/UpgradePrompt/buildAdvocacyMessage';
 import { serializeError } from '@/utils/window';
 import { resolveEffectiveCustomContentId } from '@/utils/effectiveCustomContentId';
@@ -213,11 +213,28 @@ export function mapOpenErrorToLoadError(error: {
   kind: 'not_found';
   customContentId?: string;
   indeterminate: boolean;
+  probeResult?: SiblingProbe;
 }): DiagramLoadError {
   return {
     directFetchStatus: error.indeterminate ? 'other_error' : 'not_found',
     errorClass: 'structured',
+    ...(error.probeResult && { probeOutcome: probeOutcomeOf(error.probeResult) }),
   };
+}
+
+interface SiblingProbe {
+  recoverable: boolean | 'probe_failed';
+  candidateCount: number;
+  truncated?: boolean;
+}
+
+// Only read on a load that ended without a diagram, so a single match here
+// means the sibling itself could not be fetched.
+function probeOutcomeOf(probe: SiblingProbe): ProbeOutcome {
+  if (probe.recoverable === 'probe_failed') return 'lookup_failed';
+  if (probe.truncated) return 'lookup_truncated';
+  if (probe.candidateCount > 1) return 'multiple_siblings';
+  return probe.candidateCount === 1 ? 'sibling_unreadable' : 'no_sibling';
 }
 
 export function mapThrownViewerLoadError(error: unknown): DiagramLoadError {
@@ -249,6 +266,7 @@ export function mapCustomContentLoadError(loaded: {
   directFetchErrorClass?: 'thrown' | 'structured' | 'malformed';
   directFetchErrorName?: string;
   directFetchErrorMessage?: string;
+  probeResult?: SiblingProbe;
 }): DiagramLoadError | null {
   if (
     loaded.directFetchStatus === undefined
@@ -265,5 +283,6 @@ export function mapCustomContentLoadError(loaded: {
     errorClass: loaded.directFetchErrorClass,
     errorName: loaded.directFetchErrorName,
     errorMessage: loaded.directFetchErrorMessage,
+    ...(loaded.probeResult && { probeOutcome: probeOutcomeOf(loaded.probeResult) }),
   };
 }

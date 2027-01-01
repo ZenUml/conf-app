@@ -351,7 +351,7 @@ class Recording(unittest.TestCase):
             info = real(path)
             if str(path) != str(caches / "mounted"):
                 return info
-            return mock.Mock(st_dev=info.st_dev + 1, st_mode=info.st_mode)
+            return mock.Mock(st_dev=info.st_dev + 1, st_mode=info.st_mode, st_nlink=1, st_blocks=info.st_blocks)
 
         with mock.patch.object(disk_record.os, "lstat", other_volume):
             total, found = disk_record.caches(self.home, time.monotonic() + 60)

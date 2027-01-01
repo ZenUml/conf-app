@@ -557,6 +557,36 @@ class Items(unittest.TestCase):
             with mock.patch.object(disk_record, "output", lambda *command: text):
                 self.assertIsNone(disk_record.apfs_volumes())
 
+    def test_a_capacity_that_fails_or_hangs_is_null_and_nothing_else(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+
+        def capacity(constant):
+            if "Important" in constant:
+                raise OSError("demo")
+            release.wait()
+
+        with mock.patch.object(disk_record, "volume_capacity", capacity), \
+                mock.patch.object(disk_record, "CAPACITY_SECONDS", 0.2), \
+                mock.patch.object(disk_record, "output", lambda *command: "total = 1.00M"):
+            started = time.monotonic()
+            facts = disk_record.baseline_facts()
+        self.assertLess(time.monotonic() - started, 2)
+        self.assertIsNone(facts["data_available_important_bytes"])
+        self.assertIsNone(facts["data_available_opportunistic_bytes"])
+        self.assertEqual(facts["swap_bytes"], {"total": 1048576})
+
+    def test_both_capacities_of_the_data_volume_are_stored(self):
+        with mock.patch.object(disk_record, "volume_capacity", lambda constant: 7 if "Important" in constant else 3), \
+                mock.patch.object(disk_record, "output", lambda *command: None):
+            facts = disk_record.baseline_facts()
+        self.assertEqual((facts["data_available_important_bytes"], facts["data_available_opportunistic_bytes"]), (7, 3))
+
+    @unittest.skipUnless(sys.platform == "darwin", "CoreFoundation")
+    def test_core_foundation_gives_both_capacities(self):
+        for constant in disk_record.CAPACITY_KEYS.values():
+            self.assertIsInstance(disk_record.volume_capacity(constant, "/"), int)
+
     @unittest.skipUnless(sys.platform == "darwin", "libproc")
     def test_own_writes_are_counted_under_the_kernel_name(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -626,7 +656,11 @@ class Machine(unittest.TestCase):
             commands.append(command)
             return None
 
-        with mock.patch.object(disk_record, "output", fake):
+        def unavailable(constant):
+            raise OSError("demo")
+
+        with mock.patch.object(disk_record, "output", fake), \
+                mock.patch.object(disk_record, "volume_capacity", unavailable):
             found = disk_record.machine()
         self.assertEqual(set(found.values()), {None})
         self.assertIn(("/bin/ps", "-A", "-o", "ucomm="), commands)

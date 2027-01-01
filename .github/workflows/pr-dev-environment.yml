@@ -146,7 +146,14 @@ jobs:
         run: pnpm build:lite
         env:
           NODE_OPTIONS: "--max-old-space-size=8192"
-          VITE_MIXPANEL_TOKEN: ${{ vars.VITE_MIXPANEL_TOKEN }}
+          # PR previews report to the dev Mixpanel project, never to production
+          # (docs/ops/pr-preview-mixpanel-token.md). Without a dev token, or with
+          # the production token pasted into it, the build gets a placeholder and
+          # sends nothing. A placeholder, not '': the SDK cannot start without a
+          # token, and the Cloud Spot Check reads the build version from an
+          # intercepted event.
+          VITE_MIXPANEL_TOKEN: ${{ vars.VITE_MIXPANEL_TOKEN_DEV != '' && vars.VITE_MIXPANEL_TOKEN_DEV != vars.VITE_MIXPANEL_TOKEN && vars.VITE_MIXPANEL_TOKEN_DEV || 'pr-preview-token-not-set' }}
+          VITE_MIXPANEL_DEV_PROJECT: ${{ vars.VITE_MIXPANEL_TOKEN_DEV != '' && vars.VITE_MIXPANEL_TOKEN_DEV != vars.VITE_MIXPANEL_TOKEN && 'true' || 'false' }}
           VITE_APP_VERSION: "pr-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}"
           # The staging backend's metrics-cache accepts only STAGING Forge
           # environments and answers this DEVELOPMENT one with 403, so the

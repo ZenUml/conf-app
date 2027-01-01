@@ -77,8 +77,9 @@ export const EVENT_SAMPLE_RATES: Record<string, number> = {
 };
 
 // --- Preview and CI builds -------------------------------------------------
-// Two build kinds carry the production Mixpanel token but never serve a
-// customer:
+// Two build kinds never serve a customer. ci- builds carry the production
+// Mixpanel token; pr- builds carry the dev project's since January 2027
+// (docs/ops/pr-preview-mixpanel-token.md):
 // - pr-dev-environment.yml builds each PR's Forge environment `pr-N` with
 //   VITE_APP_VERSION "pr-N-<sha>"; it is installed on one internal site.
 // - staging-deploy.yml, called by CI with a source ref (PR validation, main

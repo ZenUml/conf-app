@@ -73,7 +73,7 @@ describe("syncRiskHints", () => {
 
   it("uses the latest licence row of a site", async () => {
     const kv = new MockKV();
-    await sync(kv, [row(1), row(1, { maintenanceEndDate: "2025-01-01", cloudSiteHostname: "old-name.atlassian.net" })]);
+    await sync(kv, [row(1), row(1, { maintenanceEndDate: "2025-01-01", cloudSiteHostname: "old.atlassian.net" })]);
     expect(kv.puts).toEqual([KEY(1)]);
   });
 
@@ -98,7 +98,7 @@ describe("syncRiskHints", () => {
     const kv = new MockKV();
     kv.store.set("CUSTOMER_SUCCESS_SERVICE", JSON.stringify({ "site-3": true }));
     kv.store.set("welcome:pilot:v1:site-4", "{}");
-    const rows = [row(1, { cloudSiteHostname: "zenuml-x.atlassian.net" }), row(2, { cloudSiteHostname: "acme-bugbounty.atlassian.net" }),
+    const rows = [row(1, { cloudSiteHostname: "zenuml-x.atlassian.net" }), row(2, { cloudSiteHostname: "example-bugbounty.atlassian.net" }),
       row(3), row(4), row(5, { cloudSiteHostname: "wiki.example.com" }), row(6, { cloudSiteHostname: undefined })];
     expect((await sync(kv, rows)).skipped).toEqual({ beforeSince: 0, internal: 2, control: 0, paywall: 1, welcomePilot: 1, badHost: 2 });
     expect(kv.puts).toEqual([]);

@@ -132,8 +132,11 @@ export async function setLiteNotice(kv: KVNamespace, cloudId: string, date: stri
   await kv.put(key, JSON.stringify({ predictedUninstall: date }), { expiration: expiryFor(date, now.toISOString().slice(0, 10)) });
 }
 
-/** Never throws. Logs counts only: Worker logs must not name sites. */
-export async function syncLiteNotices(env: Env, rows: unknown, now: Date): Promise<void> {
+/**
+ * Never throws. Logs counts only: Worker logs must not name sites.
+ * Returns the cloudIds with an inactive licence and the app still installed, or null when that is not known.
+ */
+export async function syncLiteNotices(env: Env, rows: unknown, now: Date): Promise<Set<string> | null> {
   try {
     const keys: NoticeKey[] = [];
     let cursor: string | undefined;
@@ -156,7 +159,9 @@ export async function syncLiteNotices(env: Env, rows: unknown, now: Date): Promi
       event: "lite_licence_notice", write, put: plan.put.length, delete: plan.delete.length, keep: plan.keep.length,
       skipped: plan.skipped, refused, failed: failed || undefined,
     }));
+    return refused ? null : new Set([...plan.put.map((p) => p.cloudId), ...plan.keep]);
   } catch {
     console.error("lite-licence-notice: step failed, nothing more changed");
+    return null;
   }
 }

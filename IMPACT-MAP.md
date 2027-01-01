@@ -1285,7 +1285,7 @@
 **交互面**：`inline-viewer` G；`page-editor-preview` G（编辑页中的宏预览走同一查看器，同样显示，2026-12-08 在 PR 槽位实测）。`fullscreen-viewer` 不显示（与 LicenseNoticeStrip 现有规则一致）。
 
 **契约与边界**： Lite 限制豁免确认后服务端省略该提示。
-- 数据：`KV_FEATURE_FLAGS` 有 `lite-licence-inactive:<cloudId 小写>` = `{"predictedUninstall":"YYYY-MM-DD"}`，由 `conf-first-touch` worker（`workers/first-touch/liteNotice.ts`）每日写入和删除，键带到期时间作兜底；`.claude/skills/uninstall-risk/scripts/lite_licence_inactive_kv.py` 只用于回退或例外，不与 worker 同时写。`/api/space-status`（每次 Lite 宏渲染都已调用）只对 Lite 的 Forge token 读取该键，并以 `liteLicenceInactive` 返回；缺失、格式错或读取失败都不返回。不新增请求，首次打开即显示，无浏览器缓存。
+- 数据：`KV_FEATURE_FLAGS` 有 `lite-licence-inactive:<cloudId 小写>` = `{"predictedUninstall":"YYYY-MM-DD"}`，由 `conf-first-touch` worker（`workers/first-touch/liteNotice.ts`）每日写入和删除，键带到期时间作兜底；`.claude/skills/uninstall-risk/scripts/lite_licence_inactive_kv.py` 只用于回退或例外，不与 worker 同时写。同一批站点随后由 `workers/first-touch/riskHint.ts` 写入插入提示记录 `insert-hint:site:<子域名>`（`source: uninstall-risk`），只在设置了 `RISK_HINT_SINCE` 时写，见 `docs/features/insert-hint.md`。`/api/space-status`（每次 Lite 宏渲染都已调用）只对 Lite 的 Forge token 读取该键，并以 `liteLicenceInactive` 返回；缺失、格式错或读取失败都不返回。不新增请求，首次打开即显示，无浏览器缓存。
 - 显示：仅 Lite；每个宏各自判断；所有读者可见；`LicenseNoticeStrip` basis `lite_licence_inactive`，一行布局（文本可折行，不截断），无水印；窄于 520 px 时链接移到文本下方。优先于按站点的 enforcement 提示（F54 IV）；关闭后同一浏览器 × 站点 3 天内不显示，期间 enforcement 提示照常。
 - 日期：`around 13 December`（UTC，含当天）；日期已过仍安装则为 `at any time`。
 - 事件：`license_notice_shown`（`license_notice_basis: lite_licence_inactive`、`surface: viewer`、`days_to_uninstall`），沿用该条的每用户 × 站点 × UTC 日去重，不强制 session replay；复制点击发 `license_notice_admin_message_copied`。

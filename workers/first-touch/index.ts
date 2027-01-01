@@ -15,6 +15,7 @@
 // Lite licence notice (liteNotice.ts): the same Lite export, with the Lite install list read from Atlassian GraphQL
 // (MARKETPLACE_EMAIL / MARKETPLACE_TOKEN), keeps KV `lite-licence-inactive:<cloudId>` in step.
 // It writes only when LITE_NOTICE_WRITE is "1"; otherwise it logs the counts it would change.
+// Its sites then get the insert hint (riskHint.ts), only from the licence end date RISK_HINT_SINCE; empty = counts only.
 //
 // Deploy:  CI, .github/workflows/first-touch-deploy.yml, on every main push that changes this folder
 //          (manual: npx wrangler deploy -c workers/first-touch/wrangler.toml). Backfill: see that workflow.
@@ -28,6 +29,7 @@ import template from "./welcome-zenuml.html";
 import { APPS, type App, type Email, type Licence, localDate, mime, priorContactQuery, renderDraft, renderWelcome, select } from "./logic";
 import { applyInsertHint, CONTROL_2026_12_07, readPaywallSites, sha256Hex } from "./insertHint";
 import { syncLiteNotices } from "./liteNotice";
+import { syncRiskHints } from "./riskHint";
 import { type Outcome, type RunResult, renderReport } from "./report";
 
 export interface Env {
@@ -41,6 +43,7 @@ export interface Env {
   WINDOW_DAYS?: string;
   DRY_RUN?: string;
   LITE_NOTICE_WRITE?: string;
+  RISK_HINT_SINCE?: string;
 }
 
 const VENDOR = "1215266";
@@ -129,7 +132,7 @@ export async function run(env: Env, now = new Date()): Promise<RunResult> {
   try {
     return await firstTouch(env, now, { lite, full });
   } finally {
-    await syncLiteNotices(env, lite, now);
+    await syncRiskHints(env, lite, await syncLiteNotices(env, lite, now), now);
   }
 }
 

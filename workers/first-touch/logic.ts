@@ -60,8 +60,8 @@ export interface Candidate {
 
 // A customer's dev, test or sandbox site is still a customer and gets the welcome (owner, 2026-12-08).
 // Bug-bounty and security-researcher sites are not customers.
-const BUG_BOUNTY_HOST = /bug-?bounty|bugcrowd|hackerone/i;
-const INTERNAL_HOST = /zenuml|whimet|diagramly|z4c/i;
+export const BUG_BOUNTY_HOST = /bug-?bounty|bugcrowd|hackerone/i;
+export const INTERNAL_HOST = /zenuml|whimet|diagramly|z4c/i;
 
 export function startDate(r: Licence): string | undefined {
   if (r.licenseType === "EVALUATION" && r.latestEvaluationStartDate) return r.latestEvaluationStartDate;

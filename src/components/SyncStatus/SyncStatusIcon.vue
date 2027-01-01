@@ -102,4 +102,9 @@ async function runAction() {
   text-align: left;
   pointer-events: none;
 }
+/* A short macro frame clips the tooltip (a one-line flowchart is 112px tall),
+   so the longer copy gets fewer, wider lines where the frame has the room. */
+@media (min-width: 560px) {
+  .sync-status-tip { max-width: 340px; }
+}
 </style>

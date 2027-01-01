@@ -143,7 +143,6 @@ PR #1418 的 PR 构建，robot 测试账号，真实编辑器；宿主页的 `fe
 | Not synced yet（新建） | ADS cloud-arrow-up（`color/icon/danger`） | "Not synced yet" / "Only you can see this diagram. It is saved in this browser. Will retry later." |
 | Not synced yet（编辑已有图表） | 同上，显示最后一次同步的版本 | "Not synced yet" / "Your latest changes are saved in this browser. Will retry later." |
 | Synced | 图标消失 | — |
-
 | Failed（新建，E1） | 同 Not synced yet | "Not synced" / "Only you can see this diagram. Ask a space admin for the \"Add attachments\" permission, then open this page again in this browser." |
 | Failed（编辑已有图表，E1） | 同上 | "Not synced" / "You don't have the \"Add attachments\" permission in this space. Ask a space admin." |
 

@@ -1,0 +1,6 @@
+# Cloudflare Pages redirects for static paths (Functions routes are not
+# affected). Vite copies public/ into dist/, the Pages deploy root. Forge serves
+# the same dist/ from its own CDN and does not read this file.
+
+# The 2023 privacy policy used to be a file here; old links go to the current one.
+/Privacy-Policy.md https://app.zenuml.com/privacy-policy/privacy-policy.html 301

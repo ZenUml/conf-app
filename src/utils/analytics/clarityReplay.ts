@@ -10,6 +10,10 @@
  * - The Clarity package patch omits browsing-context metadata and account hints.
  *   `clarity.identify(accountId)` emits the SHA-256 account hash. Anonymous
  *   viewers stay unidentified.
+ * - A browser that sends Global Privacy Control (`navigator.globalPrivacyControl
+ *   === true`) is never recorded, as the privacy policy promises. The check
+ *   runs before any request to stats.zenuml.com and before the internal-site
+ *   gate, so no test override can skip it.
  * - A site or account that asked support to opt out is never recorded: the
  *   backend answers CLARITY_OPT_OUT from the `CLARITY_OPT_OUT` KV list, and
  *   anything but a clear "not opted out" means no recording.
@@ -85,6 +89,8 @@ export interface ClarityReplayDeps {
   fetchGeo?: () => Promise<GeoAnswer | boolean>;
   loadClarity?: () => Promise<ClarityLike>;
   storage?: StorageLike | null;
+  /** Whether the browser sends Global Privacy Control; defaults to navigator. */
+  isGpcOn?: () => boolean;
 }
 
 export function clarityReplaySurface(context: ForgeContextLike | undefined): "editor" | "fullscreen" | undefined {
@@ -145,6 +151,15 @@ async function defaultFetchOptOut(accountId: string | undefined): Promise<Record
 async function defaultLoadClarity(): Promise<ClarityLike> {
   const { clarity } = await import("clarity-js");
   return clarity as unknown as ClarityLike;
+}
+
+// Same test as the web app's Clarity loader: only an explicit true counts.
+function defaultIsGpcOn(): boolean {
+  try {
+    return (navigator as Navigator & { globalPrivacyControl?: unknown }).globalPrivacyControl === true;
+  } catch {
+    return false;
+  }
 }
 
 function defaultStorage(): StorageLike | null {
@@ -256,6 +271,7 @@ async function run(deps: ClarityReplayDeps): Promise<ClarityReplayResult> {
   if (!RECORDED_VARIANTS.has(deps.productType ?? import.meta.env.PRODUCT_TYPE)) {
     return { outcome: "skipped_variant" };
   }
+  if ((deps.isGpcOn ?? defaultIsGpcOn)()) return { outcome: "skipped_gpc" };
   const siteType = replaySiteType(context);
   if (siteType === "internal") return { outcome: "skipped_internal" };
   const accountId = identifiableAccountId(context);

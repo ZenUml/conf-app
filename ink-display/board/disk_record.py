@@ -3,11 +3,14 @@
 
 The Mac sync starts it after each reading has been sent: `disk_record.py --free BYTES --at EPOCH`.
 It writes a light record every hour (the big databases, /private/tmp, /private/var/folders) and a full one
-(also caches, agent folders, Application Support, Orca worktrees) every 6 hours. When two readings in a row
-differ by 1 GB or more it notes the scene at once (volume free space, swap, local snapshot count, process
-names, database sizes), then writes a light record and, unless one was made for a change in the last 30
-minutes, the full one. A process that starts and ends between two readings is not seen. It reads only and cleans
-nothing but its own records older than 7 days. A record holds paths, sizes, times and process names:
+(also caches, agent folders, Application Support, Orca worktrees, recently changed ones first) every 6 hours.
+Every reading also adds one line to readings-DAY.jsonl (used bytes of each APFS volume, swap, local snapshot
+count) and replaces writers.json (bytes each readable process has written so far, numbers only). When two
+readings in a row differ by 1 GB or more it notes the scene at once (the same figures, volume free space,
+process names, the 20 processes that wrote most since the reading before, deleted files still held open,
+database sizes), then writes a light record and, unless one was made for a change in the last 30
+minutes, the full one. A process that starts and ends between two readings is not seen, and processes of other
+users are only counted. It reads only and cleans nothing but its own files older than 7 days. A record holds paths, sizes, times and process names:
 never arguments, file contents or environment values. Records stay on the Mac.
 
 A size that could not be read completely is "incomplete" with a lower bound where there is one, never 0.
@@ -16,15 +19,19 @@ Standard library only, so it can be copied next to sync.py and run with /usr/bin
 """
 import argparse
 import collections
+import ctypes
 import datetime
 import fcntl
 import json
 import os
+import plistlib
 import re
 import signal
 import stat
+import struct
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -40,12 +47,18 @@ SMALL_NAME = "(under 50 MB)"
 KEEP_SECONDS = 7 * 86400
 TARGET_SECONDS = 120  # one folder
 TOTAL_SECONDS = 900  # one record
+ITEM_SECONDS = 6  # one item of a reading or a scene; a subprocess inside it has 5
+COLLECT_SECONDS = 4  # one pass over all processes
+RANK_SECONDS = 30  # finding which worktrees changed last
+TOP_WRITERS = 20
+OPEN_MIN = 50_000_000  # a deleted file still open is listed from this size
 CACHES_SECONDS = 300  # all of ~/Library/Caches, so the later parts of a record keep their time
 TMP = Path("/private/tmp")
 VAR_FOLDERS = Path("/private/var/folders")
 DIAGNOSTICS = Path("/private/var/db/diagnostics")  # the unified log
 OUT = Path.home() / ".local/share/remarkable-board/disk-records"
 RECORD_NAME = re.compile(r"^diskrec-(\d{8}T\d{6})Z-(hourly|drop|rise)(-\d+)?\.json(\.tmp)?$")
+READINGS_NAME = re.compile(r"^readings-(\d{8})\.jsonl$")
 
 # Reading these can raise a macOS permission prompt or is refused anyway, so they are never opened.
 PROTECTED = {"AddressBook", "CallHistoryDB", "CallHistoryTransactions", "CloudDocs", "CloudKit",
@@ -281,8 +294,37 @@ def caches(home, end):
                                                  if size["status"] != "missing"})
 
 
+def changed_at(path, deadline):
+    """The newest modification time in the first two levels of a folder; 0 when unknown. Follows no symlink."""
+    newest, folders = 0, [path]
+    try:
+        top = os.lstat(path)
+    except OSError:
+        return 0
+    if not stat.S_ISDIR(top.st_mode):
+        return 0
+    newest = top.st_mtime
+    for _ in range(2):
+        below = []
+        for folder in folders:
+            if time.monotonic() >= deadline:
+                return newest
+            try:
+                with os.scandir(folder) as entries:
+                    for entry in entries:
+                        info = entry.stat(follow_symlinks=False)
+                        newest = max(newest, info.st_mtime)
+                        if stat.S_ISDIR(info.st_mode) and info.st_dev == top.st_dev:
+                            below.append(entry.path)
+            except OSError:
+                continue  # measure() reports it
+        folders = below
+    return newest
+
+
 def worktrees(home, end):
     """Each worktree (orca/workspaces/REPO/WORKTREE) on its own, so a slow run still gives sizes that compare.
+    The recently changed ones come first, so those left over when time runs out are the quiet ones.
     Files that two worktrees share count in both."""
     root = home / "orca/workspaces"
     if os.path.islink(root) or os.path.islink(root.parent):
@@ -296,6 +338,7 @@ def worktrees(home, end):
     except OSError:
         yield str(root), {"status": "incomplete", "reasons": ["permission"]}
         return
+    found = []
     for repo in repos:
         if os.path.islink(root / repo):
             yield str(root / repo), {"status": "incomplete", "reasons": ["symlink"]}
@@ -307,8 +350,10 @@ def worktrees(home, end):
         except OSError:
             yield str(root / repo), {"status": "incomplete", "reasons": ["permission"]}
             continue
-        for name in names:
-            yield str(root / repo / name), measure_named(root / repo / name, end)
+        found.extend(root / repo / name for name in names)
+    deadline = min(end, time.monotonic() + RANK_SECONDS)
+    for path in sorted(found, key=lambda path: (-changed_at(path, deadline), str(path))):
+        yield str(path), measure_named(path, end)
 
 
 def database_sizes(home):
@@ -332,9 +377,165 @@ def output(*command):
         return None
 
 
-def machine():
-    """Volume free space, swap, local snapshot count and process names. None where the command failed."""
-    volumes = swap = snapshots = processes = None
+def apfs_volumes():
+    """Used bytes of every APFS volume, or None. Needs no sudo."""
+    text = output("/usr/sbin/diskutil", "apfs", "list", "-plist")
+    if not text:
+        return None
+    try:
+        return [{"device": volume["DeviceIdentifier"], "name": volume.get("Name"), "roles": volume.get("Roles", []),
+                 "used_bytes": volume["CapacityInUse"]}
+                for container in plistlib.loads(text.encode())["Containers"] for volume in container["Volumes"]]
+    except Exception:
+        return None
+
+
+def swap_usage():
+    text = output("/usr/sbin/sysctl", "-n", "vm.swapusage")
+    return {key: int(float(value) * 1024 * 1024)
+            for key, value in re.findall(r"(total|used|free) = ([\d.]+)M", text or "")} or None
+
+
+def snapshot_count():
+    text = output("/usr/bin/tmutil", "listlocalsnapshots", "/System/Volumes/Data")
+    return None if text is None else sum(line.startswith("com.apple.") for line in text.splitlines())
+
+
+def bounded(function):
+    """function(), or None when it fails or does not return in time. A call that hangs is left behind on its
+    thread, which ends with the process."""
+    found = []
+
+    def call():
+        try:
+            found.append(function())
+        except Exception:
+            pass
+
+    thread = threading.Thread(target=call, daemon=True)
+    thread.start()
+    thread.join(ITEM_SECONDS)
+    return found[0] if found else None
+
+
+def baseline_facts():
+    """What is kept for every reading, so that a later change has something to be compared with."""
+    return {"apfs_volumes": bounded(apfs_volumes), "swap_bytes": bounded(swap_usage),
+            "local_snapshots": bounded(snapshot_count)}
+
+
+def libproc():
+    return ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
+
+
+def process_ids(library):
+    count = library.proc_listallpids(None, 0)
+    if count <= 0:
+        raise OSError("no process list")
+    ids = (ctypes.c_int * (count + 200))()
+    count = library.proc_listallpids(ids, ctypes.sizeof(ids))
+    if count <= 0:
+        raise OSError("no process list")
+    return [pid for pid in ids[:count] if pid > 0]
+
+
+def process_name(library, pid):
+    """The kernel's name of the executable, never the command line."""
+    name = ctypes.create_string_buffer(64)
+    length = library.proc_name(pid, name, len(name))
+    return name.raw[:length].decode(errors="replace") if length > 0 else "?"
+
+
+def process_writes():
+    """(pid, start, name, bytes written so far) of each process this user may read; the rest are counted.
+    Raises rather than return part of the list, which would be a wrong baseline."""
+    library, deadline = libproc(), time.monotonic() + COLLECT_SECONDS
+    found, unreadable = [], 0
+    usage = (ctypes.c_uint64 * 20)()  # struct rusage_info_v2: a 16 byte uuid, then 18 counters
+    for pid in process_ids(library):
+        if time.monotonic() >= deadline:
+            raise TimeoutError
+        if library.proc_pid_rusage(pid, 2, usage) != 0:
+            unreadable += 1
+            continue
+        # [10] ri_proc_start_abstime, [19] ri_diskio_byteswritten
+        found.append((pid, usage[10], process_name(library, pid), usage[19]))
+    return {"processes": found, "unreadable": unreadable}
+
+
+def deleted_open_files():
+    """Deleted files of OPEN_MIN or more that a process of this user still holds open: their space is not free
+    yet. Only process name and size; no path is asked for. A file mapped but not open is not seen."""
+    library, deadline = libproc(), time.monotonic() + COLLECT_SECONDS
+    files, seen, unreadable, status = [], set(), 0, "ok"
+    info = ctypes.create_string_buffer(176)  # struct vnode_fdinfo
+    for pid in process_ids(library):
+        if time.monotonic() >= deadline:
+            status = "incomplete"
+            break
+        size = library.proc_pidinfo(pid, 1, ctypes.c_uint64(0), None, 0)  # PROC_PIDLISTFDS
+        if size <= 0:
+            unreadable += 1
+            continue
+        descriptors = (ctypes.c_int32 * (size // 4 + 64))()  # pairs of (descriptor, type)
+        size = library.proc_pidinfo(pid, 1, ctypes.c_uint64(0), descriptors, ctypes.sizeof(descriptors))
+        for index in range(max(size, 0) // 8):
+            if index % 256 == 255 and time.monotonic() >= deadline:
+                status = "incomplete"
+                break
+            descriptor, kind = descriptors[2 * index], descriptors[2 * index + 1]
+            # type 1 is a file; flavour 1 (PROC_PIDFDVNODEINFO) gives its stat without its path
+            if kind != 1 or library.proc_pidfdinfo(pid, descriptor, 1, info, len(info)) != len(info):
+                continue
+            device, mode, links, inode = struct.unpack_from("=IHHQ", info, 24)
+            held = struct.unpack_from("=q", info, 120)[0] * 512  # allocated blocks
+            if links == 0 and stat.S_ISREG(mode) and held >= OPEN_MIN and (device, inode) not in seen:
+                seen.add((device, inode))
+                files.append({"process": process_name(library, pid), "bytes": held})
+    files.sort(key=lambda found: -found["bytes"])
+    return {"status": status, "files": files, "unreadable_processes": unreadable}
+
+
+def writes_since(out):
+    """The processes that wrote most since the baseline, which is then replaced by the present counts."""
+    path = out / "writers.json"
+    try:
+        stored = json.loads(path.read_text())
+        since_at, before = stored["at"], {(pid, start): written for pid, start, written in stored["processes"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        before = None
+    current = bounded(process_writes)
+    if current is None:
+        return {"status": "failed"}
+    until = int(time.time())
+    try:
+        write(path, {"at": until, "processes": [[pid, start, written]
+                                                for pid, start, _, written in current["processes"]]})
+    except OSError:
+        pass
+    if before is None:
+        return {"status": "no-baseline"}
+    # A process that is not in the baseline started after it, so all it wrote falls in the interval.
+    wrote = [{"process": name, "bytes": written - before.get((pid, start), 0)}
+             for pid, start, name, written in current["processes"]]
+    top = sorted((entry for entry in wrote if entry["bytes"] > 0), key=lambda entry: -entry["bytes"])[:TOP_WRITERS]
+    return {"status": "ok", "since": since_at, "until": until, "top": top,
+            "unreadable_processes": current["unreadable"]}
+
+
+def log_reading(out, reading, facts):
+    day = datetime.datetime.fromtimestamp(time.time(), datetime.timezone.utc).strftime("%Y%m%d")
+    try:
+        with open(out / f"readings-{day}.jsonl", "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(dict(facts, **reading), sort_keys=True) + "\n")
+    except OSError:
+        pass  # a full disk must not stop change detection
+
+
+def machine(facts=None):
+    """The baseline facts with volume free space and process names. None where the command failed."""
+    facts = facts or baseline_facts()
+    volumes = processes = None
     text = output("/bin/df", "-k", "-l")
     if text:
         volumes = {}
@@ -342,18 +543,11 @@ def machine():
             fields = line.split(None, 8)
             if len(fields) == 9 and fields[3].isdigit():
                 volumes[fields[8]] = int(fields[3]) * 1024
-    text = output("/usr/sbin/sysctl", "-n", "vm.swapusage")
-    if text:
-        swap = {key: int(float(value) * 1024 * 1024)
-                for key, value in re.findall(r"(total|used|free) = ([\d.]+)M", text)} or None
-    text = output("/usr/bin/tmutil", "listlocalsnapshots", "/System/Volumes/Data")
-    if text is not None:
-        snapshots = sum(line.startswith("com.apple.") for line in text.splitlines())
     # ucomm is the kernel's name of the executable. comm can show a process title that holds arguments.
     text = output("/bin/ps", "-A", "-o", "ucomm=")
     if text:
         processes = dict(sorted(collections.Counter(line.strip() for line in text.splitlines() if line.strip()).items()))
-    return {"volume_free_bytes": volumes, "swap_bytes": swap, "local_snapshots": snapshots, "processes": processes}
+    return dict(facts, volume_free_bytes=volumes, processes=processes)
 
 
 def write(path, document):
@@ -363,11 +557,12 @@ def write(path, document):
     os.replace(temporary, path)
 
 
-def scene(home):
+def scene(home, facts, writers):
     """What was there at the moment of a change. Quick: no folder is walked."""
     started, collected = time.monotonic(), int(time.time())
-    found = machine()
-    found.update(collected_at=collected, databases=database_sizes(home),
+    found = machine(facts)
+    found.update(collected_at=collected, databases=database_sizes(home), writers=writers,
+                 deleted_open_files=bounded(deleted_open_files) or {"status": "failed"},
                  seconds=round(time.monotonic() - started, 1))
     return found
 
@@ -417,13 +612,15 @@ def record(out, home, job, written=lambda: None):
 
 
 def clean(out, now):
-    """Delete this tool's own records older than 7 days. Anything else in the directory is left alone."""
+    """Delete this tool's own records and reading logs older than 7 days. Anything else is left alone."""
     for entry in os.scandir(out):
-        match = RECORD_NAME.match(entry.name)
+        match, form = RECORD_NAME.match(entry.name), "%Y%m%dT%H%M%S"
+        if not match:
+            match, form = READINGS_NAME.match(entry.name), "%Y%m%d"
         if not match or not entry.is_file(follow_symlinks=False):
             continue
         try:
-            made = datetime.datetime.strptime(match.group(1), "%Y%m%dT%H%M%S").replace(tzinfo=datetime.timezone.utc)
+            made = datetime.datetime.strptime(match.group(1), form).replace(tzinfo=datetime.timezone.utc)
             if now - made.timestamp() > KEEP_SECONDS:
                 os.unlink(entry.path)
         except (ValueError, OSError):
@@ -456,8 +653,8 @@ def load_state(out):
 
 
 def note_reading(out, home, reading):
-    """Compare with the reading before it. On a change, note the scene now and queue it, even while another
-    process is recording."""
+    """Keep this reading's facts and compare it with the one before. On a change, note the scene now and queue it,
+    even while another process is recording."""
     with Lock(out / "state.lock", wait=True):
         state = load_state(out)
         last = state.get("last")
@@ -465,12 +662,15 @@ def note_reading(out, home, reading):
         # back, and waiting for it to catch up would miss changes.
         if last and reading["sampled_at"] <= last["sampled_at"] and time.time() - reading["sampled_at"] > SLACK:
             return
+        facts = baseline_facts()
+        log_reading(out, reading, facts)
+        writers = writes_since(out)
         if last:
             change = reading["free_bytes"] - last["free_bytes"]
             if abs(change) >= GB:
                 state.setdefault("pending", []).append(
                     {"trigger": "drop" if change < 0 else "rise", "reading": reading, "previous": last,
-                     "scene": scene(home)})
+                     "scene": scene(home, facts, writers)})
                 state["pending"] = state["pending"][-10:]
         state["last"] = reading
         write(out / "state.json", state)

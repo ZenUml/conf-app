@@ -35,9 +35,13 @@ class Recording(unittest.TestCase):
         self.tmp, self.var = self.root / "tmp", self.root / "var"
         self.tmp.mkdir()
         self.var.mkdir()
+        self.diagnostics = self.root / "diagnostics"
+        self.diagnostics.mkdir()
+        (self.diagnostics / "log").write_bytes(b"x" * 8192)
         patches = (mock.patch.object(disk_record, "TMP", self.tmp), mock.patch.object(disk_record, "VAR_FOLDERS", self.var),
-                   mock.patch.object(disk_record, "folders", lambda home: [(home / ".codex", False)]),
-                   mock.patch.object(disk_record, "machine", lambda: MACHINE))
+                   mock.patch.object(disk_record, "folders", lambda home: [home / ".codex", self.diagnostics]),
+                   mock.patch.object(disk_record, "machine", lambda: MACHINE),
+                   mock.patch.object(disk_record, "DIAGNOSTICS", self.diagnostics))
         for patch in patches:
             patch.start()
             self.addCleanup(patch.stop)
@@ -100,6 +104,44 @@ class Recording(unittest.TestCase):
         self.assertEqual(self.later(240, 78, 1240), [("drop", "full")])
         self.assertEqual(self.later(480, 80, 1480), [("rise", "light")])
         self.assertEqual(self.later(240 + 1800, 78, 1720), [("drop", "full")])
+
+    def test_a_clock_set_back_does_not_pause_scheduled_records(self):
+        self.started = time.time()
+        self.later(10 * 86400, 80, 1000)  # the clock was a long way ahead
+        self.assertEqual(self.later(0, 80, 2000), [("hourly", "full")])
+        self.assertEqual(self.later(1800, 80, 3000), [])
+        self.assertEqual(self.later(3600, 80, 4000), [("hourly", "light")])
+        self.assertEqual(self.later(3600 - 60, 80, 5000), [])  # a small correction brings nothing forward
+
+    def test_a_clock_set_back_does_not_pause_light_records_alone(self):
+        self.started = time.time()
+        self.later(0, 80, 1000)
+        self.assertEqual(self.later(3600, 80, 2000), [("hourly", "light")])
+        self.assertEqual(self.later(1000, 80, 3000), [("hourly", "light")])  # only the light time is ahead
+
+    def test_a_clock_set_back_does_not_hold_back_the_full_record_of_a_change(self):
+        self.started = time.time()
+        self.later(10 * 86400, 80, 1000)
+        self.assertEqual(self.later(10 * 86400 + 240, 78, 1240), [("drop", "full")])
+        self.assertEqual(self.later(480, 80, 1480)[0], ("rise", "full"))
+
+    def test_a_clock_set_back_does_not_stop_change_detection(self):
+        for back in (240, 300, 360, 600, 1800, 3500, 10 * 86400):
+            with self.subTest(back=back):
+                self.out = self.root / f"out-{back}"
+                self.started = time.time()
+                now = int(self.started)
+                self.later(0, 80, now)
+                # The recorder starts a few seconds after the sample.
+                self.assertEqual(self.later(240 - back, 70, now + 240 - back - 3)[0][0], "drop")
+                self.assertEqual(self.later(480 - back, 80, now + 480 - back - 3)[0][0], "rise")
+
+    def test_a_delayed_older_reading_is_ignored(self):
+        self.started = time.time()
+        now = int(self.started)
+        self.later(0, 80, now)
+        self.assertEqual(self.later(600, 70, now - 600), [])
+        self.assertEqual(self.later(120, 70, now - 2), [])  # 122 s old: just late enough
 
     def test_a_light_record_holds_no_slow_folder(self):
         self.started = time.time()
@@ -175,6 +217,24 @@ class Recording(unittest.TestCase):
         self.assertEqual((made["trigger"], made["tier"], made["reading"]["sampled_at"]), ("drop", "full", 1240))
         self.assertEqual(self.run_reading(70, 1720), [])
 
+    def test_a_failing_state_write_leaves_no_partial_records(self):
+        self.run_reading(80, 1000)
+        before = sorted(self.out.glob("diskrec-*"))
+        real, previous = disk_record.write, [""]
+
+        def state_fails_after_a_record(path, document):
+            last, previous[0] = previous[0], path.name
+            if path.name == "state.json" and last.startswith("diskrec-"):
+                raise OSError(errno.ENOSPC, "no space")
+            real(path, document)
+
+        with mock.patch.object(disk_record, "write", state_fails_after_a_record):
+            for at in (1240, 1480, 1720):
+                self.assertRaises(OSError, self.run_reading, 70, at)
+        self.assertEqual(sorted(self.out.glob("diskrec-*")), before)
+        (made,) = self.run_reading(70, 1960)
+        self.assertEqual((made["trigger"], made["reading"]["sampled_at"]), ("drop", 1240))
+
     def test_noting_a_scene_is_bounded_by_an_alarm(self):
         order = []
         self.run_reading(80, 1000)
@@ -186,9 +246,10 @@ class Recording(unittest.TestCase):
         self.assertEqual(order[-1], 0)
 
     def test_a_reading_from_the_future_does_not_stop_detection(self):
+        now = int(time.time())
         self.run_reading(80, 10**10)
-        self.run_reading(80, 1000)
-        self.assertEqual([made["trigger"] for made in self.run_reading(70, 1240)], ["drop"])
+        self.run_reading(80, now)
+        self.assertEqual([made["trigger"] for made in self.run_reading(70, now + 1)], ["drop"])
 
     def test_a_bad_record_name_does_not_stop_cleanup(self):
         self.out.mkdir()
@@ -214,11 +275,126 @@ class Recording(unittest.TestCase):
         (self.home / "orca/workspaces").mkdir(parents=True)
         (self.home / "orca/workspaces/demo-repo").symlink_to(outside)
         (self.home / ".claude").symlink_to(outside)
-        with mock.patch.object(disk_record, "folders", lambda home: [(home / ".claude", False)]):
+        with mock.patch.object(disk_record, "folders", lambda home: [home / ".claude"]):
             (made,) = self.run_reading(80, 1000)
         link = {"status": "incomplete", "reasons": ["symlink"]}
         self.assertEqual(made["folders"][str(self.home / ".claude")], link)
         self.assertEqual(made["orca_workspaces"], {str(self.home / "orca/workspaces/demo-repo"): link})
+
+    def test_a_symlinked_worktree_root_is_not_followed(self):
+        outside = self.root / "outside"
+        (outside / "workspaces/repo/tree").mkdir(parents=True)
+        for link, target in (("orca/workspaces", outside / "workspaces"), ("orca", outside)):
+            with self.subTest(link=link):
+                path = self.home / link
+                path.parent.mkdir(exist_ok=True)
+                path.symlink_to(target)
+                self.assertEqual(dict(disk_record.worktrees(self.home, time.monotonic() + 60)),
+                                 {str(self.home / "orca/workspaces"): {"status": "incomplete", "reasons": ["symlink"]}})
+                path.unlink()
+                if link == "orca/workspaces":
+                    path.parent.rmdir()
+
+    def test_a_symlinked_application_support_is_not_followed(self):
+        outside = self.root / "outside"
+        (outside / "Application Support/App").mkdir(parents=True)
+        for link, target in (("Library/Application Support", outside / "Application Support"), ("Library", outside)):
+            with self.subTest(link=link):
+                home = self.root / f"home-{target.name}"
+                path = home / link
+                path.parent.mkdir(parents=True)
+                path.symlink_to(target)
+                self.assertEqual(dict(disk_record.named_children(home / "Library/Application Support", time.monotonic() + 60)),
+                                 {str(home / "Library/Application Support"):
+                                  {"status": "incomplete", "reasons": ["symlink"]}})
+
+    def test_a_full_record_lists_each_cache(self):
+        caches = self.home / "Library/Caches"
+        for name in ("demo-big", "demo-small", "demo-tiny", "com.apple.demo", "CloudKit"):
+            (caches / name).mkdir(parents=True)
+        (caches / "demo-big/data").write_bytes(b"x" * 262144)
+        with mock.patch.object(disk_record, "SMALL", 65536):
+            (made,) = self.run_reading(80, 1000)
+        skipped = {"status": "incomplete", "reasons": ["protected-not-read"]}
+        listed = made["caches_children"]
+        self.assertEqual(sorted(listed), sorted([disk_record.SMALL_NAME, str(caches / "demo-big"),
+                                                 str(caches / "com.apple.demo"), str(caches / "CloudKit")]))
+        self.assertEqual((listed[str(caches / "com.apple.demo")], listed[str(caches / "CloudKit")]),
+                         (skipped, skipped))
+        self.assertEqual(listed[disk_record.SMALL_NAME]["entries"], 2)
+        total = made["folders"][str(caches)]
+        self.assertEqual((total["status"], total["reasons"]), ("incomplete", ["protected-not-read"]))
+        self.assertGreaterEqual(total["at_least_bytes"], 262144)
+
+    def test_slow_caches_leave_time_for_the_rest_of_the_record(self):
+        (self.home / "Library/Caches/demo").mkdir(parents=True)
+        with mock.patch.object(disk_record, "CACHES_SECONDS", 0, create=True):
+            (made,) = self.run_reading(80, 1000)
+        self.assertEqual(made["caches_children"][str(self.home / "Library/Caches/demo")],
+                         {"status": "incomplete", "reasons": ["timeout"]})
+        self.assertEqual(made["folders"][str(self.diagnostics)]["status"], "ok")
+
+    def test_a_protected_cache_is_never_opened(self):
+        (self.home / "Library/Caches/com.apple.demo").mkdir(parents=True)
+        real, listing, opened = os.scandir, os.listdir, []
+        with mock.patch.object(disk_record.os, "scandir", lambda path: opened.append(str(path)) or real(path)), \
+                mock.patch.object(disk_record.os, "listdir", lambda path: opened.append(str(path)) or listing(path)):
+            self.run_reading(80, 1000)
+        self.assertIn(str(self.diagnostics), opened)
+        self.assertEqual([path for path in opened if "com.apple." in path], [])
+
+    def test_a_volume_mounted_in_caches_is_not_counted(self):
+        caches = self.home / "Library/Caches"
+        (caches / "mounted").mkdir(parents=True)
+        real = os.lstat
+
+        def other_volume(path):
+            info = real(path)
+            if str(path) != str(caches / "mounted"):
+                return info
+            return mock.Mock(st_dev=info.st_dev + 1, st_mode=info.st_mode, st_nlink=1, st_blocks=info.st_blocks)
+
+        with mock.patch.object(disk_record.os, "lstat", other_volume):
+            total, found = disk_record.caches(self.home, time.monotonic() + 60)
+        self.assertEqual((total, found), ({"status": "ok", "bytes": 0}, {}))
+
+    def test_a_file_linked_into_two_caches_counts_once(self):
+        caches = self.home / "Library/Caches"
+        (caches / "one").mkdir(parents=True)
+        (caches / "two").mkdir()
+        (caches / "one/data").write_bytes(b"x" * 262144)
+        os.link(caches / "one/data", caches / "two/data")
+        total, _ = disk_record.caches(self.home, time.monotonic() + 60)
+        self.assertGreaterEqual(total["bytes"], 262144)
+        self.assertLess(total["bytes"], 2 * 262144)
+
+    def test_missing_or_symlinked_caches_are_not_sized_as_zero(self):
+        caches = self.home / "Library/Caches"
+        (made,) = self.run_reading(80, 1000)
+        self.assertEqual((made["folders"][str(caches)], made["caches_children"]), ({"status": "missing"}, {}))
+        outside = self.root / "outside"
+        (outside / "demo").mkdir(parents=True)
+        caches.symlink_to(outside)
+        self.out = self.root / "out-linked"
+        (made,) = self.run_reading(80, 1000)
+        self.assertEqual((made["folders"][str(caches)], made["caches_children"]),
+                         ({"status": "incomplete", "reasons": ["symlink"]}, {}))
+
+    def test_a_full_record_holds_the_size_of_the_diagnostics_logs(self):
+        (made,) = self.run_reading(80, 1000)
+        found = made["folders"][str(self.diagnostics)]
+        self.assertEqual(found["status"], "ok")
+        self.assertGreaterEqual(found["bytes"], 8192)
+
+    @unittest.skipIf(os.geteuid() == 0, "root reads everything")
+    def test_unreadable_diagnostics_logs_are_incomplete_never_zero(self):
+        self.diagnostics.chmod(0)
+        self.addCleanup(self.diagnostics.chmod, 0o700)
+        (made,) = self.run_reading(80, 1000)
+        found = made["folders"][str(self.diagnostics)]
+        self.assertEqual((found["status"], found["reasons"]), ("incomplete", ["permission"]))
+        self.assertNotIn("bytes", found)
+        self.assertNotEqual(found.get("at_least_bytes"), 0)
 
     def test_timeout_is_incomplete_never_zero(self):
         walk = disk_record.Walk(time.monotonic() - 1)
@@ -265,6 +441,11 @@ class Recording(unittest.TestCase):
         (self.out / name(10)).mkdir()
         disk_record.clean(self.out, now)
         self.assertEqual(sorted(os.listdir(self.out)), sorted(kept + [name(10)]))
+
+
+class Folders(unittest.TestCase):
+    def test_the_diagnostics_logs_are_among_the_folders_of_a_full_record(self):
+        self.assertIn(Path("/private/var/db/diagnostics"), disk_record.folders(Path("/nonexistent")))
 
 
 class Machine(unittest.TestCase):

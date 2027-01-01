@@ -35,13 +35,15 @@ EVENT_FULL_GAP = 1800  # at most one full record for changes in this time
 LIGHT_LIMIT = 60  # cap on the light part; the target is under 30
 SMALL = 50_000_000
 SCENE_SECONDS = 60  # last resort for noting a change
-FUTURE = 3600  # a stored reading this far ahead of a new one is wrong
+SLACK = 120  # timer jitter and small clock corrections
 SMALL_NAME = "(under 50 MB)"
 KEEP_SECONDS = 7 * 86400
 TARGET_SECONDS = 120  # one folder
 TOTAL_SECONDS = 900  # one record
+CACHES_SECONDS = 300  # all of ~/Library/Caches, so the later parts of a record keep their time
 TMP = Path("/private/tmp")
 VAR_FOLDERS = Path("/private/var/folders")
+DIAGNOSTICS = Path("/private/var/db/diagnostics")  # the unified log
 OUT = Path.home() / ".local/share/remarkable-board/disk-records"
 RECORD_NAME = re.compile(r"^diskrec-(\d{8}T\d{6})Z-(hourly|drop|rise)(-\d+)?\.json(\.tmp)?$")
 
@@ -61,8 +63,8 @@ def databases(home):
 
 
 def folders(home):
-    """(path, skip protected first-level names)"""
-    return [(home / "Library/Caches", True), (home / ".codex", False), (home / ".claude", False)]
+    """Folders a full record sizes as a whole."""
+    return [home / ".codex", home / ".claude", DIAGNOSTICS]
 
 
 class Walk:
@@ -85,7 +87,7 @@ class Walk:
         elif not isinstance(error, FileNotFoundError):  # a file removed while walking is not a gap
             self.failed += 1
 
-    def tree(self, path, skip_protected=False):
+    def tree(self, path):
         try:
             top = os.lstat(path)
         except OSError as error:
@@ -94,21 +96,18 @@ class Walk:
         self.add(top)
         if not stat.S_ISDIR(top.st_mode):
             return
-        stack = [(str(path), skip_protected)]
+        stack = [str(path)]
         while stack:
             if time.monotonic() >= self.deadline:
                 self.timed_out = True
                 return
-            folder, skip = stack.pop()
+            folder = stack.pop()
             try:
                 with os.scandir(folder) as entries:
                     for count, entry in enumerate(entries):
                         if count % 256 == 255 and time.monotonic() >= self.deadline:
                             self.timed_out = True
                             return
-                        if skip and protected(entry.name):
-                            self.denied += 1
-                            continue
                         try:
                             info = entry.stat(follow_symlinks=False)
                         except OSError as error:
@@ -116,7 +115,7 @@ class Walk:
                             continue
                         self.add(info)
                         if stat.S_ISDIR(info.st_mode) and info.st_dev == top.st_dev:
-                            stack.append((entry.path, False))
+                            stack.append(entry.path)
             except OSError as error:
                 self.error(error)
 
@@ -132,7 +131,7 @@ def result(walk):
     return found
 
 
-def measure(path, end, skip_protected=False, links=None):
+def measure(path, end, links=None):
     if time.monotonic() >= end:
         return {"status": "incomplete", "reasons": ["timeout"]}
     try:
@@ -144,15 +143,15 @@ def measure(path, end, skip_protected=False, links=None):
     except OSError:
         return {"status": "incomplete", "reasons": ["error"]}
     walk = Walk(min(end, time.monotonic() + TARGET_SECONDS), links)
-    walk.tree(path, skip_protected)
+    walk.tree(path)
     return result(walk)
 
 
-def measure_named(path, end, skip_protected=False):
+def measure_named(path, end):
     """A folder we name ourselves. A symlink there may lead anywhere, so it is reported and not followed."""
     if os.path.islink(path):
         return {"status": "incomplete", "reasons": ["symlink"]}
-    return measure(path, end, skip_protected)
+    return measure(path, end)
 
 
 def combine(results):
@@ -246,25 +245,49 @@ def var_folders(end):
     return combine(users.values()), merge_small(users), inside_t
 
 
-def application_support(home, end):
-    """Each first-level child of ~/Library/Application Support."""
-    root = home / "Library/Application Support"
+def named_children(root, end):
+    """Each first-level child of a folder in ~/Library. A protected one is named and not opened."""
+    if os.path.islink(root) or os.path.islink(root.parent):
+        yield str(root), {"status": "incomplete", "reasons": ["symlink"]}
+        return
     try:
         names = sorted(os.listdir(root))
+    except FileNotFoundError:
+        yield str(root), {"status": "missing"}
+        return
     except OSError:
         yield str(root), {"status": "incomplete", "reasons": ["permission"]}
         return
+    links = set()  # a file hard-linked into two children counts once
     for name in names:
+        try:
+            if os.lstat(root / name).st_dev != os.lstat(root).st_dev:
+                continue  # another volume
+        except OSError:
+            pass  # measure() reports it
         if protected(name):
             yield str(root / name), {"status": "incomplete", "reasons": ["protected-not-read"]}
         else:
-            yield str(root / name), measure(root / name, end)
+            yield str(root / name), measure(root / name, end, links)
+
+
+def caches(home, end):
+    """(total, first-level children) of ~/Library/Caches, from one walk."""
+    root = home / "Library/Caches"
+    found = dict(named_children(root, end))
+    if str(root) in found:  # the folder itself could not be listed
+        return found[str(root)], {}
+    return combine(found.values()), merge_small({path: size for path, size in found.items()
+                                                 if size["status"] != "missing"})
 
 
 def worktrees(home, end):
     """Each worktree (orca/workspaces/REPO/WORKTREE) on its own, so a slow run still gives sizes that compare.
     Files that two worktrees share count in both."""
     root = home / "orca/workspaces"
+    if os.path.islink(root) or os.path.islink(root.parent):
+        yield str(root), {"status": "incomplete", "reasons": ["symlink"]}
+        return
     if not os.path.lexists(root):
         yield str(root), {"status": "missing"}
         return
@@ -350,7 +373,8 @@ def scene(home):
 
 
 def record(out, home, job, written=lambda: None):
-    """Write one record. `written` is called once the record first exists on disk."""
+    """Write one record. `written` is called once the record first exists on disk; if it fails, the record
+    is removed, so a job that will be tried again leaves no partial one behind."""
     started, clock = time.time(), time.monotonic()
     stamp = datetime.datetime.fromtimestamp(started, datetime.timezone.utc).strftime("%Y%m%dT%H%M%S")
     path, number = out / f"diskrec-{stamp}Z-{job['trigger']}.json", 1
@@ -363,7 +387,11 @@ def record(out, home, job, written=lambda: None):
     if job.get("scene"):
         document["scene"] = job["scene"]
     write(path, document)
-    written()
+    try:
+        written()
+    except OSError:
+        path.unlink(missing_ok=True)
+        raise
     # The light part, for both tiers.
     end = clock + LIGHT_LIMIT
     document["folders"][str(TMP)], document["tmp_children"] = temporary(end)
@@ -374,10 +402,13 @@ def record(out, home, job, written=lambda: None):
     write(path, document)
     if job["tier"] == "full":
         end = clock + TOTAL_SECONDS
-        for folder, skip in folders(home):
-            document["folders"][str(folder)] = measure_named(folder, end, skip)
+        total, document["caches_children"] = caches(home, min(end, time.monotonic() + CACHES_SECONDS))
+        document["folders"][str(home / "Library/Caches")] = total
+        write(path, document)
+        for folder in folders(home):
+            document["folders"][str(folder)] = measure_named(folder, end)
             write(path, document)
-        document["application_support"] = dict(application_support(home, end))
+        document["application_support"] = dict(named_children(home / "Library/Application Support", end))
         write(path, document)
         document["orca_workspaces"] = dict(worktrees(home, end))  # the slowest, so last
     document.update(complete=True, seconds=round(time.monotonic() - clock, 1))
@@ -430,9 +461,9 @@ def note_reading(out, home, reading):
     with Lock(out / "state.lock", wait=True):
         state = load_state(out)
         last = state.get("last")
-        if last and last["sampled_at"] - reading["sampled_at"] > FUTURE:
-            last = None
-        if last and reading["sampled_at"] <= last["sampled_at"]:
+        # An older reading that arrived late is ignored. One just sampled is not late: the clock was set
+        # back, and waiting for it to catch up would miss changes.
+        if last and reading["sampled_at"] <= last["sampled_at"] and time.time() - reading["sampled_at"] > SLACK:
             return
         if last:
             change = reading["free_bytes"] - last["free_bytes"]
@@ -445,6 +476,11 @@ def note_reading(out, home, reading):
         write(out / "state.json", state)
 
 
+def since(stamp, now):
+    """Seconds since a stored time. One the clock has since been set back past counts as long ago."""
+    return now - stamp if stamp - now <= SLACK else float("inf")
+
+
 def take_job(out, now):
     """The next record to make: a queued change first, else the full or light one that is due.
     Nothing is changed until commit_job(), so a record that cannot be written is tried again."""
@@ -452,12 +488,12 @@ def take_job(out, now):
         state = load_state(out)
     if state.get("pending"):
         job = dict(state["pending"][0], queued=True)
-        job["tier"] = "full" if now - state.get("event_full_at", 0) >= EVENT_FULL_GAP else "light"
+        job["tier"] = "full" if since(state.get("event_full_at", 0), now) >= EVENT_FULL_GAP else "light"
     elif not state.get("last"):
         return None
-    elif now - state.get("full_at", 0) >= FULL_SECONDS - 120:
+    elif since(state.get("full_at", 0), now) >= FULL_SECONDS - SLACK:
         job = {"trigger": "hourly", "tier": "full", "reading": state["last"]}
-    elif now - state.get("recorded_at", 0) >= HOURLY_SECONDS - 120:
+    elif since(state.get("recorded_at", 0), now) >= HOURLY_SECONDS - SLACK:
         job = {"trigger": "hourly", "tier": "light", "reading": state["last"]}
     else:
         return None

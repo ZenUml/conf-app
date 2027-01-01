@@ -6,8 +6,14 @@
 #   NODE=/path/to/bin/node ink-display/board/forge-cli/install.sh
 #
 # Writes <dest>/node (a link to the real node binary, never the Volta shim) and <dest>/node_modules via `npm install
-# --ignore-scripts` against the committed lockfile (`npm ci` rejects that lockfile: npm reports the optional
-# @colors/colors as missing). Credentials are not installed here; the board passes FORGE_EMAIL and FORGE_API_TOKEN from
+# --ignore-scripts` against the committed lockfile. Forge CLI 16 refuses to run on a Node older than its "engines"
+# (^22.23.4 || ^24.22.1 || >=26.12.1); then this script stops and leaves the existing install in place.
+#
+# Changing the version: @forge/cli ships its own npm-shrinkwrap.json, and npm ignores package.json "overrides" for a
+# package with "hasShrinkwrap": true in the lockfile. After regenerating package-lock.json, delete that line from the
+# node_modules/@forge/cli entry and run `npm install --package-lock-only` again; test_forge_installs.py checks it.
+#
+# Credentials are not installed here; the board passes FORGE_EMAIL and FORGE_API_TOKEN from
 # conf-app's .env.forge.local at run time. Re-running replaces the install. Set REMARKABLE_FORGE_CLI_DIR to install
 # elsewhere (the board itself only reads the default location).
 set -eu
@@ -39,6 +45,8 @@ ln -s "$NODE" "$stage/node"
 
 got=$(env PATH="$node_dir:/usr/bin:/bin" "$stage/node" -p "require('$stage/node_modules/@forge/cli/package.json').version")
 [ "$got" = "$want" ] || { echo "install.sh: installed @forge/cli $got, expected $want" >&2; exit 1; }
+env PATH="$node_dir:/usr/bin:/bin" "$stage/node" "$stage/node_modules/@forge/cli/out/bin/cli.js" --version >/dev/null ||
+  { echo "install.sh: @forge/cli $got does not run on node $("$stage/node" --version); set NODE to a supported one" >&2; exit 1; }
 
 mkdir -p "$(dirname "$dest")"
 rm -rf "$dest.old"

@@ -82,6 +82,28 @@ class Products(unittest.TestCase):
         self.assertEqual(cwd, fi.marketplace.CONF_APP)  # forge refuses to run without manifest.yml in cwd
 
 
+class PinnedCliLockfile(unittest.TestCase):
+    """What install.sh installs is what the lockfile says, including the versions package.json overrides."""
+
+    def setUp(self):
+        folder = Path(__file__).resolve().parent / "forge-cli"
+        self.package = json.loads((folder / "package.json").read_text())
+        self.locked = json.loads((folder / "package-lock.json").read_text())["packages"]
+
+    def test_the_lockfile_holds_the_pinned_cli(self):
+        cli = self.locked["node_modules/@forge/cli"]
+        self.assertEqual(cli["version"], self.package["dependencies"]["@forge/cli"])
+        # with this flag npm installs the CLI's own shrinkwrap and silently ignores the overrides
+        self.assertNotIn("hasShrinkwrap", cli)
+
+    def test_every_exact_override_is_the_only_locked_version(self):
+        for name, want in self.package["overrides"].items():
+            found = {entry["version"] for path, entry in self.locked.items() if path.endswith(f"node_modules/{name}")}
+            self.assertTrue(found, name)
+            if want[0].isdigit():
+                self.assertEqual(found, {want}, name)
+
+
 class BoardOwnedCli(unittest.TestCase):
     """The board runs its own pinned Forge CLI, so conf-app's node_modules being deleted (by a disk clean) does not
     stop the new-sites section. A fake `node` stands in for the real one: it records its arguments and environment."""

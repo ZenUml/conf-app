@@ -236,7 +236,7 @@ describe('AsyncAPI viewer', SLOW_LOAD, () => {
     expect(markdown.innerHTML).toMatchInlineSnapshot(`
       "<h1 id="heading">Heading</h1>
       <p>Text with <strong>bold</strong>, <em>italic</em>, <del>struck</del> and <code>inline code</code>.</p>
-      <p><a title="Docs" href="https://example.com/docs">Link</a> and <a href="mailto:api@example.com">mail</a> and <a href="#section">anchor</a>.</p>
+      <p><a href="https://example.com/docs" title="Docs">Link</a> and <a href="mailto:api@example.com">mail</a> and <a href="#section">anchor</a>.</p>
       <ul>
       <li>one</li>
       <li>two<ol>
@@ -259,20 +259,20 @@ describe('AsyncAPI viewer', SLOW_LOAD, () => {
       <td align="right">int</td>
       </tr>
       </tbody></table>
-      <p><img title="Logo" alt="Logo" src="https://example.com/logo.png">
-      <img alt="Inline" src="data:image/png;base64,iVBORw0KGgo="></p>
+      <p><img src="https://example.com/logo.png" alt="Logo" title="Logo">
+      <img src="data:image/png;base64,iVBORw0KGgo=" alt="Inline"></p>
       <pre><code class="hljs language-text">{ "id": 1, "html": "&lt;b&gt;not bold&lt;/b&gt;" }
       </code></pre>
       <details open=""><summary>More</summary><p align="center">Body <kbd>Ctrl</kbd><br><sub>sub</sub> <mark>mark</mark></p></details>
 
-      <table><tbody><tr><td class="wide" style="color:red" colspan="2">Cell</td></tr></tbody></table>
+      <table><tbody><tr><td colspan="2" style="color:red" class="wide">Cell</td></tr></tbody></table>
 
-      <img height="20" width="40" alt="Sized" src="https://example.com/a.png">
+      <img src="https://example.com/a.png" alt="Sized" width="40" height="20">
 
-      <p><svg viewBox="0 0 10 10" height="10" width="10"><path stroke="red" d="M0 0L10 10"></path></svg></p>
-      <div title="Note" id="note-1" data-kind="note">Block</div>
+      <p><svg width="10" height="10" viewBox="0 0 10 10"><path d="M0 0L10 10" stroke="red"></path></svg></p>
+      <div data-kind="note" id="note-1" title="Note">Block</div>
 
-      <form action="https://example.com"><input value="v" name="q"></form>
+      <form action="https://example.com"><input name="q" value="v"></form>
 
 
 

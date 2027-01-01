@@ -39,10 +39,9 @@ on 2027-01-01. Each PR uses them from its next preview build (a push, or a rerun
 of `PR dev environment`) after this change is on `main`. No app release is
 needed.
 
-Mixpanel bills events
-[across all projects of an organization](https://docs.mixpanel.com/docs/pricing),
-so a project in the same organization keeps production **data** clean but still
-uses the same monthly event allowance.
+The dev project is in the same organization as production, and Mixpanel bills
+events [across all projects of an organization](https://docs.mixpanel.com/docs/pricing).
+So it keeps production **data** clean but uses the same monthly event allowance.
 
 ## Everything a preview could send to Mixpanel
 
@@ -60,9 +59,8 @@ separate code base.
 ## Expected volume in the dev project
 
 From the measurements below: at most about 2,600 events on a busy day and about
-400 replays a month, before the 12 events stopped on 2026-12-11. If the dev
-project shares the organization, that is roughly 6% of the 1,000,000 events a
-month at 22 busy days. Whether replays of a second project count against the
+400 replays a month, before the 12 events stopped on 2026-12-11. That is
+roughly 6% of the organization's 1,000,000 events a month at 22 busy days. Whether replays of a second project count against the
 same 20,000 is not confirmed; if they do, it is about 2%.
 
 Measured before the gate existed (Raw Export, deduped by `$insert_id`):

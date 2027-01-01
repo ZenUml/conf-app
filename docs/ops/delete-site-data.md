@@ -6,6 +6,7 @@ The privacy policy promises to delete our copy of a site's data within 90 days a
 node scripts/delete-site-data/cli.mjs --rehearse                      # synthetic sites in a local database
 node scripts/delete-site-data/cli.mjs --daily                         # count the due sites; changes nothing
 node scripts/delete-site-data/cli.mjs --daily --execute               # delete them; cannot be undone
+node scripts/delete-site-data/cli.mjs --reconcile                     # compare the lists with D1, numbers only; changes nothing
 node scripts/delete-site-data/cli.mjs <cloudId>                       # count one site; changes nothing
 node scripts/delete-site-data/cli.mjs <cloudId> --execute             # delete one site; cannot be undone
 node scripts/delete-site-data/cli.mjs <cloudId> --customer-requested  # skips the 80 days
@@ -42,6 +43,26 @@ The daily count with no due site runs these statements:
 | Count of [diagrams without a cloudId](#diagrams-without-a-cloudid) | About 60,000 index entries, no table row |
 
 Each due site adds its own counts. They use an index on the large tables and read some small tables from end to end; `query-plans.spec.mjs` lists those and fails when a statement reads any other table that way. Do not run heavy ad hoc reads on the production database: one long read stops it for all customers ([#1566](https://github.com/ZenUml/conf-app/pull/1566)).
+
+The read of the first two tables stops, and the whole run with it, when a page fails, takes more than 10 seconds, does not move along the primary key, or reads far more rows than it asked for, and at 60 pages or 60,000 rows in total (`inventory.mjs`). It never goes on with a part of the sites.
+
+## Compare the lists with D1
+
+`--reconcile` answers whether the saved lists alone give the same sites as the lists with D1. Use it before another computer takes over the daily run. It sends only `SELECT`, waits 250 ms between pages, does not count the diagrams without a cloudId, and prints numbers without site names.
+
+| Situation | Result | Exit code |
+|---|---|---|
+| Both sides were read | Due and waiting from the lists, the same with D1, and the number of each kind of difference | 0 |
+| D1 was not read completely | The numbers from the lists; `UNKNOWN` for D1, never 0 | 1 |
+| A list of today is missing or incomplete | `UNKNOWN`; D1 is not read | 1 |
+| This computer has no deletion record | A warning: a site that was already deleted can be in the numbers | as above |
+| The database would not read a page along its key (`EXPLAIN QUERY PLAN`, asked first) | The numbers from the lists; `UNKNOWN (not-by-key)` for D1; no row is read | 1 |
+
+On another computer, `CONF_APP_INSTALL_LISTS` names the folder with the saved lists (`<product>-*.json` or `.json.gz`) and `CONF_APP_D1_READONLY_CONFIG` the file with the read-only D1 token.
+
+The lists alone are not enough for the daily run. On 2027-01-01 they gave 7 waiting sites and the lists with D1 gave 140: 130 sites are in D1 but in no saved list, because they left before the lists began. All of them become due from 2027-03-13.
+
+`reconcile.mjs` names the kinds of difference. `compareSites` compares two runs by the hash of the cloudId.
 
 ## When it refuses
 

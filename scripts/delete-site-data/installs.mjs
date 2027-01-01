@@ -1,6 +1,7 @@
 /** Which sites have our apps: now, from the Forge API, and earlier, from the snapshots of the forge-installs skill. */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { gunzipSync } from 'node:zlib';
 
 const API = 'https://api.atlassian.com/graphql';
 const REGISTRY = join(import.meta.dirname, '../../.claude/skills/customer-data/products.json');
@@ -46,12 +47,21 @@ export async function readCurrentInstalls({ fetch = globalThis.fetch, email, tok
   return Object.fromEntries(await Promise.all(PRODUCTS.map((product) => readProduct(product, { fetch, email, token }))));
 }
 
+/**
+ * Each installation once, and as many as the total. A double row hides a missing one. Each product has installations, so an
+ * empty list is a failed read; as a complete one it would prove that every site uninstalled.
+ */
+const isComplete = ({ total_count: count, rows }) => count > 0 && count === rows.length
+  && new Set(rows.map((row) => row?.id).filter((id) => typeof id === 'string' && id.trim())).size === count;
+
+const readList = (path) => JSON.parse((path.endsWith('.gz') ? gunzipSync(readFileSync(path)) : readFileSync(path)).toString('utf8'));
+
 /** `{ product: [{ at, complete, rows }] }`. A snapshot saved before totals were recorded may miss rows: not complete. */
 export function readInstallHistory(directory) {
-  const files = readdirSync(directory).filter((name) => name.endsWith('.json'));
+  const files = readdirSync(directory).filter((name) => /\.json(\.gz)?$/.test(name));
   return Object.fromEntries(PRODUCTS.map(({ key, appId }) => [key, files
     .filter((name) => name.startsWith(`${key}-`))
-    .map((name) => JSON.parse(readFileSync(join(directory, name), 'utf8')))
-    .filter((snapshot) => snapshot.read_status === 'ok' && snapshot.app_id === appId)
-    .map(({ queried_at: at, total_count: count, rows }) => ({ at: Date.parse(at), complete: count === rows.length, rows }))]));
+    .map((name) => readList(join(directory, name)))
+    .filter((snapshot) => snapshot?.read_status === 'ok' && snapshot.app_id === appId && Array.isArray(snapshot.rows))
+    .map((snapshot) => ({ at: Date.parse(snapshot.queried_at), complete: isComplete(snapshot), rows: snapshot.rows.filter((row) => row && typeof row === 'object') }))]));
 }

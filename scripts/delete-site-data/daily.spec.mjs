@@ -233,3 +233,15 @@ describe('diagrams without a recorded site', () => {
     expect(printed(report, { ...site, withoutSite: { diagrams: 0 } })).not.toContain('NOT HANDLED');
   });
 });
+
+it('stops when a page of sites does not move on, instead of reading production without end', async () => {
+  let reads = 0;
+  const DB = { ...env.DB, prepare: (sql) => (sql.includes('FROM AtlassianInstance') && sql.includes('LIMIT')
+    ? { bind: () => ({ all: async () => {
+      if (++reads > 20) throw new Error('still reading the same page');
+      return { results: [{ k: NEIGHBOUR, cloudId: NEIGHBOUR, clientDomain: 'example-installed' }] };
+    } }) }
+    : env.DB.prepare(sql)) };
+  await expect(run({ env: { ...env, DB } })).rejects.toThrow('does not advance');
+  expect(reads).toBe(2);
+});

@@ -3,6 +3,7 @@ import { deepStrictEqual } from 'node:assert/strict';
 import { completedDeletions, runDaily } from './daily.mjs';
 import { countWithoutSite, deleteSiteData } from './delete.mjs';
 import { currentInstalls, dailyHistory, everything, insert, installHistory, NEIGHBOUR, NOW, openLocal, seed, TARGET } from './fixture.mjs';
+import { formatReconcile, reconcile } from './reconcile.mjs';
 import { report, reportDaily } from './report.mjs';
 
 export async function rehearse() {
@@ -35,6 +36,7 @@ export async function rehearse() {
 
     await rehearseDaily(env);
     await rehearseExcluded(env, run);
+    await rehearseReconcile(env);
   } finally {
     await dispose();
   }
@@ -87,4 +89,20 @@ async function rehearseExcluded(env, run) {
   report(await run({ execute: true }));
   deepStrictEqual(await contents(), before);
   console.log('\n17. The excluded diagram and its versions are unchanged');
+}
+
+async function rehearseReconcile(env) {
+  await seed(env);
+  const before = await everything(env);
+  const compare = async (title, options) => {
+    console.log(`\n${title}`);
+    console.log(formatReconcile(await reconcile({
+      db: env.DB, readInstalls: async () => currentInstalls(), history: dailyHistory((_product, daysAgo) => daysAgo > 80), now: NOW, ...options,
+    })));
+  };
+  await compare('18. The lists compared with D1');
+  const broken = { prepare: () => ({ bind: () => ({ all: async () => { throw new Error('no answer'); } }) }) };
+  await compare('19. The same when D1 gives no answer', { db: broken });
+  deepStrictEqual(await everything(env), before);
+  console.log('\n20. The comparison changed nothing');
 }

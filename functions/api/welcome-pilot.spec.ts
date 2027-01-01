@@ -474,6 +474,7 @@ describe('Lite welcome pilot endpoint', () => {
     it.each([
       ['another cloud ID', { ...record, cloud_id: 'site-b' }, 'pilot_first_touch_ineligible'],
       ['another source', { ...record, source: 'manual' }, 'pilot_first_touch_ineligible'],
+      ['an inactive Lite licence as the source', { ...record, source: 'uninstall-risk' }, 'pilot_first_touch_ineligible'],
       ['no Lite', { ...record, products: ['diagramly'] }, 'pilot_first_touch_ineligible'],
       ['no start date', { ...record, start: undefined }, 'pilot_first_touch_ineligible'],
       ['a start date inside the waiting period', { ...record, start: new Date().toISOString().slice(0, 10) }, 'pilot_waiting_period'],

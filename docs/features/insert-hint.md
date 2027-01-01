@@ -215,3 +215,32 @@ Why this mechanism: a Forge condition holds at most 100 values and the Console h
 - Remove one site: delete its KV key `insert-hint:site:<subdomain>` in the production `KV_FEATURE_FLAGS`.
 - Checked 2026-12-08 from a Lite staging macro: `initFeatureFlags` with `environment: production` returned `insert-hint-enabled` true (rule 4) with `insertHintAuto = new-install`, and false (default) without it or with another value.
 - Analysis: split by `insert_hint_rollout`. The three new sites enabled by hand on 2026-12-08 (before the worker change) are on Rule 2 and therefore report `site_rule`; the private ops record lists them.
+
+## Sites with an inactive licence: enabled automatically (off until the switch)
+
+Owner decision 2026-12-08: a Lite site whose licence is inactive while the app is still installed gets the hint. Atlassian removes the app about 60 days after the licence ends. Until the switch, a person adds these sites to Lite Rule 3 in the Console. The first-touch worker (`workers/first-touch/riskHint.ts`) does the same with the KV record of a new install, because nothing outside the Console can change a flag rule.
+
+`RISK_HINT_SINCE` in `workers/first-touch/wrangler.toml` is the switch and the border between the two writers:
+
+| `RISK_HINT_SINCE` | Licence ended | Result |
+|---|---|---|
+| Empty | Any day | Counted in the log, nothing written |
+| `2027-01-10` | 2027-01-09 or earlier | Not written: it belongs to Rule 3 |
+| `2027-01-10` | 2027-01-10 or later | Written, `source: uninstall-risk` |
+
+| Case | Hint |
+|---|---|
+| The site already has a record for Lite | Nothing changes |
+| The site has a record for Diagramly only | Lite is added and `source` becomes `uninstall-risk`, so the welcome pilot does not take the site for a new Lite install |
+| The stored record is damaged, has an unknown product, or has no or another cloudId | Skipped and counted as `badRecord`; the record is not changed |
+| Internal or bug-bounty host, a 2026-12-07 control site, a site in the paywall banner programme | Skipped |
+| A site in the welcome pilot | Skipped: the pilot reads the record as proof of a new install |
+| The install list, the licence export or the paywall list is not complete | Nothing is written in this run |
+| More than 10 new sites in one run | Nothing is written in this run |
+| The licence becomes active again, or the app is uninstalled | The record stays, as the sites stay on Rule 3 |
+
+- Each run logs one line with numbers only: `{"event":"uninstall_risk_hint","write":false,"atRisk":23,"add":22,...}`. With an empty date, `add` includes the sites on Rule 3, because the worker cannot read the rules.
+- Switch on: stop the change of Rule 3 by hand, compare the sites at risk with the record of Rule 3, set the date to the first day that Rule 3 does not cover, and deploy.
+- Switch off: set the date to empty and deploy. The records stay. To remove them, delete the `insert-hint:site:` keys that have `source: uninstall-risk` and no product other than Lite.
+- Pausing Lite Rule 4 stops these sites and the new installs.
+- Analysis: these sites report `insert_hint_rollout = new_install`. `source` in the KV record separates them.

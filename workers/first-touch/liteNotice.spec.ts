@@ -285,7 +285,7 @@ describe("syncLiteNotices", () => {
   it("changes nothing and does not throw when the key list fails", async () => {
     const kv = new MockKV();
     kv.fail.list = true;
-    await expect(sync(kv, [inactive(1), active(2)])).resolves.toBeUndefined();
+    await expect(sync(kv, [inactive(1), active(2)])).resolves.toBeNull();
     expect(kv.puts + kv.deletes).toBe(0);
   });
 
@@ -382,6 +382,18 @@ describe("run", () => {
     expect(exportCount()).toBe(4);
     expect(r.lines[0].result).toContain("m1");
     expect(kv.value(KEY(1))).toBeDefined();
+  });
+
+  it("gives the same site the insert hint, and no hint when the notice step cannot tell", async () => {
+    stub();
+    const since = { REPORT_TO: "r@example.com", RISK_HINT_SINCE: "2026-01-01" };
+    const kv = new MockKV();
+    await run(env(kv, since), NOW);
+    expect(kv.value("insert-hint:site:site-1")).toContain('"uninstall-risk"');
+    const failing = new MockKV();
+    failing.fail = { list: true };
+    await run(env(failing, since), NOW);
+    expect(failing.value("insert-hint:site:site-1")).toBeUndefined();
   });
 
   it("still sends the email and saves Full coverage when notice KV calls fail", async () => {

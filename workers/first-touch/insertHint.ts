@@ -112,7 +112,8 @@ export async function applyInsertHint(kv: KVNamespace, c: Candidate, ctx: HintCo
     enabled_at: previous.enabled_at ?? now.toISOString(),
     start: previous.start ?? c.start,
     cloud_id: previous.cloud_id ?? c.cloud_id,
-    source: "first-touch",
+    // An at-risk Lite site (riskHint.ts) stays one: the welcome pilot takes "first-touch" as proof of a new Lite install.
+    source: previous.source ?? "first-touch",
   };
   await kv.put(key, JSON.stringify(record));
   return { acted: true, text: "insert hint: enabled" };

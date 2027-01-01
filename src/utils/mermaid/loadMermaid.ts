@@ -26,7 +26,8 @@
  *   content byte becomes an empty module. The browser keeps that module, so
  *   importing the same URL again does not download it again. The import map from
  *   scripts/build/mermaid-integrity.mjs makes the browser reject the file. In
- *   Firefox 161 and 162 the retry below then downloads it again and works.
+ *   Firefox 161 and 162 the retry below then downloads it again and works, unless
+ *   the cut-off copy is in the HTTP cache (see refetchModule.ts).
  *   Firefox 148 also remembers the rejected load, so Mermaid keeps failing in
  *   that iframe, the same result as without the hash. Versions between were not
  *   measured.
@@ -38,6 +39,7 @@
 import zenuml from '@mermaid-js/mermaid-zenuml';
 
 import { MERMAID_CONFIG } from './mermaidConfig';
+import { refetchFailedModule } from './refetchModule';
 
 export { MERMAID_CONFIG };
 
@@ -97,6 +99,8 @@ export async function loadMermaid(deps: LoadMermaidDeps = {}): Promise<any> {
         return cached;
       } catch (error) {
         lastError = error;
+        // A cached cut-off module would answer the retry again.
+        if (attempt < retries) await refetchFailedModule(error);
       }
     }
     throw lastError;

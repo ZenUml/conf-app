@@ -1,6 +1,7 @@
 import { loadMermaid } from './loadMermaid';
 import { enqueueMermaid as enqueueRender } from './mermaidQueue';
 import { prepareZenumlForMermaid } from './prepareZenuml';
+import { refetchFailedModule } from './refetchModule';
 import { readMermaidFlowchartModel } from '../../../tools/mermaid-highlights/src/mermaid-highlights.mjs';
 
 export interface MermaidRenderResult {
@@ -36,7 +37,15 @@ export function renderMermaid(id: string, source: string, options: { captureFlow
         catch { /* Optional enhancement unavailable; preserve the renderer. */ }
       }
       await prepareZenumlForMermaid(source);
-      const result = await mermaid.render(id, source);
+      let result;
+      try {
+        result = await mermaid.render(id, source);
+      } catch (error) {
+        // Diagram and layout modules load here, out of reach of the loader's retry.
+        if (!(await refetchFailedModule(error))) throw error;
+        document.getElementById(`d${id}`)?.remove();
+        result = await mermaid.render(id, source);
+      }
       return options.captureFlowchartModel ? { ...result, flowchartModel } : result;
     } finally {
       // Mermaid normally removes this itself, but rejection paths can leave it

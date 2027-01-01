@@ -21,30 +21,23 @@
  *   tell: the in-flight promise used to be cached on the rejection path too, so
  *   the first failure was terminal for every macro in that iframe session. A
  *   failed load now clears the cache and the next macro gets a real attempt.
- * - One way to get those Firefox errors is reproduced (2026-12-25, Firefox 148,
- *   161 and 162): a compressed HTTP/1.1 response that is cut off before its first
- *   content byte becomes an empty module. The browser keeps that module, so
- *   importing the same URL again does not download it again. The import map from
- *   scripts/build/mermaid-integrity.mjs makes the browser reject the file. In
- *   Firefox 161 and 162 the retry below then downloads it again and works, unless
- *   the cut-off copy is in the HTTP cache (see refetchModule.ts).
- *   Firefox 148 also remembers the rejected load, so Mermaid keeps failing in
- *   that iframe, the same result as without the hash. Versions between were not
- *   measured.
- * - It is not the only way: an HTTP/2 response that ends early without an error,
- *   and a file that is really empty, give the same errors, in Chromium too. What
- *   production readers hit is not confirmed.
+ * - A module can arrive incomplete and stay in the HTTP cache, and several
+ *   engines remember a failed module load for the life of the iframe (reproduced
+ *   in Firefox, Chromium and WebKit). Importing the same URL again then cannot
+ *   work, so the retry imports the second copy of Mermaid (mermaidDirs.mjs).
+ *   scripts/build/mermaid-integrity.mjs makes browsers that support import map
+ *   integrity reject an incomplete file. What production readers hit is not
+ *   confirmed.
  */
 
 import zenuml from '@mermaid-js/mermaid-zenuml';
 
 import { MERMAID_CONFIG } from './mermaidConfig';
-import { refetchFailedModule } from './refetchModule';
+import { MERMAID_DIRS } from './mermaidDirs.mjs';
 
 export { MERMAID_CONFIG };
 
-// Bundle-relative path; resolved at runtime against `document.baseURI`.
-const MERMAID_PATH = 'vendor/mermaid/mermaid.esm.min.mjs';
+const ENTRY = 'mermaid.esm.min.mjs';
 
 export interface LoadMermaidDeps {
   importer?: (url: string) => Promise<any>;
@@ -54,15 +47,28 @@ export interface LoadMermaidDeps {
 
 let cached: any = null;
 let loading: Promise<any> | null = null;
+// Which of MERMAID_DIRS loads are tried from first.
+let copy = 0;
 
 // Test seam: the module-level singleton would otherwise leak between cases.
 export function __resetMermaidLoaderForTests(): void {
   cached = null;
   loading = null;
+  copy = 0;
 }
 
-function resolveMermaidUrl(): string {
-  return new URL(MERMAID_PATH, document.baseURI).href;
+/** Drops the instance so the next load uses the second copy. False if already on it. */
+export function useOtherMermaidCopy(): boolean {
+  if (copy !== 0) return false;
+  copy = 1;
+  cached = null;
+  loading = null;
+  return true;
+}
+
+// Bundle-relative; resolved at runtime against `document.baseURI`.
+function resolveMermaidUrl(dir: string): string {
+  return new URL(dir + ENTRY, document.baseURI).href;
 }
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -77,11 +83,14 @@ export async function loadMermaid(deps: LoadMermaidDeps = {}): Promise<any> {
   if (cached) return cached;
   if (loading) return loading;
 
-  const url = resolveMermaidUrl();
-
   loading = (async () => {
     let lastError: unknown;
+    const first = copy;
     for (let attempt = 0; attempt <= retries; attempt++) {
+      // A retry uses the other copy: the same URL can answer from a bad cache
+      // entry or from the browser's record of the failed load.
+      const index = (first + attempt) % MERMAID_DIRS.length;
+      const url = resolveMermaidUrl(MERMAID_DIRS[index]);
       if (attempt > 0 && retryDelayMs > 0) await delay(retryDelayMs);
       try {
         const mod = await importer(url);
@@ -96,11 +105,10 @@ export async function loadMermaid(deps: LoadMermaidDeps = {}): Promise<any> {
         // The extension's SVG renderer loads only when a ZenUML diagram is used.
         await instance.registerExternalDiagrams([zenuml], { lazyLoad: true });
         cached = instance;
+        copy = index;
         return cached;
       } catch (error) {
         lastError = error;
-        // A cached cut-off module would answer the retry again.
-        if (attempt < retries) await refetchFailedModule(error);
       }
     }
     throw lastError;

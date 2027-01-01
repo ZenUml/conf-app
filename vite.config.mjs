@@ -1,3 +1,4 @@
+import { MERMAID_DIRS } from './src/utils/mermaid/mermaidDirs.mjs';
 import path, { resolve, dirname } from 'path';
 import { defineConfig } from 'vite';
 import createVuePlugin from '@vitejs/plugin-vue';
@@ -323,11 +324,14 @@ export default defineConfig(({ command }) => ({
       // minified chunk family. The package also ships hundreds of declarations,
       // tests and source maps; including those can exceed Forge's 5,000-file
       // hosted-resource limit without providing anything used at runtime.
-      { src: 'node_modules/mermaid/dist/mermaid.esm.min.mjs', dest: 'dist/vendor/mermaid' },
-      {
-        src: 'node_modules/mermaid/dist/chunks/mermaid.esm.min/*.mjs',
-        dest: 'dist/vendor/mermaid/chunks/mermaid.esm.min',
-      },
+      // Two identical copies: a failed load moves to the second (mermaidDirs.mjs).
+      ...MERMAID_DIRS.flatMap((dir) => [
+        { src: 'node_modules/mermaid/dist/mermaid.esm.min.mjs', dest: `dist/${dir}` },
+        {
+          src: 'node_modules/mermaid/dist/chunks/mermaid.esm.min/*.mjs',
+          dest: `dist/${dir}chunks/mermaid.esm.min`,
+        },
+      ]),
       // AsyncAPI Studio assets ship with the variants that carry the AsyncAPI
       // macro (asyncapi, lite and full per ADR-0005). Studio is loaded as a nested
       // iframe from the AsyncAPI editor and uses localStorage to sync the
@@ -424,11 +428,12 @@ export default defineConfig(({ command }) => ({
     name: 'vendor-mermaid-dev',
     apply: 'serve',
     configureServer(server) {
-      const VENDOR_PREFIX = '/vendor/mermaid/';
+      const prefixes = MERMAID_DIRS.map((dir) => `/${dir}`);
       const SOURCE_DIR = path.join(__dirname, 'node_modules', 'mermaid', 'dist');
       server.middlewares.use((req, res, next) => {
-        if (!req.url || !req.url.startsWith(VENDOR_PREFIX)) return next();
-        const relPath = req.url.slice(VENDOR_PREFIX.length).split('?')[0].split('#')[0];
+        const prefix = prefixes.find((p) => req.url?.startsWith(p));
+        if (!prefix) return next();
+        const relPath = req.url.slice(prefix.length).split('?')[0].split('#')[0];
         const abs = path.join(SOURCE_DIR, relPath);
         // Prevent path traversal outside SOURCE_DIR.
         if (!abs.startsWith(SOURCE_DIR + path.sep)) return next();

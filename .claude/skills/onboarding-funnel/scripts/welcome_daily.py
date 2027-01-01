@@ -153,7 +153,8 @@ def main():
 
     lines = export(list(EVENTS))
     sites = sorted({p.get('client_domain') for _, p in dedupe(lines)} - {None})
-    lines += export(['macro_create_succeeded'], ' or '.join(f'properties["client_domain"] == {json.dumps(s)}' for s in sites))
+    if sites:  # an empty filter would export every tenant's creates
+        lines += export(['macro_create_succeeded'], ' or '.join(f'properties["client_domain"] == {json.dumps(s)}' for s in sites))
     (run / 'raw.jsonl').write_text('\n'.join(lines))
     auth = mp_report._auth_header(*mp_report.load_creds(str(repo / '.env.forge.local')))
     starts = {}

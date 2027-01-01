@@ -5,9 +5,9 @@ The Mac sync starts it after each reading has been sent: `disk_record.py --free 
 It writes a light record every hour (the big databases, /private/tmp, /private/var/folders) and a full one
 (also caches, agent folders, Application Support, Orca worktrees, recently changed ones first) every 6 hours.
 Every reading also adds one line to readings-DAY.jsonl (used bytes of each APFS volume, swap, local snapshot
-count, and the bytes of the data volume macOS says are available for important and for opportunistic use) and
-replaces writers.json (bytes each readable process has written so far, numbers only). When two readings in a
-row differ by 1 GB or more it notes the scene at once (the same figures, volume free space, process names, the
+count, the bytes of the data volume macOS says are available for important and for opportunistic use, and
+the CPU time the mds and mds_stores processes have used so far) and replaces writers.json (bytes each
+readable process has written so far, numbers only). When two readings in a row differ by 1 GB or more it notes the scene at once (the same figures, volume free space, process names, the
 20 processes that wrote most since the reading before, deleted files still held open, database sizes), then
 writes a light record and, unless one was made for a change in the last 30 minutes, the full one. The writers
 are ranked from the processes still running at the reading, so one that exited before it is not seen, however
@@ -437,6 +437,23 @@ def volume_capacity(constant, volume=DATA_VOLUME):
         core.CFRelease(url)
 
 
+def mds_cpu_seconds():
+    """CPU time used so far by the Spotlight processes, summed by name, or None. /bin/ps also shows it for
+    processes of root; no argument is asked for."""
+    text = output("/bin/ps", "-A", "-o", "time=,ucomm=")
+    if text is None:
+        return None
+    found = {}
+    for line in text.splitlines():
+        fields = line.split(None, 1)
+        if len(fields) == 2 and fields[1].strip() in ("mds", "mds_stores"):
+            seconds = 0.0
+            for part in fields[0].split(":"):  # minutes:seconds
+                seconds = seconds * 60 + float(part)
+            found[fields[1].strip()] = round(found.get(fields[1].strip(), 0) + seconds, 2)
+    return found
+
+
 def bounded(function, seconds=None):
     """function(), or None when it fails or does not return in time. A call that hangs is left behind on its
     thread, which ends with the process."""
@@ -458,7 +475,8 @@ def baseline_facts():
     """What is kept for every reading, so that a later change has something to be compared with."""
     capacities = {name: bounded(lambda constant=constant: volume_capacity(constant), CAPACITY_SECONDS)
                   for name, constant in CAPACITY_KEYS.items()}
-    return dict(capacities, apfs_volumes=bounded(apfs_volumes), swap_bytes=bounded(swap_usage),
+    spotlight = bounded(mds_cpu_seconds) or {}
+    return dict(capacities, mds_cpu_seconds=spotlight.get("mds"), mds_stores_cpu_seconds=spotlight.get("mds_stores"), apfs_volumes=bounded(apfs_volumes), swap_bytes=bounded(swap_usage),
                 local_snapshots=bounded(snapshot_count))
 
 

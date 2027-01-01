@@ -587,6 +587,37 @@ class Items(unittest.TestCase):
         for constant in disk_record.CAPACITY_KEYS.values():
             self.assertIsInstance(disk_record.volume_capacity(constant, "/"), int)
 
+    def test_mds_cpu_time_is_summed_by_name(self):
+        text = ("  17:42.32 mds             \n  54:52.03 mds_stores      \n   0:02.39 mds_stores      \n"
+                "   9:00.00 mdsync          \n 120:00.00 demo-tool       \n")
+        with mock.patch.object(disk_record, "output", lambda *command: text):
+            self.assertEqual(disk_record.mds_cpu_seconds(), {"mds": 1062.32, "mds_stores": 3294.42})
+
+    def test_mds_cpu_time_that_cannot_be_read_is_null_not_zero(self):
+        for text in (None, "", "   1:00.00 demo-tool\n", "  oops mds_stores\n"):
+            with self.subTest(text=text), mock.patch.object(disk_record, "output", lambda *command: text), \
+                    mock.patch.object(disk_record, "volume_capacity", lambda constant: 7):
+                facts = disk_record.baseline_facts()
+            self.assertIsNone(facts["mds_cpu_seconds"])
+            self.assertIsNone(facts["mds_stores_cpu_seconds"])
+            self.assertEqual(facts["data_available_important_bytes"], 7)
+
+    def test_a_hanging_process_list_does_not_hold_the_reading(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+        with mock.patch.object(disk_record, "mds_cpu_seconds", release.wait), \
+                mock.patch.object(disk_record, "ITEM_SECONDS", 0.2), \
+                mock.patch.object(disk_record, "volume_capacity", lambda constant: 7), \
+                mock.patch.object(disk_record, "output", lambda *command: None):
+            facts = disk_record.baseline_facts()
+        self.assertIsNone(facts["mds_stores_cpu_seconds"])
+
+    @unittest.skipUnless(sys.platform == "darwin", "the Mac's ps")
+    def test_the_real_process_list_gives_the_mds_cpu_time(self):
+        found = disk_record.mds_cpu_seconds()
+        self.assertTrue(found)
+        self.assertTrue(all(seconds >= 0 for seconds in found.values()))
+
     @unittest.skipUnless(sys.platform == "darwin", "libproc")
     def test_own_writes_are_counted_under_the_kernel_name(self):
         with tempfile.TemporaryDirectory() as folder:

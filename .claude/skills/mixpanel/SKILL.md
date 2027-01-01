@@ -348,7 +348,7 @@ Full catalog + properties → conf-app `docs/analytics/events-catalog.md` + `src
 
 ## Excluding internal / staging sites
 
-PR preview builds (`app_version` `pr-N-…`, site whimet6) are not in this project from January 2027: they send to a dev project ([pr-preview-mixpanel-token](../../../docs/ops/pr-preview-mixpanel-token.md)). Staging and tunnel builds have sent no browser events since #1793 (2026-12-28).
+PR preview builds (`app_version` `pr-N-…`, site whimet6) are not in this project from January 2027: they send to the dev project `4096362` ([pr-preview-mixpanel-token](../../../docs/ops/pr-preview-mixpanel-token.md)). Staging and tunnel builds have sent no browser events since #1793 (2026-12-28).
 
 - **MCP / Run-Query / saved reports:** use the computed event property `is_internal_client_domain`, string-encoded as `equals "false"` so saved-report URLs preserve the filter:
   ```json

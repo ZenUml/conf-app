@@ -105,7 +105,7 @@ Use whichever signals the behavior requires. Mix freely — e.g. drive the brows
 | Signal                          | How                                                                                |
 |---------------------------------|------------------------------------------------------------------------------------|
 | UI behavior                     | `agent-browser` — `frame "@<ref>"` per iframe layer, then plain `eval` / `click`  |
-| Analytics events                | `mcp__mixpanel__Run-Query` with `project_id=3373228` (production builds only)      |
+| Analytics events                | `mcp__mixpanel__Run-Query` with `project_id=3373228` (production), `4096362` (PR previews) |
 | Forge logs                      | `forge logs --environment staging` / `forge logs --environment production`         |
 | Cloudflare Pages Functions logs | `wrangler pages deployment tail --project-name <project> --environment production` |
 | Cloudflare Workers logs         | `wrangler tail`                                                                    |
@@ -114,7 +114,7 @@ Use whichever signals the behavior requires. Mix freely — e.g. drive the brows
 
 Analytics reference: [docs/analytics-reference.md](../../../docs/analytics-reference.md).
 
-**Staging and tunnel builds send no browser events** (`src/utils/analytics/browserAnalyticsGate.ts`), so a Mixpanel query cannot verify them. PR previews (`pr-<N>` on whimet6) send to the dev Mixpanel project once `VITE_MIXPANEL_TOKEN_DEV` is set, never to `3373228` ([details](../../../docs/ops/pr-preview-mixpanel-token.md)). To assert on a payload there, install `installMixpanelIsolation` (`tests/mixpanel-isolation.ts`): it opts the context in and answers every request locally. Never set `zenuml.analyticsInNonProduction` without that interception; staging and tunnel builds carry the production token. A build that predates the gate still sends, so keep the interception on every non-production probe.
+**Staging and tunnel builds send no browser events** (`src/utils/analytics/browserAnalyticsGate.ts`), so a Mixpanel query cannot verify them. PR previews (`pr-<N>` on whimet6) send to the dev Mixpanel project `4096362`, never to `3373228` ([details](../../../docs/ops/pr-preview-mixpanel-token.md)). To assert on a payload there, install `installMixpanelIsolation` (`tests/mixpanel-isolation.ts`): it opts the context in and answers every request locally. Never set `zenuml.analyticsInNonProduction` without that interception; staging and tunnel builds carry the production token. A build that predates the gate still sends, so keep the interception on every non-production probe.
 
 ## Workflow
 

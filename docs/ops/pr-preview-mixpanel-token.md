@@ -1,7 +1,8 @@
 # PR preview builds report to a dev Mixpanel project
 
 Decision, 2027-01-01 (owner): option B below. PR preview (`pr-`) builds send
-their browser events to a separate dev Mixpanel project. Staging (`ci-`)
+their browser events to a separate dev Mixpanel project: `Conf App Dev`,
+`4096362` (US data, time zone Australia/Melbourne, as production). Staging (`ci-`)
 builds, whimet4 and releases keep the production project, `3373228`.
 
 ## How it works now
@@ -9,7 +10,7 @@ builds, whimet4 and releases keep the production project, `3373228`.
 | Build | Version label | Token in the browser bundle | Browser sends? |
 |---|---|---|---|
 | PR preview: Forge `pr-N`, site whimet6 (`pr-dev-environment.yml`) | `pr-N-<sha>` | repository variable `VITE_MIXPANEL_TOKEN_DEV` | yes, to the dev project |
-| The same, while that variable is not set | `pr-N-<sha>` | placeholder `pr-preview-token-not-set` | no |
+| The same, if that variable is ever unset | `pr-N-<sha>` | placeholder `pr-preview-token-not-set` | no |
 | Staging, daily regression, deploy benchmark (`staging-deploy.yml`) | `ci-<sha>-<variant>` | production | no: muted by `browserAnalyticsGate.ts` |
 | PR validation E2E: Forge `pr`, site lite-dev (`pr-validation.yml` → `staging-deploy.yml`) | `ci-<sha>-lite` | production | no: same gate |
 | whimet4 (`deploy-whimet4.yml`) | `<branch>-<sha>` | production | no: same gate |
@@ -25,22 +26,23 @@ builds, whimet4 and releases keep the production project, `3373228`.
   The placeholder is not empty because the SDK cannot start without a token, and
   the Cloud Spot Check reads the build version from an intercepted event.
 - Preview `macro_viewed` is therefore no longer in the production project.
-  **Look for preview analytics evidence in the dev project**, filtered by
+  **Look for preview analytics evidence in `4096362`**, filtered by
   `app_version` starting with `pr-N-`. Reports in `3373228` cannot show it.
 - `PREVIEW_BUILD_STOP_EVENTS` (`src/utils/analytics/eventSampling.ts`) is
   unchanged: those events are not sent from `pr-` builds to the dev project
   either. The normal sampling rates apply too.
 
-## Turning it on
+## Setup
 
-1. Create the dev project. Mixpanel bills events
-   [across all projects of an organization](https://docs.mixpanel.com/docs/pricing),
-   so a project in the same organization keeps production **data** clean but
-   still uses the same monthly event allowance. A separate organization avoids
-   that.
-2. Set the repository variable `VITE_MIXPANEL_TOKEN_DEV` to its project token.
-3. Each PR picks it up at its next preview build (a push, or a rerun of
-   `PR dev environment`). No app release is needed.
+The project and the repository variable `VITE_MIXPANEL_TOKEN_DEV` were created
+on 2027-01-01. Each PR uses them from its next preview build (a push, or a rerun
+of `PR dev environment`) after this change is on `main`. No app release is
+needed.
+
+Mixpanel bills events
+[across all projects of an organization](https://docs.mixpanel.com/docs/pricing),
+so a project in the same organization keeps production **data** clean but still
+uses the same monthly event allowance.
 
 ## Everything a preview could send to Mixpanel
 

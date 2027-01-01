@@ -4,7 +4,7 @@ A runbook for answering "are we going to blow the Mixpanel caps this month, and
 which policy is spending them". Written for a scheduled agent with the Mixpanel
 MCP connector, but a person can follow it by hand.
 
-Project `3373228`. PR preview builds send to a [separate dev project](pr-preview-mixpanel-token.md). Call `Get-Business-Context` first — the project is shared by
+Project `3373228`. PR preview builds send to a separate dev project, [`4096362`](pr-preview-mixpanel-token.md). Call `Get-Business-Context` first — the project is shared by
 three products, and conf-app is the one whose events carry **no** `product`
 property.
 

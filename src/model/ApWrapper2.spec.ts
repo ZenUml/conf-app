@@ -813,6 +813,23 @@ describe('ApWrapper2', () => {
       };
     }
 
+    // 404 investigation: a 404 that does not persist. The page has no sibling, so
+    // "no candidate" is remembered, but the next load must still ask by id.
+    it('serves the diagram on the next load when a 404 did not persist', async () => {
+      vi.mocked(forgeRequest)
+        .mockResolvedValueOnce({ errors: [{ status: 404, code: 'NOT_FOUND' }] })
+        .mockResolvedValueOnce({ results: [] })
+        .mockResolvedValueOnce({ results: [] })
+        .mockResolvedValueOnce(happyCustomContent('123'));
+
+      const first = await wrapper.loadCustomContentWithOrphanRecovery(pageId, '123');
+      const second = await wrapper.loadCustomContentWithOrphanRecovery(pageId, '123');
+
+      expect(first.customContent).toBeUndefined();
+      expect(first.directFetchStatus).toBe('not_found');
+      expect(second.customContent?.id).toBe('123');
+    });
+
     it('returns the requested CC directly on happy path (no recovery)', async () => {
       vi.mocked(forgeRequest).mockResolvedValueOnce(happyCustomContent('123'));
 

@@ -3225,6 +3225,18 @@ describe('GenericViewer (chrome-less)', () => {
       expect(wrapper.find('[data-testid="load-failed-support-link"]').exists()).toBe(true)
     })
 
+    // Repro for the `load_custom_content_v2_missing | not_found | 404`
+    // investigation (2027-01-01): in production the same reader, on the same page
+    // and content id, was served, then got 404, then was served again. The 404
+    // panel offers no way to ask again. FAILS today; it contradicts the "no
+    // retry, on a 404" case above, which is a product decision (#1786).
+    it('REPRO: still lets a signed-in reader ask again after a 404', async () => {
+      store.state.viewerLoadState = 'failed_with_source'
+      store.state.loadError = { directFetchStatus: 'not_found', httpStatus: 404 }
+      const wrapper = await mountSignedIn('reader-1')
+      expect(wrapper.find('[data-testid="load-failed-retry"]').exists()).toBe(true)
+    })
+
     it('keeps Try again when the reader is rate limited', async () => {
       store.state.viewerLoadState = 'failed_with_source'
       store.state.loadError = { directFetchStatus: 'other_error', httpStatus: 429 }

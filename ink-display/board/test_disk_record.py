@@ -326,6 +326,46 @@ class Recording(unittest.TestCase):
         self.assertEqual((total["status"], total["reasons"]), ("incomplete", ["protected-not-read"]))
         self.assertGreaterEqual(total["at_least_bytes"], 262144)
 
+    def test_slow_caches_leave_time_for_the_rest_of_the_record(self):
+        (self.home / "Library/Caches/demo").mkdir(parents=True)
+        with mock.patch.object(disk_record, "CACHES_SECONDS", 0, create=True):
+            (made,) = self.run_reading(80, 1000)
+        self.assertEqual(made["caches_children"][str(self.home / "Library/Caches/demo")],
+                         {"status": "incomplete", "reasons": ["timeout"]})
+        self.assertEqual(made["folders"][str(self.diagnostics)]["status"], "ok")
+
+    def test_a_protected_cache_is_never_opened(self):
+        (self.home / "Library/Caches/com.apple.demo").mkdir(parents=True)
+        real, opened = os.scandir, []
+        with mock.patch.object(disk_record.os, "scandir", lambda path: opened.append(str(path)) or real(path)):
+            self.run_reading(80, 1000)
+        self.assertIn(str(self.diagnostics), opened)
+        self.assertEqual([path for path in opened if "com.apple." in path], [])
+
+    def test_a_volume_mounted_in_caches_is_not_counted(self):
+        caches = self.home / "Library/Caches"
+        (caches / "mounted").mkdir(parents=True)
+        real = os.lstat
+
+        def other_volume(path):
+            info = real(path)
+            if str(path) != str(caches / "mounted"):
+                return info
+            return mock.Mock(st_dev=info.st_dev + 1, st_mode=info.st_mode)
+
+        with mock.patch.object(disk_record.os, "lstat", other_volume):
+            total, found = disk_record.caches(self.home, time.monotonic() + 60)
+        self.assertEqual((total, found), ({"status": "ok", "bytes": 0}, {}))
+
+    def test_a_file_linked_into_two_caches_counts_once(self):
+        caches = self.home / "Library/Caches"
+        (caches / "one").mkdir(parents=True)
+        (caches / "two").mkdir()
+        (caches / "one/data").write_bytes(b"x" * 262144)
+        os.link(caches / "one/data", caches / "two/data")
+        total, _ = disk_record.caches(self.home, time.monotonic() + 60)
+        self.assertLess(total["bytes"], 2 * 262144)
+
     def test_missing_or_symlinked_caches_are_not_sized_as_zero(self):
         caches = self.home / "Library/Caches"
         (made,) = self.run_reading(80, 1000)

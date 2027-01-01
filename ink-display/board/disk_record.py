@@ -40,6 +40,7 @@ SMALL_NAME = "(under 50 MB)"
 KEEP_SECONDS = 7 * 86400
 TARGET_SECONDS = 120  # one folder
 TOTAL_SECONDS = 900  # one record
+CACHES_SECONDS = 300  # all of ~/Library/Caches, so the later parts of a record keep their time
 TMP = Path("/private/tmp")
 VAR_FOLDERS = Path("/private/var/folders")
 DIAGNOSTICS = Path("/private/var/db/diagnostics")  # the unified log
@@ -259,6 +260,11 @@ def named_children(root, end):
         return
     links = set()  # a file hard-linked into two children counts once
     for name in names:
+        try:
+            if os.lstat(root / name).st_dev != os.lstat(root).st_dev:
+                continue  # another volume
+        except OSError:
+            pass  # measure() reports it
         if protected(name):
             yield str(root / name), {"status": "incomplete", "reasons": ["protected-not-read"]}
         else:
@@ -396,7 +402,7 @@ def record(out, home, job, written=lambda: None):
     write(path, document)
     if job["tier"] == "full":
         end = clock + TOTAL_SECONDS
-        total, document["caches_children"] = caches(home, end)
+        total, document["caches_children"] = caches(home, min(end, time.monotonic() + CACHES_SECONDS))
         document["folders"][str(home / "Library/Caches")] = total
         write(path, document)
         for folder in folders(home):

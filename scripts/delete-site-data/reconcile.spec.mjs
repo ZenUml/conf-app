@@ -57,8 +57,8 @@ describe('the paged read', () => {
   });
 
   it.each([
-    ['a failed page', { change: () => { throw new Error('secret-site.atlassian.net'); } }, 'read-failed'],
-    ['a failed last page', { change: (answer, _request, sql) => { if (sql.includes('ConnectSiteProof')) throw new Error('secret-site'); return answer; } }, 'read-failed'],
+    ['a failed page', { change: () => { throw new Error('example-secret.atlassian.net'); } }, 'read-failed'],
+    ['a failed last page', { change: (answer, _request, sql) => { if (sql.includes('ConnectSiteProof')) throw new Error('example-secret'); return answer; } }, 'read-failed'],
     ['an answer without rows', { change: () => ({ meta: {} }) }, 'read-failed'],
     ['a page that repeats', { change: (answer, request) => (request === 2 ? { results: [{ k: id(0), cloudId: id(0) }] } : answer) }, 'key-not-advancing'],
     ['a page out of order', { change: (answer) => ({ ...answer, results: answer.results.toReversed() }) }, 'key-not-advancing'],

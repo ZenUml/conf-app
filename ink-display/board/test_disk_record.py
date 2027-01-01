@@ -137,6 +137,7 @@ class Recording(unittest.TestCase):
         now = int(self.started)
         self.later(0, 80, now)
         self.assertEqual(self.later(600, 70, now - 600), [])
+        self.assertEqual(self.later(120, 70, now - 2), [])  # 122 s old: just late enough
 
     def test_a_light_record_holds_no_slow_folder(self):
         self.started = time.time()

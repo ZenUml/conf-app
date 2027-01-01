@@ -35,7 +35,6 @@ EVENT_FULL_GAP = 1800  # at most one full record for changes in this time
 LIGHT_LIMIT = 60  # cap on the light part; the target is under 30
 SMALL = 50_000_000
 SCENE_SECONDS = 60  # last resort for noting a change
-FUTURE = 3600  # a stored reading this far ahead of a new one is wrong
 SLACK = 120  # timer jitter and small clock corrections
 SMALL_NAME = "(under 50 MB)"
 KEEP_SECONDS = 7 * 86400
@@ -250,6 +249,9 @@ def var_folders(end):
 def application_support(home, end):
     """Each first-level child of ~/Library/Application Support."""
     root = home / "Library/Application Support"
+    if os.path.islink(root) or os.path.islink(root.parent):
+        yield str(root), {"status": "incomplete", "reasons": ["symlink"]}
+        return
     try:
         names = sorted(os.listdir(root))
     except OSError:
@@ -433,15 +435,20 @@ def load_state(out):
         return {}
 
 
+def since(stamp, now):
+    """Seconds since a stored time. One the clock has since been set back past counts as long ago."""
+    return now - stamp if stamp - now <= SLACK else float("inf")
+
+
 def note_reading(out, home, reading):
     """Compare with the reading before it. On a change, note the scene now and queue it, even while another
     process is recording."""
     with Lock(out / "state.lock", wait=True):
         state = load_state(out)
         last = state.get("last")
-        if last and last["sampled_at"] - reading["sampled_at"] > FUTURE:
-            last = None
-        if last and reading["sampled_at"] <= last["sampled_at"]:
+        # An older reading is one that arrived late, unless the stored one is ahead of the clock: then the
+        # clock was set back, and waiting for it to catch up would miss changes.
+        if last and reading["sampled_at"] <= last["sampled_at"] and since(last["sampled_at"], time.time()) != float("inf"):
             return
         if last:
             change = reading["free_bytes"] - last["free_bytes"]
@@ -452,11 +459,6 @@ def note_reading(out, home, reading):
                 state["pending"] = state["pending"][-10:]
         state["last"] = reading
         write(out / "state.json", state)
-
-
-def since(stamp, now):
-    """Seconds since a stored time. One the clock has since been set back past counts as long ago."""
-    return now - stamp if stamp - now <= SLACK else float("inf")
 
 
 def take_job(out, now):

@@ -121,6 +121,22 @@ class Recording(unittest.TestCase):
         self.assertEqual(self.later(10 * 86400 + 240, 78, 1240), [("drop", "full")])
         self.assertEqual(self.later(480, 80, 1480)[0], ("rise", "full"))
 
+    def test_a_clock_set_back_does_not_stop_change_detection(self):
+        for back in (600, 1800, 3500):
+            with self.subTest(back=back):
+                self.out = self.root / f"out-{back}"
+                self.started = time.time()
+                now = int(self.started)
+                self.later(0, 80, now)
+                self.assertEqual(self.later(240 - back, 70, now + 240 - back)[0][0], "drop")
+                self.assertEqual(self.later(480 - back, 80, now + 480 - back)[0][0], "rise")
+
+    def test_a_delayed_older_reading_is_ignored(self):
+        self.started = time.time()
+        now = int(self.started)
+        self.later(0, 80, now)
+        self.assertEqual(self.later(600, 70, now - 600), [])
+
     def test_a_light_record_holds_no_slow_folder(self):
         self.started = time.time()
         self.later(0, 80, 1000)
@@ -271,6 +287,19 @@ class Recording(unittest.TestCase):
                 path.unlink()
                 if link == "orca/workspaces":
                     path.parent.rmdir()
+
+    def test_a_symlinked_application_support_is_not_followed(self):
+        outside = self.root / "outside"
+        (outside / "Application Support/App").mkdir(parents=True)
+        for link, target in (("Library/Application Support", outside / "Application Support"), ("Library", outside)):
+            with self.subTest(link=link):
+                home = self.root / f"home-{target.name}"
+                path = home / link
+                path.parent.mkdir(parents=True)
+                path.symlink_to(target)
+                self.assertEqual(dict(disk_record.application_support(home, time.monotonic() + 60)),
+                                 {str(home / "Library/Application Support"):
+                                  {"status": "incomplete", "reasons": ["symlink"]}})
 
     def test_timeout_is_incomplete_never_zero(self):
         walk = disk_record.Walk(time.monotonic() - 1)

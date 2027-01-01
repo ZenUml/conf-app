@@ -85,6 +85,17 @@ they are not coordinating, they are reading the same facts and reaching the same
 conclusion. No handshake, no race, and yielding costs nothing because it happens
 before the property read.
 
+The paywall choice needs one more step: a current answer from `/api/space-status`
+(`utils/paywall/confirmLiteWarning.ts`). Nothing is drawn while it is pending,
+and a slow correct answer still shows the warning.
+
+| Answer for a paywall candidate | Shared host | `zenuml-unplaced-banner` |
+|---|---|---|
+| Unpaid and not exempt, at any speed up to 10 s | Shows the warning | Yields |
+| Paid, on trial or exempt | Next banner in the order | Shows its own notice |
+| Error, incomplete, or nothing after 10 s | Next banner in the order | Yields (`paywall-unknown`), because the host's own request may have succeeded |
+| Arrives after the 10 s limit | Ignored: the banner on screen stays, so feedback being typed is not lost. The next page load asks again | Same |
+
 A yield has to be worth something, and the CSAT branch originally was not. It
 asked whether a trigger had been ARMED (`csatPending`, written by every save,
 fresh for 10 minutes) — but whether the survey may actually SHOW is a second,

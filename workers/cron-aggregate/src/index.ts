@@ -102,6 +102,17 @@ export async function purgeExpiredOAuthRefreshState(
   };
 }
 
+async function purgeAnalyticsRows(db: D1Database, sql: string, cutoff: string): Promise<number> {
+  let total = 0;
+  for (let batch = 0; batch < ANALYTICS_FACT_PURGE_MAX_BATCHES; batch++) {
+    const result = await db.prepare(sql).bind(cutoff, ANALYTICS_FACT_PURGE_BATCH_SIZE).run();
+    const deleted = result.meta.changes || 0;
+    total += deleted;
+    if (deleted < ANALYTICS_FACT_PURGE_BATCH_SIZE) break;
+  }
+  return total;
+}
+
 export default {
   async scheduled(
     controller: ScheduledController,
@@ -122,20 +133,11 @@ export default {
       .toISOString()
       .slice(0, 10); // YYYY-MM-DD, matches AnalyticsEventFact.eventDate
 
-    let factDeleted = 0;
-    for (let batch = 0; batch < ANALYTICS_FACT_PURGE_MAX_BATCHES; batch++) {
-      // D1 SQLite is not built with DELETE ... LIMIT, so bound via an id subquery.
-      const factPurge = await env.DB.prepare(
-        `DELETE FROM AnalyticsEventFact WHERE id IN (
-           SELECT id FROM AnalyticsEventFact WHERE eventDate < ?1 LIMIT ?2
-         )`
-      )
-        .bind(cutoffDate, ANALYTICS_FACT_PURGE_BATCH_SIZE)
-        .run();
-      const deleted = factPurge.meta.changes || 0;
-      factDeleted += deleted;
-      if (deleted < ANALYTICS_FACT_PURGE_BATCH_SIZE) break;
-    }
+    // D1 does not support DELETE ... LIMIT. Bound the delete via its ID subquery.
+    const factDeleted = await purgeAnalyticsRows(env.DB,
+      `DELETE FROM AnalyticsEventFact WHERE id IN (
+         SELECT id FROM AnalyticsEventFact WHERE eventDate < ? LIMIT ?
+       )`, cutoffDate);
 
     console.log(
       `Purged AnalyticsEventFact (eventDate < ${cutoffDate}, ${retentionDays}d): ${factDeleted} rows deleted`
@@ -154,5 +156,17 @@ export default {
     console.log(
       `Purged expired OAuth refresh state: ${oauthRefreshState.receiptsStripped} receipts stripped, ${oauthRefreshState.tokensDeleted} tokens deleted, ${oauthRefreshState.chainsDeleted} chains deleted`,
     );
+    // Pages migrations and worker deployments can reach an environment in
+    // either order. Keep existing maintenance working before 0050 is applied.
+    const dashboardTable = await env.DB.prepare(
+      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'MacroDashboardEvent'",
+    ).first();
+    if (dashboardTable) {
+      const dashboardDeleted = await purgeAnalyticsRows(env.DB,
+        `DELETE FROM MacroDashboardEvent WHERE id IN (
+           SELECT id FROM MacroDashboardEvent WHERE occurredAt < ? LIMIT ?
+         )`, `${cutoffDate}T00:00:00.000Z`);
+      console.log(`Purged MacroDashboardEvent: ${dashboardDeleted} rows deleted`);
+    }
   },
 };

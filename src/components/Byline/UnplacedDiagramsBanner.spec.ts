@@ -25,7 +25,12 @@ vi.mock('@/utils/byline/unplacedProperty', async (importOriginal) => ({
 
 // The cross-iframe half of the banner priority order.
 const higherPriorityBannerPending = vi.hoisted(() => vi.fn(() => null as string | null));
-vi.mock('@/utils/banners/priority', () => ({ higherPriorityBannerPending }));
+const paywall = vi.hoisted(() => ({ unknown: false }));
+vi.mock('@/utils/banners/priority', () => ({
+  resolveHigherPriorityBanner: async () => ({
+    choice: higherPriorityBannerPending(), ...(paywall.unknown ? { paywallUnknown: true } : {}),
+  }),
+}));
 
 // The shared place-then-reload step. Its ordering (record rewritten before the
 // reload, note withdrawn when the reload fails) is covered in placeDiagram.spec.
@@ -36,6 +41,8 @@ const placeDiagram = vi.hoisted(() =>
   }),
 );
 vi.mock('@/utils/byline/placeDiagram', () => ({ placeDiagram }));
+const canPointToByline = vi.hoisted(() => vi.fn(async (_product?: string) => true));
+vi.mock('@/utils/byline/bylineShown', () => ({ canPointToByline }));
 
 // The modal's own behaviour is covered in PlacementPicker.spec. Here it answers
 // at once with the default spot.
@@ -292,6 +299,17 @@ describe('UnplacedDiagramsBanner', () => {
       expect(wrapper.find('[data-testid="unplaced-banner-more"]').text()).toContain('open API Docs under the page title');
     });
 
+    it.each([[true, 22, '2 more — open Diagrams under the page title'], [false, 22, '2 more are not listed here. To add one, edit the page and insert “Embed a Diagram”.'], [false, 21, '1 more is not listed here.']])(
+      'on Lite with the byline shown=%s, %s saved: "%s"', async (shown, total, text) => {
+        vi.stubEnv('PRODUCT_TYPE', 'lite');
+        canPointToByline.mockResolvedValueOnce(shown);
+        const named = Array.from({ length: 20 }, (_, i) => ({ id: `cc-${i}`, title: `D${i}`, diagramType: 'sequence' }));
+        readUnplacedProperty.mockResolvedValue(propertyHolding(named, total));
+        const wrapper = await mountBanner({ source: 'property' });
+        await wrapper.find('[data-testid="unplaced-banner-toggle"]').trigger('click');
+        expect(wrapper.find('[data-testid="unplaced-banner-more"]').text()).toContain(text);
+      });
+
     it('shows the fallback when no property covers the page', async () => {
       writeUnplacedMarker(IDENTITY, [STRAY], FALLBACK);
       readUnplacedProperty.mockResolvedValue({ status: 'absent' });
@@ -440,6 +458,22 @@ describe('UnplacedDiagramsBanner', () => {
         result: 'yielded',
         suppressed_by: 'csat',
       });
+    });
+
+    it('stands down when its own paywall check got no answer', async () => {
+      // The host sends a separate check and may be showing the warning already.
+      paywall.unknown = true;
+      try {
+        readUnplacedProperty.mockResolvedValue(propertyHolding([STRAY]));
+        const wrapper = await mountBanner({ source: 'property' });
+        expect(wrapper.find('[data-testid="unplaced-banner"]').exists()).toBe(false);
+        expect(viewClose).toHaveBeenCalled();
+        expect(events('unplaced_banner_evaluated')[0][1]).toMatchObject({
+          result: 'yielded', suppressed_by: 'paywall-unknown',
+        });
+      } finally {
+        paywall.unknown = false;
+      }
     });
 
     it('yields BEFORE reading the record, so it costs nothing', async () => {

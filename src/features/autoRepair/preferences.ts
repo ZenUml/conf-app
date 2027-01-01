@@ -2,8 +2,8 @@ import { ref } from 'vue';
 
 export const AUTO_REPAIR_PREFERENCE_KEY = 'zenuml.auto-repair-pasted-code.v1';
 function readPreference() {
-  try { return localStorage.getItem(AUTO_REPAIR_PREFERENCE_KEY) !== 'off'; }
-  catch { return true; }
+  try { return localStorage.getItem(AUTO_REPAIR_PREFERENCE_KEY) === 'on'; }
+  catch { return false; }
 }
 export const autoRepairEnabled = ref(readPreference());
 export function setAutoRepairEnabled(enabled: boolean) {

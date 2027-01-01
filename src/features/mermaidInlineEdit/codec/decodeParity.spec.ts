@@ -219,7 +219,28 @@ describe('isUnchanged', () => {
 
 /** Every message text and participant label of the upstream corpus, with real renders. */
 describe('upstream corpus', () => {
-  it('parity share, reasons and idempotence', async () => {
+  // Drawing the 157 sources is the slow part, so both tests share one pass.
+  // It took 11-13s on an idle 4-core machine; a busy CI runner needed over 20s.
+  type Drawn = {
+    source: string;
+    root: HTMLElement;
+    map: NonNullable<Awaited<ReturnType<typeof getSourceMap>>>;
+  };
+  const drawn: Drawn[] = [];
+  beforeAll(async () => {
+    for (const source of corpus.sources) {
+      let root;
+      try {
+        ({ root } = await renderDiagram(source));
+      } catch {
+        continue; // does not parse, or needs layout jsdom lacks
+      }
+      const map = await getSourceMap(source);
+      if (map) drawn.push({ source, root, map });
+    }
+  }, 60_000);
+
+  it('parity share, reasons and idempotence', () => {
     const reasons = new Map<string, number>();
     const tally = (kind: string, ok: boolean, reason?: string) => {
       const key = `${kind} ${ok ? 'true' : `false:${reason}`}`;
@@ -230,15 +251,7 @@ describe('upstream corpus', () => {
     let messages = 0;
     let labels = 0;
     let idempotent = 0;
-    for (const source of corpus.sources) {
-      let rendered;
-      try {
-        rendered = await renderDiagram(source);
-      } catch {
-        continue; // does not parse, or needs layout jsdom lacks
-      }
-      const map = await getSourceMap(source);
-      if (!map) continue;
+    for (const { source, root, map } of drawn) {
       sources++;
       for (const [index, { textRange }] of map.messages) {
         if (!textRange) continue;
@@ -249,15 +262,15 @@ describe('upstream corpus', () => {
           expect(isUnchanged(slice, decoded), slice).toBe(true);
           idempotent++;
         }
-        const result = checkRenderParity(slice, readMessageLines(rendered.root, index));
+        const result = checkRenderParity(slice, readMessageLines(root, index));
         tally('message', result.ok, result.ok ? undefined : result.reason);
-        if (!result.ok) falses.push(`${result.reason}: ${JSON.stringify(slice)} drawn ${JSON.stringify(readMessageLines(rendered.root, index))}`);
+        if (!result.ok) falses.push(`${result.reason}: ${JSON.stringify(slice)} drawn ${JSON.stringify(readMessageLines(root, index))}`);
       }
       for (const [id, loc] of map.participants) {
         if (loc.labelRanges.length === 0) continue;
         labels++;
         const slice = source.slice(...loc.labelRanges[0]);
-        const result = checkRenderParity(slice, readParticipantLines(rendered.root, id), 'participantLabel');
+        const result = checkRenderParity(slice, readParticipantLines(root, id), 'participantLabel');
         tally(loc.hasAlias ? 'alias' : 'actor-id', result.ok, result.ok ? undefined : result.reason);
       }
     }
@@ -271,16 +284,8 @@ describe('upstream corpus', () => {
     expect(idempotent).toBeGreaterThan(100);
   });
 
-  it('encoding a decoded corpus text and writing it back is a no-op through edit/ semantics', async () => {
-    for (const source of corpus.sources) {
-      let map;
-      try {
-        await renderDiagram(source);
-        map = await getSourceMap(source);
-      } catch {
-        continue;
-      }
-      if (!map) continue;
+  it('encoding a decoded corpus text and writing it back is a no-op through edit/ semantics', () => {
+    for (const { source, map } of drawn) {
       for (const { textRange } of map.messages.values()) {
         if (!textRange) continue;
         const slice = source.slice(...textRange);

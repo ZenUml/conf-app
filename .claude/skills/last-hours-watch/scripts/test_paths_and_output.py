@@ -127,5 +127,30 @@ class TestDataDirResolution(unittest.TestCase):
             repo.cleanup()
 
 
+class ViewerFailureKind(unittest.TestCase):
+    """Mermaid module failures keep one kind across the old raw text and the fixed text that replaced it."""
+
+    def test_mermaid_module_failures(self):
+        sys.path.insert(0, HERE)
+        from check import viewer_failure_kind
+        url = "https://cdn.example.test/_ctx_x/vendor/mermaid/"
+        cases = [
+            ("chunk_load_failed", f"The requested module '{url}" + "x" * 200),
+            ("chunk_load_failed", "Mermaid requested module lacks an export: chunk-N6HA57SN.mjs"),
+            ("chunk_load_failed", f"error loading dynamically imported module: {url}dagre-HYZIYJDO.mjs"),
+            ("chunk_load_failed", "Mermaid dynamically imported module failed to load: dagre-HYZIYJDO.mjs"),
+            ("mermaid_no_initialize", "r.initialize is not a function"),
+            ("mermaid_no_initialize", f"mermaid module at {url}mermaid.esm.min.mjs has no initialize()"),
+            ("mermaid_no_initialize", "Mermaid module has no initialize(): mermaid.esm.min.mjs"),
+            ("mermaid_layout_no_render", "O.render is not a function"),
+            ("mermaid_layout_no_render", "x.render is not a function"),
+            ("mermaid_layout_no_render", "Mermaid layout module has no render(): dagre-HYZIYJDO.mjs"),
+            ("mermaid_layout_no_render", "Mermaid layout module has no render(): unidentified"),
+        ]
+        for kind, reason in cases:
+            self.assertEqual(viewer_failure_kind(reason), kind, reason)
+        self.assertEqual(viewer_failure_kind("svg element not in render tree"), "svg element not in render tree")
+
+
 if __name__ == "__main__":
     unittest.main()

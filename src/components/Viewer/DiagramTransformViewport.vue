@@ -48,6 +48,7 @@ import {
 import { trackViewportControl } from '@/utils/viewport/trackViewportControl';
 import { endFullscreenZoomSession, rebaseFullscreenZoom, startFullscreenZoomSession } from '@/utils/viewport/fullscreenZoomSummary';
 import { wheelFallsThroughToPage } from '@/utils/viewport/surface';
+import { provideRestView } from '@/utils/viewport/captureRestView';
 
 const ZOOM_STEP = 1.2;
 /** Below this a press is a click on the diagram, not a pan. */
@@ -85,6 +86,8 @@ export default {
       type: Boolean,
       default: false,
     },
+    /** Re-fit and centre a preview when it moves between differently sized hosts. */
+    centerOnFit: Boolean,
   },
   data() {
     return {
@@ -132,6 +135,7 @@ export default {
       this.resizeObserver.observe(this.$refs.viewport);
     }
     this.bindGestures();
+    provideRestView(this.$refs.viewport, () => this.showRestView());
   },
   beforeUnmount() {
     endFullscreenZoomSession();
@@ -170,16 +174,16 @@ export default {
       this.fitScale = Math.max(0.1, Math.min(1, byWidth, byHeight));
 
       // A new diagram starts fitted rather than inheriting the last one's zoom.
-      if (reset) {
+      if (reset || this.centerOnFit) {
         this.userZoom = 1;
-        this.panX = 0;
-        this.panY = 0;
+        this.panX = this.centerOnFit ? (boxWidth - width * this.fitScale) / 2 : 0;
+        this.panY = this.centerOnFit ? (boxHeight - height * this.fitScale) / 2 : 0;
       }
       if (this.sizeToContent) {
         viewport.style.height = `${height * this.fitScale}px`;
       }
       this.userZoom = clampScale(this.userZoom, this.userZoomLimits);
-      if (reset) this.captureAlign();
+      if (reset || this.centerOnFit) this.captureAlign();
       this.applyTransform();
       // No-op outside Fullscreen; see fullscreenZoomSummary.ts. A re-fit before
       // the first zoom moves the opening scale; after it, rebase does nothing.
@@ -209,6 +213,16 @@ export default {
       this.target.style.transformOrigin = 'top left';
       this.target.style.transform =
         `translate(${this.panX}px, ${this.panY}px) scale(${this.scale})`;
+    },
+    /** The opening view, for a capture; returns the way back (see captureRestView). */
+    showRestView() {
+      const target = this.target;
+      if (!target) return () => {};
+      const current = target.style.transform;
+      const x = this.centerOnFit ? (this.$refs.viewport.clientWidth - this.naturalWidth * this.fitScale) / 2 : 0;
+      const y = this.centerOnFit ? (this.$refs.viewport.clientHeight - this.naturalHeight * this.fitScale) / 2 : 0;
+      target.style.transform = `translate(${x}px, ${y}px) scale(${this.fitScale})`;
+      return () => { target.style.transform = current; };
     },
     /** Toolbar zoom: about the box centre. */
     zoomBy(factor) {

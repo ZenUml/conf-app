@@ -14,6 +14,7 @@ import type { MacroTypeValue } from '@/utils/analytics/catalog'
 export interface EventMap {
   // Editor save lifecycle
   'save': [];
+  'example-replaced': [exampleCode: string];
   'save-embed': [picked: unknown];
   'saved': [customContentId: string];
   'save-error': [error: unknown];
@@ -36,6 +37,7 @@ export interface EventMap {
   'diagramLoaded': [code: string, diagramType: DiagramType];
   'viewerRenderSettled': [renderer: string];
   'viewerContentReady': [ready: { element: HTMLElement; macroType: MacroTypeValue; source?: string }];
+  'viewerContentPainted': [painted: { element: HTMLElement; macroType: MacroTypeValue }];
   'updateContent': [diagram: Diagram];
   'open-feedback': [];
 }

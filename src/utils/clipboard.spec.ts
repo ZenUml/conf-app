@@ -28,6 +28,24 @@ describe('writeClipboard', () => {
     expect(exec).not.toHaveBeenCalled()
   })
 
+  it('selects inside an open dialog when clipboard permissions are denied', async () => {
+    setClipboard(undefined)
+    const dialog = document.createElement('dialog')
+    dialog.open = true
+    const copy = document.createElement('button')
+    dialog.appendChild(copy)
+    document.body.appendChild(dialog)
+    try {
+      copy.focus()
+      setExecCommand(() => dialog.querySelector('textarea')?.value === 'Version 3')
+      await expect(writeClipboardWithMethod('Version 3')).resolves.toBe('exec_command')
+      expect(dialog.querySelector('textarea')).toBeNull()
+      expect(document.activeElement).toBe(copy)
+    } finally {
+      dialog.remove()
+    }
+  })
+
   it('falls back to execCommand when the async API rejects, and removes its textarea', async () => {
     setClipboard(vi.fn(async () => { throw new DOMException('denied', 'NotAllowedError') }))
     let copiedValue: string | undefined

@@ -108,7 +108,10 @@
       <!-- The record names at most MAX_PROPERTY_ENTRIES; the rest are counted
            above but only the byline panel can list them. -->
       <div v-if="unlisted > 0" class="unplaced__hint unplaced__hint--more" data-testid="unplaced-banner-more">
-        {{ unlisted }} more — open {{ noun.title }} under the page title to see them all.
+        <template v-if="pointToByline">{{ unlisted }} more — open {{ noun.title }} under the page title to see them all.</template>
+        <!-- The embed picker lists every saved diagram the reader can open,
+             placed or not (ApWrapper2.searchCustomContent). -->
+        <template v-else>{{ unlisted }} more {{ unlisted === 1 ? 'is' : 'are' }} not listed here. To add one, edit the page and insert “Embed a Diagram”.</template>
       </div>
     </div>
   </div>
@@ -137,8 +140,9 @@ import {
   type UnplacedIdentity,
 } from '@/utils/byline/unplacedMarker'
 import { clearUnplacedProperty, readUnplacedProperty, unlistedCount } from '@/utils/byline/unplacedProperty'
-import { higherPriorityBannerPending } from '@/utils/banners/priority'
+import { resolveHigherPriorityBanner } from '@/utils/banners/priority'
 import { bylineNounFor, capitalize } from '@/utils/byline/bylineNoun'
+import { canPointToByline } from '@/utils/byline/bylineShown'
 import { placeDiagram } from '@/utils/byline/placeDiagram'
 import { choosePlacement, PICKER_OPEN_FAILED_MESSAGE, placementEventProps } from '@/utils/byline/placementPicker'
 import { writeClipboard } from '@/utils/clipboard'
@@ -187,6 +191,8 @@ const rows = ref<UnplacedDiagramEntry[]>([])
  * per-browser marker, which is not capped.
  */
 const unlisted = ref(0)
+/** False on Lite until the title links are known to be shown (bylineShown.ts). */
+const pointToByline = ref(import.meta.env.PRODUCT_TYPE !== 'lite')
 const count = computed(() => rows.value.length + unlisted.value)
 /** One diagram, named: the banner offers its actions inline. */
 const single = computed(() => rows.value.length === 1 && unlisted.value === 0)
@@ -299,15 +305,20 @@ onMounted(async () => {
 
     // Stand down for a banner that outranks this one. Two Confluence modules
     // means two iframes, and the host's priority cascade cannot reach this one
-    // — so it asks the same question from the same synchronous reads. Checked
-    // before the record, so yielding costs no request at all.
+    // so it asks the same question and confirms any paywall candidate on the
+    // server before loading the unplaced record.
     //
     // The CSAT branch checks eligibility, not just the armed trigger, so a
     // yield to a survey that would close itself no longer happens. What remains
     // is genuinely undecidable from here: CsatBanner's own mount can still fail
     // (storage, bridge) and close. This notice is the one that keeps, and it
     // re-arms on the next load.
-    const higher = higherPriorityBannerPending()
+    //
+    // Each iframe sends its own paywall check. When this one gets no answer,
+    // the host may still have got "show the warning", so yield here too:
+    // otherwise the two notices could stack.
+    const { choice, paywallUnknown } = await resolveHigherPriorityBanner()
+    const higher = choice ?? (paywallUnknown ? 'paywall-unknown' : null)
     if (higher) {
       trackAnalyticsEvent('unplaced_banner_evaluated', {
         ...baseProps(),
@@ -415,6 +426,7 @@ onMounted(async () => {
     // next byline scan recounts them. Retiring the record while they remain
     // would hide the notice with diagrams still unplaced.
     unlisted.value = unlistedCount(record)
+    if (unlisted.value > 0) void canPointToByline(import.meta.env.PRODUCT_TYPE).then((v) => { pointToByline.value = v })
     if (stillUnplaced.length === 0 && unlisted.value === 0) {
       // Stale record: the user has placed them since. Retire it so the next
       // load does not buy the same ADF read again — for the property that means

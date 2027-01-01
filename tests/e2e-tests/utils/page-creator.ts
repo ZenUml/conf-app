@@ -30,6 +30,8 @@ interface MacroOptions {
   openapi?: boolean;
   embed?: boolean;
   mermaid?: boolean;
+  /** A sequence-macro diagram saved as PlantUML. */
+  plantuml?: boolean;
   /**
    * Write the bare macro key that pages migrated from the Connect app carry,
    * instead of the full Forge key of the environment under test. Refused when
@@ -134,12 +136,13 @@ export class PageCreator {
     try {
       // Create custom content for each macro type
       // All types use zenuml-content-sequence as the content key (see ApWrapper2.getContentKey())
-      const [sequence, graph, openapi, embed, mermaid] = await Promise.all([
+      const [sequence, graph, openapi, embed, mermaid, plantuml] = await Promise.all([
         options.sequence && this.createCustomContent(`Sequence custom content of page ${title}`, this.getDemoSequenceContent(), draftPage.id),
         options.graph && this.createCustomContent(`Graph custom content of page ${title}`, this.getDemoGraphContent(), draftPage.id),
         options.openapi && this.createCustomContent(`OpenAPI custom content of page ${title}`, this.getDemoOpenAPIContent(), draftPage.id),
         options.embed && this.createCustomContent(`Embed custom content of page ${title}`, this.getDemoSequenceContent(), draftPage.id),
-        options.mermaid && this.createCustomContent(`Mermaid custom content of page ${title}`, this.getDemoMermaidContent(), draftPage.id)
+        options.mermaid && this.createCustomContent(`Mermaid custom content of page ${title}`, this.getDemoMermaidContent(), draftPage.id),
+        options.plantuml && this.createCustomContent(`PlantUML custom content of page ${title}`, this.getDemoPlantUmlContent(), draftPage.id)
       ]);
 
       // Create page content with proper macro structure
@@ -149,7 +152,8 @@ export class PageCreator {
         .replaceAll('$$_GRAPH_CONTENT_ID', graph?.id || '')
         .replaceAll('$$_OPENAPI_CONTENT_ID', openapi?.id || '')
         .replaceAll('$$_EMBED_CONTENT_ID', embed?.id || '')
-        .replaceAll('$$_MERMAID_CONTENT_ID', mermaid?.id || '');
+        .replaceAll('$$_MERMAID_CONTENT_ID', mermaid?.id || '')
+        .replaceAll('$$_PLANTUML_CONTENT_ID', plantuml?.id || '');
 
       // Update page with final content
       const updateData = {
@@ -239,6 +243,7 @@ export class PageCreator {
     if (options.openapi) specs.push(this.getOpenAPISpec());
     if (options.embed) specs.push(this.getEmbedSpec());
     if (options.mermaid) specs.push(this.getMermaidSpec());
+    if (options.plantuml) specs.push(this.getPlantUmlSpec());
 
     if (!testConfig.pinForgeKey) {
       for (const spec of specs) content.content.push(this.legacyNode(spec));
@@ -287,7 +292,7 @@ export class PageCreator {
 
   private activeMacroTypes(options: MacroOptions): RenderMacroType[] {
     const out: RenderMacroType[] = [];
-    if (options.sequence) out.push('sequence');
+    if (options.sequence || options.plantuml) out.push('sequence');
     if (options.graph) out.push('graph');
     if (options.openapi) out.push('openapi');
     if (options.embed) out.push('embed');
@@ -296,7 +301,7 @@ export class PageCreator {
   }
 
   /**
-   * Keeps the contiguous substring `E2E test page at` for scripts/filters (e.g. archive_pages.js).
+   * Keeps the contiguous substring `E2E test page at` so test pages can be found by title.
    */
   private buildPageTitle(options: MacroOptions): string {
     const macros = this.activeMacroTypes(options);
@@ -456,6 +461,25 @@ paths:
       customContentId: '$$_MERMAID_CONTENT_ID',
       bodyContent: this.getDemoMermaidContent().mermaidCode,
       updatedAt: '2022-08-14T12:11:13Z',
+    };
+  }
+
+  private getDemoPlantUmlContent() {
+    return {
+      title: 'Order Service (Demonstration only)',
+      code: '',
+      plantUmlCode: '@startuml\nAlice -> Bob: Demo request\n@enduml',
+      diagramType: 'plantuml'
+    };
+  }
+
+  private getPlantUmlSpec(): MacroSpec {
+    return {
+      moduleKey: testConfig.sequenceMacroKey,
+      title: 'ZenUML Diagram',
+      uuid: this.generateUUID(),
+      customContentId: '$$_PLANTUML_CONTENT_ID',
+      updatedAt: '2022-08-14T12:00:03Z',
     };
   }
 }

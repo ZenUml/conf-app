@@ -9,7 +9,7 @@ Atlassian uninstalls such a site about 60 days after the licence end date
 Sources, all read-only:
   Forge     - a fresh `forge-installs/scripts/check.py lite` run (or --snapshot FILE)
   licences  - the marketplace skill's SQLite snapshot (run `mp_report.py sync` first)
-  usage     - Mixpanel Raw Export, macro_viewed + view_macro per site (skip with --no-usage)
+  usage     - one Mixpanel Raw Export of macro_viewed + view_macro for all listed sites (skip with --no-usage)
   state     - private/operations/uninstall-risk/state.json in this checkout (names tenants;
               never in the public repo). UNINSTALL_RISK_STATE or --state overrides.
 
@@ -17,6 +17,7 @@ Exit codes: 0 ok, 2 a required source failed (nothing written).
 """
 import argparse
 import datetime as dt
+import http.client
 import json
 import os
 import sqlite3
@@ -63,14 +64,14 @@ def load_snapshot_file(path):
     if isinstance(data, dict):
         if data.get("read_status") != "ok" or data.get("product") not in (None, "lite"):
             raise SourceError(f"{path}: not a successful Lite snapshot")
-        rows, queried_at = data.get("rows"), data.get("queried_at")
     else:
-        rows, queried_at = data, None
+        data = {"rows": data}
     try:
-        rows = check.parse_installations(json.dumps(rows))
+        rows = check.parse_installations(json.dumps(data.get("rows")))
     except ValueError as exc:
         raise SourceError(f"{path}: {exc}") from exc
-    return {"rows": rows, "queried_at": queried_at, "path": str(path), "fresh": False}
+    return {"rows": rows, "queried_at": data.get("queried_at"), "path": str(path), "fresh": False,
+            "count_checked": check.count_checked(data)}
 
 
 def fresh_snapshot():
@@ -82,10 +83,10 @@ def fresh_snapshot():
     except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, IndexError) as exc:
         raise SourceError(f"forge-installs check.py lite did not run: {exc}") from exc
     if res.returncode or result.get("read_status") not in ("ok", "empty"):
-        cache = sorted((Path.home() / ".claude/cache/forge-installs").glob("lite-*.json"))
-        hint = f" Newest cached snapshot: {cache[-1]} (pass it with --snapshot only " \
-               "if a stale install list is acceptable)." if cache else ""
-        raise SourceError(f"Forge install read failed: {result.get('reason', res.stderr[-300:])}.{hint}")
+        last = result.get("last_snapshot")
+        hint = f" Last snapshot: {last['queried_at']}{'' if last['count_checked'] else ', not count-checked'}, " \
+               f"{last['source_ref']} (pass it with --snapshot only if a stale install list is acceptable)." if last else ""
+        raise SourceError(f"Forge install read failed. {result.get('reason', res.stderr[-300:])}.{hint}")
     snap = load_snapshot_file(result["source_ref"])
     snap["fresh"] = True
     return snap
@@ -122,17 +123,20 @@ def load_licences(db_path):
 
 # ---------------------------------------------------------------- Mixpanel
 
-def fetch_export(host, since, until, auth, opener=urllib.request.urlopen, sleep=time.sleep,
+def fetch_export(hosts, since, until, auth, opener=urllib.request.urlopen, sleep=time.sleep,
                  retries=4, backoff=60):
-    """Raw Export body for one site. Retries 429 with linear back-off; anything else raises."""
+    """One Raw Export body for all the sites. Retries 429 with linear back-off; anything else
+    raises, as does a response that cannot show where it ends (a cut one would look complete)."""
     header, extra = auth
-    params = {"from_date": since, "to_date": until, "where": core.export_where(host),
+    params = {"from_date": since, "to_date": until, "where": core.export_where(hosts),
               "event": json.dumps(list(core.USAGE_EVENTS)), **extra}
     req = urllib.request.Request(EXPORT_URL + "?" + urllib.parse.urlencode(params),
                                  headers={"Authorization": header, "Accept": "text/plain"})
     for attempt in range(retries):
         try:
             with opener(req, timeout=600) as resp:
+                if not resp.chunked and resp.length is None:
+                    raise ValueError("response has no Content-Length and is not chunked")
                 return resp.read().decode()
         except urllib.error.HTTPError as exc:
             if exc.code == 429 and attempt < retries - 1:
@@ -142,17 +146,31 @@ def fetch_export(host, since, until, auth, opener=urllib.request.urlopen, sleep=
     raise RuntimeError("unreachable")
 
 
-def site_usage(host, since, today, auth, fetch=fetch_export):
-    """Usage counts for one site, or an 'unknown' record. Never a zero for a failed read."""
+def fetch_usage(hosts, since, today, auth, opener=urllib.request.urlopen, sleep=time.sleep):
+    """{host: usage counts} from one export, or an 'unknown' record for every host.
+    Never a zero for a failed read."""
+    if not hosts:
+        return {}
     if auth is None:
-        return core.unknown_usage("no Mixpanel credentials")
+        return {h: core.unknown_usage("no Mixpanel credentials") for h in hosts}
+    sent = 0
+
+    def counted(req, timeout):
+        nonlocal sent
+        sent += 1
+        return opener(req, timeout=timeout)
+
     try:
-        body = fetch(host, since, today.isoformat(), auth)
-        return core.summarize_usage(core.parse_export(body), today)
-    except urllib.error.HTTPError as exc:
-        return core.unknown_usage(f"HTTP {exc.code}")
-    except (urllib.error.URLError, OSError, ValueError, KeyError, TypeError) as exc:
-        return core.unknown_usage(f"{type(exc).__name__}: {exc}"[:200])
+        body = fetch_export(hosts, since, today.isoformat(), auth, opener=counted, sleep=sleep)
+        usage, outcome = core.usage_by_site(core.parse_export(body), hosts, today), "ok"
+    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError, KeyError, TypeError,
+            OverflowError) as exc:
+        outcome = f"HTTP {exc.code}" if isinstance(exc, urllib.error.HTTPError) \
+            else f"{type(exc).__name__}: {exc}"[:200]
+        usage = {h: core.unknown_usage(outcome) for h in hosts}
+    print(f"uninstall-risk: Mixpanel usage: {sent} export request{'' if sent == 1 else 's'}, {outcome}",
+          file=sys.stderr, flush=True)
+    return usage
 
 
 def mixpanel_auth():
@@ -190,8 +208,9 @@ def build_report(snapshot, licences, synced_at, today, prev_state, usage_for=Non
     installed = core.installed_production_sites(snapshot["rows"])
     at_risk, unknown, active = core.classify(installed, licences, today)
     if usage_for:
+        usage = usage_for([s["site"] for s in at_risk + unknown])
         for s in at_risk + unknown:
-            s["usage"] = usage_for(s["site"])
+            s["usage"] = usage[s["site"]]
     for s in at_risk:
         s["follow_up"] = core.follow_up(s)
     at_risk.sort(key=core.sort_key)
@@ -200,7 +219,8 @@ def build_report(snapshot, licences, synced_at, today, prev_state, usage_for=Non
     report = {
         "today": today.isoformat(),
         "sources": {"forge_snapshot": snapshot["path"], "forge_queried_at": snapshot["queried_at"],
-                    "forge_fresh": snapshot["fresh"], "marketplace_synced_at": synced_at,
+                    "forge_fresh": snapshot["fresh"], "forge_count_checked": snapshot["count_checked"],
+                    "marketplace_synced_at": synced_at,
                     "usage": "skipped" if not usage_for else f"Mixpanel Raw Export {USAGE_SINCE}..{today}"},
         "counts": {"installed_production": len(installed), "active": len(active),
                    "at_risk": len(at_risk), "licence_unknown": len(unknown),
@@ -229,7 +249,8 @@ def render_text(r):
     out = []
     s = r["sources"]
     out.append(f"# Lite uninstall risk ({r['today']})")
-    out.append(f"Forge snapshot {s['forge_queried_at']}{'' if s['forge_fresh'] else ' (given file, not refreshed)'}; "
+    out.append(f"Forge snapshot {s['forge_queried_at']}{'' if s['forge_fresh'] else ' (given file, not refreshed)'}"
+               f"{'' if s['forge_count_checked'] else ' (not count-checked: it may miss installed sites)'}; "
                f"Marketplace sync {s['marketplace_synced_at']}; usage: {s['usage']}.")
     out.append(f"Rule: {r['rule']}.")
     c = r["counts"]
@@ -280,7 +301,6 @@ def main(argv=None):
     ap.add_argument("--db", type=Path, default=None, help="marketplace SQLite (default: marketplace skill)")
     ap.add_argument("--today", type=dt.date.fromisoformat, default=None, help="YYYY-MM-DD (default: UTC today)")
     ap.add_argument("--usage-since", default=USAGE_SINCE)
-    ap.add_argument("--pace", type=float, default=5.0, help="seconds between Mixpanel exports")
     args = ap.parse_args(argv)
     today = args.today or dt.datetime.now(dt.timezone.utc).date()
     state_path = args.state or default_state_path()
@@ -306,15 +326,9 @@ def main(argv=None):
         auth, why = mixpanel_auth()
         if auth is None:
             print(f"uninstall-risk: Mixpanel usage unknown: {why}", file=sys.stderr)
-        calls = {"n": 0}
 
-        def usage_for(host):
-            if calls["n"] and auth is not None:
-                time.sleep(args.pace)
-            calls["n"] += 1
-            u = site_usage(host, args.usage_since, today, auth)
-            print(f"  usage {core.subdomain(host)}: {u.get('status')}", file=sys.stderr, flush=True)
-            return u
+        def usage_for(hosts):
+            return fetch_usage(hosts, args.usage_since, today, auth)
 
     report, state = build_report(snapshot, licences, synced_at, today, prev, usage_for)
     report["sources"]["state"] = str(state_path)

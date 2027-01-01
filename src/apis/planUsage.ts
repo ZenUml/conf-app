@@ -1,4 +1,4 @@
-import forgeGlobal from '@/model/globals/forgeGlobal'
+import { callRemote } from '@/utils/requestUtil'
 import type { SpaceSummary } from '@/utils/planUsage/diagramLocations'
 
 /** The site's stored-diagram counts as `/api/plan-usage` reports them (refreshed every few hours). */
@@ -12,13 +12,12 @@ export interface PlanUsage {
 }
 
 /**
- * Reads the Lite usage snapshot for one site. Throws on a non-2xx answer, so
+ * Reads the Lite usage snapshot of the current site, which the backend takes
+ * from the Forge invocation token. Throws on a non-2xx answer, so
  * each caller decides what "unknown" looks like on its own screen.
  */
-export async function getPlanUsage(clientDomain: string): Promise<PlanUsage> {
-  const response = await fetch(`${forgeGlobal.zenumlRemoteBaseUrl}/api/plan-usage?client=${encodeURIComponent(clientDomain)}`)
-  if (!response.ok) throw new Error(`HTTP ${response.status}`)
-  const data: any = await response.json()
+export async function getPlanUsage(): Promise<PlanUsage> {
+  const data = await callRemote('/api/plan-usage')
   const overLimitSpaces = data.overLimitSpaces ?? []
   return {
     totalMacros: data.totalMacros ?? 0,

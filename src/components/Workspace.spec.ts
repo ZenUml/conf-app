@@ -2,6 +2,7 @@ import { defineComponent } from "vue";
 import { mount } from "@vue/test-utils";
 import { vi } from "vitest";
 import Workspace from "@/components/Workspace.vue";
+import { getRepairSession } from "@/features/autoRepair/session";
 import { DiagramType } from "@/model/Diagram/Diagram";
 import store from "@/model/store2/";
 import { trackAnalyticsEvent } from "@/utils/analytics/trackAnalyticsEvent";
@@ -120,7 +121,7 @@ describe("Workspace wiring (#373)", () => {
 });
 
 describe("Workspace AI Chat integration", () => {
-  let wrapper;
+  let wrapper: ReturnType<typeof mountAIChatWorkspace>;
 
   const AIChatPanelStub = defineComponent({
     name: "AIChatPanelStub",
@@ -191,9 +192,9 @@ describe("Workspace AI Chat integration", () => {
     (wrapper.vm as any).toggleAIChat();
     await wrapper.vm.$nextTick();
 
-    expect(wrapper.get('[data-testid="ai-chat-panel-stub"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="ai-chat-panel-stub"]').exists()).toBe(true);
     expect(wrapper.get('[data-testid="ai-chat-code-value"]').text()).toContain("flowchart LR");
-    expect(wrapper.get('[data-testid="editor-stub"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="editor-stub"]').exists()).toBe(true);
     expect(wrapper.get("#workspace-left").attributes("style")).toContain("display: none");
 
     await wrapper.get('[data-testid="toggle-code"]').trigger("click");
@@ -232,11 +233,28 @@ describe("Workspace AI Chat integration", () => {
     });
   });
 
+  it("keeps the original editor and diagram mounted when a repair candidate arrives", async () => {
+    const editor = wrapper.get('[data-testid="editor-stub"]').element;
+    const portal = wrapper.getComponent({ name: "DiagramPortal" }).element;
+    const session = getRepairSession(store);
+    try {
+      session.state.candidate = "flowchart LR\nA --> C";
+      session.state.phase = "ready";
+      await wrapper.vm.$nextTick();
+
+      expect(wrapper.get('[data-testid="editor-stub"]').element).toBe(editor);
+      expect(wrapper.getComponent({ name: "DiagramPortal" }).element).toBe(portal);
+      expect(store.state.diagram.mermaidCode).toBe("flowchart LR\nA --> B");
+    } finally {
+      session.dispose();
+    }
+  });
+
   it("opens AI Chat and starts syntax repair from the repair action", async () => {
     await wrapper.get('[data-testid="ai-repair-stub"]').trigger("click");
     await wrapper.vm.$nextTick();
 
-    expect(wrapper.get('[data-testid="ai-chat-panel-stub"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="ai-chat-panel-stub"]').exists()).toBe(true);
     expect(wrapper.get('[data-testid="syntax-repair-request-id"]').text()).toBe("1");
     expect((wrapper.vm as any).showCodeEditor).toBe(false);
     expect(trackAnalyticsEvent).toHaveBeenCalledWith(

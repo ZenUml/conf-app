@@ -16,6 +16,7 @@
  * is blocked it falls back to this iframe's memory. It only defers a backfill
  * that the next view after the deadline performs anyway.
  */
+import { parseRetryAfterMs } from '@/lib/retryAfter.js';
 
 const COOLDOWN_KEY_PREFIX = 'zenuml:attachment:rate-limited-until:';
 /** Used when the 429 carries no usable Retry-After header. */
@@ -35,18 +36,6 @@ function safeStore(store?: KvStore): KvStore | null {
   } catch {
     return null; // storage blocked (third-party storage settings, non-browser test env)
   }
-}
-
-/**
- * Milliseconds until the Retry-After header allows another request: either
- * delta-seconds (`120`) or an HTTP date. Undefined when absent or unparseable.
- */
-export function parseRetryAfterMs(header: string | null | undefined, now = Date.now()): number | undefined {
-  const value = header?.trim();
-  if (!value) return undefined;
-  if (/^\d+$/.test(value)) return Number(value) * 1000;
-  const at = Date.parse(value);
-  return Number.isNaN(at) ? undefined : Math.max(0, at - now);
 }
 
 export interface CooldownStart {

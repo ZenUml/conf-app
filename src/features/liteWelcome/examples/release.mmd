@@ -1,0 +1,41 @@
+---
+config:
+  theme: base
+  themeCSS: |
+    .grid line { stroke: #CBD9E9; }
+    .grid text { font: 15px system-ui, sans-serif; fill: #44546f; }
+    .task { stroke-width: 1.25px; rx: 5px; }
+    .taskText, .milestoneText { font-weight: 500; }
+  themeVariables:
+    fontFamily: 'system-ui, sans-serif'
+    sectionBkgColor: '#F3FAF9'
+    altSectionBkgColor: '#F3FAF9'
+    doneTaskBkgColor: '#E9F2FF'
+    doneTaskBorderColor: '#85B8FF'
+    activeTaskBkgColor: '#B3D4FF'
+    activeTaskBorderColor: '#579DFF'
+    taskBkgColor: '#85B8FF'
+    taskBorderColor: '#388BFF'
+    taskTextColor: '#09326C'
+    taskTextDarkColor: '#09326C'
+    taskTextLightColor: '#09326C'
+    taskTextOutsideColor: '#09326C'
+    critBkgColor: '#388BFF'
+    critBorderColor: '#0C66E4'
+  gantt:
+    useWidth: 580
+    barHeight: 36
+    barGap: 12
+    fontSize: 18
+    leftPadding: 32
+    rightPadding: 62
+---
+gantt
+  dateFormat YYYY-MM-DD
+  axisFormat %b %d
+  tickInterval 1week
+  todayMarker off
+  Design   :done, design, 2026-06-01, 7d
+  Build    :active, build, after design, 14d
+  Test     :test, 2026-06-15, 12d
+  Release  :milestone, crit, ship, 2026-06-28, 0d

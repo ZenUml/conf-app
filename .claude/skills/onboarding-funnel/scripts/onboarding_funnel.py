@@ -325,6 +325,10 @@ def mixpanel_export(site, start, end, refresh=False):
                        'time': datetime.fromtimestamp(p['time'], timezone.utc),
                        'user': p.get('user_account_id') or p.get('distinct_id'),
                        'surface': p.get('surface'),
+                       'account_id': p.get('user_account_id'),
+                       'product_type': p.get('product_type'),
+                       'page_id': p.get('page_id'),
+                       'is_sample_page': p.get('is_sample_page'),
                        'ccid': p.get('custom_content_id')})
     return events
 

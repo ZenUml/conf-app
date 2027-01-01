@@ -136,9 +136,9 @@ export const APPS = {
       {
         // Plan and Usage is the Lite limit page; keep other globalPage entries
         // intact for Full. Mirrored in staging-deploy.yml and release.yml.
-        description: 'Remove zenuml-plan-usage-page from confluence:globalPage (Full has no Lite usage limit)',
+        description: 'Remove the Lite usage and diagram gallery entries from confluence:globalPage',
         yqEvalExpr:
-          'del(.modules["confluence:globalPage"][] | select(.key == "zenuml-plan-usage-page"))',
+          'del(.modules["confluence:globalPage"][] | select(.key == "zenuml-plan-usage-page" or .key == "zenuml-diagram-gallery-page"))',
       },
       {
         // ADR-0005 "To lift" Half 1: Full ships the page-rendered AsyncAPI
@@ -190,6 +190,13 @@ export const APPS = {
         description: 'Drop the Lite-only displayConditions from zenuml-byline-diagrams (Full shows it on every space)',
         yqEvalExpr:
           'del(.modules["confluence:contentBylineItem"][] | select(.key == "zenuml-byline-diagrams") | .displayConditions)',
+      },
+      {
+        // The property that hides the byline on listed sites is Lite only, and only
+        // Lite's backend sync writes it.
+        description: 'Drop the Lite-only opt-out from zenuml-byline-newuser',
+        yqEvalExpr:
+          'del(.modules["confluence:contentBylineItem"][] | select(.key == "zenuml-byline-newuser") | .displayConditions.not)',
       },
       {
         // The typed /d/<type>/*/* paste-to-place matchers move to Full's own
@@ -282,6 +289,13 @@ export const APPS = {
         description: 'Remove the Lite diagrams byline entry (Diagramly keeps Aide)',
         yqEvalExpr:
           'del(.modules["confluence:contentBylineItem"][] | select(.key == "zenuml-byline-diagrams"))',
+      },
+      {
+        // The property that hides the byline on listed sites is Lite only, and only
+        // Lite's backend sync writes it.
+        description: 'Drop the Lite-only opt-out from zenuml-byline-newuser',
+        yqEvalExpr:
+          'del(.modules["confluence:contentBylineItem"][] | select(.key == "zenuml-byline-newuser") | .displayConditions.not)',
       },
       {
         // The unplaced-diagram banner is gated on a content property that only

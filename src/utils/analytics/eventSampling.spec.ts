@@ -156,6 +156,18 @@ describe("eventSampling", () => {
       }
     });
 
+    it("keeps the macro version history funnel at full rate", () => {
+      for (const name of [
+        "version_history_opened", "version_history_selected", "version_history_mode_changed",
+        "version_history_code_copied", "version_restore_succeeded", "version_restore_failed",
+        "version_restore_undone",
+      ]) {
+        expect(OCTOBER_RETAINED_EVENTS.has(name)).toBe(true);
+        expect(sampleRateFor(name, Date.parse("2026-12-19T00:00:00Z"))).toBe(1);
+        expect(sampleRateFor(name, Date.parse("2027-01-01T00:00:00Z"))).toBe(1);
+      }
+    });
+
     it("keeps the complete AI Chat and AI Repair event families at full rate", () => {
       const names = [
         "ai_chat_button_shown",
@@ -182,8 +194,12 @@ describe("eventSampling", () => {
         "ai_repair_requested",
         "ai_repair_succeeded",
         "ai_repair_failed",
+        "ai_repair_failure_dismissed",
         "ai_repair_applied",
         "ai_repair_dismissed",
+        "ai_repair_preview_shown",
+        "ai_repair_preview_closed",
+        "ai_repair_preview_opened",
       ];
 
       for (const name of names) {
@@ -327,6 +343,14 @@ describe("eventSampling", () => {
         if (decideSample("upload_attachment", rng).keep) kept++;
       }
       expect(kept).toBe(10); // values 0.00..0.09 → keep
+    });
+
+    it("sends an attachment_upload_succeeded that lands after a refusal at full rate", () => {
+      const inBudget = Date.parse("2026-12-31T00:00:00Z");
+      expect(decideSample("attachment_upload_succeeded", () => 0.5, inBudget).keep).toBe(false);
+      expect(decideSample("attachment_upload_succeeded", () => 0.999, inBudget, { recovered_from_state: "upload_denied" }))
+        .toEqual({ keep: true, rate: 1 });
+      expect(decideSample("upload_attachment", () => 0.5, inBudget, { recovered_from_state: "upload_denied" }).keep).toBe(false);
     });
   });
 

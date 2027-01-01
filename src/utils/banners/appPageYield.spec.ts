@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+const show = (showWorkspace: boolean) => ({ arm: showWorkspace ? 'new_page' : 'old_page', experimentOn: true, showWorkspace, switchState: 'on' })
 const isAppPageWorkspaceEnabled = vi.fn()
-vi.mock('@/apis/aiTitleFeatureFlag', () => ({ isAppPageWorkspaceEnabled: () => isAppPageWorkspaceEnabled() }))
+vi.mock('@/utils/appPageExperiment', () => ({ resolveAppPageAssignment: () => isAppPageWorkspaceEnabled() }))
 import { isAppDashboardLocation, paywallYieldsToAppPage } from './appPageYield'
 
 const APP_PAGE = 'https://example.atlassian.net/wiki/apps/8ad26115/5ea0d957/zenuml-dashboard'
@@ -10,7 +11,7 @@ const CONTENT_PAGE = 'https://example.atlassian.net/wiki/spaces/ENG/pages/123/De
 describe('paywall strip on the app page', () => {
   beforeEach(() => {
     isAppPageWorkspaceEnabled.mockReset()
-    isAppPageWorkspaceEnabled.mockResolvedValue(true)
+    isAppPageWorkspaceEnabled.mockResolvedValue(show(true))
   })
 
   it('recognises only the app dashboard route', () => {
@@ -22,13 +23,13 @@ describe('paywall strip on the app page', () => {
     expect(isAppDashboardLocation('not a url')).toBe(false)
   })
 
-  it('yields both paywall audiences there while the new page is on', async () => {
+  it('yields both paywall audiences there when this site is shown the new page', async () => {
     await expect(paywallYieldsToAppPage('paywall', APP_PAGE)).resolves.toBe(true)
     await expect(paywallYieldsToAppPage('paywall-admin', APP_PAGE)).resolves.toBe(true)
   })
 
-  it('keeps the strip when the new page is off, or the flag lookup throws', async () => {
-    isAppPageWorkspaceEnabled.mockResolvedValueOnce(false)
+  it('keeps the strip for the old_page half, or when the lookup throws', async () => {
+    isAppPageWorkspaceEnabled.mockResolvedValueOnce(show(false))
     await expect(paywallYieldsToAppPage('paywall', APP_PAGE)).resolves.toBe(false)
     isAppPageWorkspaceEnabled.mockRejectedValueOnce(new Error('x'))
     await expect(paywallYieldsToAppPage('paywall', APP_PAGE)).resolves.toBe(false)

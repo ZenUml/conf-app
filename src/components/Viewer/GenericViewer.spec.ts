@@ -1,5 +1,6 @@
 import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
-import { h, ref } from 'vue'
+import { computed, h, markRaw, reactive, ref } from 'vue'
+import { headerComments } from '@/features/diagramComments/headerEntry'
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -86,7 +87,6 @@ vi.mock('@/model/globals', () => ({
       isDisplayMode: vi.fn(() => true),
       _getCurrentUser: vi.fn(() => Promise.resolve({ atlassianAccountId: 'test-user-id' })),
       getCurrentSpace: vi.fn(() => Promise.resolve({ key: 'TEST' })),
-      getAndPrintContentVersions: vi.fn(() => Promise.resolve([])),
       // Page context, the same read agentLink's readPage uses.
       _getCurrentPageId: vi.fn(() => Promise.resolve('page-123')),
       getCurrentPage: vi.fn(() => Promise.resolve({
@@ -161,11 +161,32 @@ vi.mock('@/utils/viewerLoadOutcome', async (importOriginal) => {
   }
 })
 
+// The Lite notice tests swap the service per test through `customerSuccess.fake`;
+// every other test gets the real one. Registered once for the whole file:
+// vi.doUnmock + vi.doMock per test are applied in parallel by the next import,
+// so on a slow runner the unmock could land last and hand the viewer the real
+// service.
+const customerSuccess = vi.hoisted(() => ({ fake: null as null | (() => unknown) }))
+vi.mock('@/composables/useCustomerSuccessService', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/composables/useCustomerSuccessService')>()
+  return {
+    ...actual,
+    useCustomerSuccessService: () => customerSuccess.fake?.() ?? actual.useCustomerSuccessService(),
+  }
+})
+
+// A viewer from an earlier test can still be importing the service. Let it
+// finish first, or its late lookup would be recorded on this test's fake.
+async function useFakeCustomerSuccess(service: Record<string, unknown>) {
+  await vi.dynamicImportSettled()
+  customerSuccess.fake = () => service
+}
+
 // A wrapper left mounted keeps watching the shared store and fires analytics
 // and callRemote into whichever test runs next.
 enableAutoUnmount(afterEach)
 
-const mountViewer = () => mount(GenericViewer, { global: { plugins: [store] } })
+const mountViewer = () => mount(GenericViewer, { global: { plugins: [store], stubs: { VersionActions: true } } })
 type ViewerWrapper = ReturnType<typeof mountViewer>
 
 // The bottom pill is gone (staged header, 2026-10): its actions live in the
@@ -1589,6 +1610,8 @@ describe('GenericViewer (chrome-less)', () => {
         expect(wrapper.find('.viewer-act-edit').exists()).toBe(true)
         expect(isHeldBack(wrapper)).toBe(false)
       } finally {
+        // The never-resolving request would mask later checks for this page and account.
+        resetPageEditPermissionForTest()
         vi.useRealTimers()
       }
     })
@@ -1700,16 +1723,13 @@ describe('GenericViewer (chrome-less)', () => {
   // rendered result is checked in a browser.
   describe('staged header', () => {
 
-    // Versions is developer-only (IMPACT-MAP F70); these cases list it.
     // Edit needs a signed-in viewer (an anonymous one gets no Edit).
     let previousContext: typeof forgeRuntime.forgeContext
     beforeEach(() => {
-      localStorage.setItem('zenumlDebug', 'true')
       previousContext = forgeRuntime.forgeContext
       forgeRuntime.forgeContext = { ...previousContext, ...(window as any).forgeGlobal?.forgeContext, accountId: 'staged-user' }
     })
     afterEach(() => {
-      localStorage.removeItem('zenumlDebug')
       forgeRuntime.forgeContext = previousContext
     })
     const source = readFileSync(resolve(__dirname, './GenericViewer.vue'), 'utf-8')
@@ -1772,6 +1792,522 @@ describe('GenericViewer (chrome-less)', () => {
       expect(source).not.toMatch(/headerOverflow\b|stepOverflow/)
     })
 
+    // F13 (PR #1575 user test): docking the comments list narrows the surface
+    // but not the viewer, so the stage was not measured again and the title
+    // was cut to "Checkout sequ…" while the actions kept their labels.
+    it('measures the header again when the comments list docks beside the surface', async () => {
+      const observed: Element[] = []
+      vi.stubGlobal('ResizeObserver', class {
+        constructor(_cb: () => void) {}
+        observe(el: Element) { observed.push(el) }
+        disconnect() {}
+      })
+      const wrapper = mountViewer()
+      mounted.push(wrapper)
+      await flushPromises()
+      expect(observed).toContain(wrapper.find('#zenuml-comments-sidebar').element)
+      vi.unstubAllGlobals()
+    })
+
+    // Figma Conf App 07.10 (PR #1575, F15 group): the Comment button and the
+    // comment-mode hint live in the header row, never on the drawing.
+    describe('diagram comments in the header (07.10)', () => {
+      const fakeComments = (over: Record<string, unknown> = {}) => markRaw({
+        canComment: true,
+        setup: { pins: true },
+        state: reactive({ placing: false, moving: false, listOpen: false }),
+        open: computed(() => [{}, {}, {}]),
+        togglePlacing: vi.fn(),
+        ...over,
+      }) as any
+      afterEach(() => { headerComments.value = null })
+
+      // Layout frames run only when a test says so. A real jsdom frame that is
+      // still pending re-measures the header whenever it fires; on a slow run
+      // that was inside a later flushPromises(), and it overwrote the state a
+      // test had just set (PR #1575 round 8: 21 of 400 runs). Install before
+      // mounting, so no frame of these tests is ever real.
+      const manualFrames = () => {
+        const queue = new Map<number, FrameRequestCallback>()
+        let next = 1
+        const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb: FrameRequestCallback) => { queue.set(next, cb); return next++ })
+        const caf = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id: number) => { queue.delete(id) })
+        return {
+          run() {
+            for (let round = 0; queue.size && round < 20; round++) {
+              const batch = [...queue.values()]
+              queue.clear()
+              batch.forEach(cb => cb(0))
+            }
+          },
+          restore() { raf.mockRestore(); caf.mockRestore() },
+        }
+      }
+
+      it('flag off (no comments started): no Comment button, no hint, no strip, same header as before', async () => {
+        const wrapper = mountViewer()
+        mounted.push(wrapper)
+        await flushPromises()
+        expect(wrapper.find('[data-testid="comment-trigger"]').exists()).toBe(false)
+        expect(wrapper.find('[data-testid="diagram-comments-hint"]').exists()).toBe(false)
+        expect(wrapper.find('.viewer-edge-top').classes()).not.toContain('viewer-edge-top--commenting')
+        const chromeless = mount(GenericViewer, { props: { hideHeader: true }, global: { plugins: [store] } })
+        mounted.push(chromeless)
+        expect(chromeless.find('[data-testid="viewer-comment-strip"]').exists()).toBe(false)
+      })
+
+      // F26 (Figma 07.08 panel H): a reader who cannot comment gets no Comment
+      // button. The open count stays (it opens the list); with nothing open there
+      // is no entry and no room is reserved for one.
+      it('read-only reader: only the count, which opens the list; the model reserves only the count', async () => {
+        const entry = fakeComments({ canComment: false })
+        headerComments.value = entry
+        const wrapper = mountViewer()
+        mounted.push(wrapper)
+        await vi.dynamicImportSettled()
+        await flushPromises()
+        expect(wrapper.find('[data-testid="comment-trigger"]').exists()).toBe(false)
+        expect((wrapper.vm as any).headerModel.comments).toEqual({ count: 3, readOnly: true })
+        await wrapper.get('[data-testid="comment-count"]').trigger('click')
+        expect(entry.state.listOpen).toBe(true)
+        expect(entry.togglePlacing).not.toHaveBeenCalled()
+      })
+
+      it('read-only reader with no open threads: no entry, no comments in the header model, no strip', async () => {
+        headerComments.value = fakeComments({ canComment: false, open: computed(() => []) })
+        const wrapper = mountViewer()
+        mounted.push(wrapper)
+        await vi.dynamicImportSettled()
+        await flushPromises()
+        expect(wrapper.find('[data-testid="comment-entry"]').exists()).toBe(false)
+        expect((wrapper.vm as any).headerModel).not.toHaveProperty('comments')
+        const chromeless = mount(GenericViewer, { props: { hideHeader: true }, global: { plugins: [store] } })
+        mounted.push(chromeless)
+        expect(chromeless.find('[data-testid="viewer-comment-strip"]').exists()).toBe(false)
+      })
+
+      it('read-only reader with Comment in More: More lists "Comments (N)" and it opens the list, never comment mode', async () => {
+        const entry = fakeComments({ canComment: false })
+        headerComments.value = entry
+        const wrapper = mountViewer()
+        mounted.push(wrapper)
+        await vi.dynamicImportSettled()
+        await flushPromises()
+        const vm = wrapper.vm as any
+        expect(vm.moreMenuItemLabel('comment')).toBe('Comments (3)')
+        vm.onMoreMenuSelect('comment', () => {})
+        expect(entry.state.listOpen).toBe(true)
+        expect(entry.togglePlacing).not.toHaveBeenCalled()
+      })
+
+      it('comments started: the Comment button ends the actions row, named with the count', async () => {
+        headerComments.value = fakeComments()
+        const wrapper = mountViewer()
+        mounted.push(wrapper)
+        await vi.dynamicImportSettled()
+        await flushPromises()
+        const actions = wrapper.get('.viewer-top-actions').element
+        expect(actions.lastElementChild?.classList.contains('viewer-act-comment')).toBe(true)
+        expect(wrapper.get('[data-testid="comment-trigger"]').attributes('aria-label')).toBe('Comment (C), 3 open')
+        expect(wrapper.get('[data-testid="comment-count"]').text()).toBe('3')
+        // Visible at rest: excluded from the hover-only reveal rule.
+        expect(source).toMatch(/:not\(\.viewer-act-comment\) \{\s*opacity: 0;/)
+      })
+
+      it('the header layout counts the Comment button, and it goes icon-only from stage 2 (condition 3)', async () => {
+        const off = mountViewer()
+        mounted.push(off)
+        await flushPromises()
+        expect((off.vm as any).headerModel).not.toHaveProperty('comments')
+        headerComments.value = fakeComments()
+        const wrapper = mountViewer()
+        mounted.push(wrapper)
+        await vi.dynamicImportSettled()
+        await flushPromises()
+        expect((wrapper.vm as any).headerModel.comments).toEqual({ count: 3 })
+        expect(wrapper.find('.comment-label').exists()).toBe(true)
+        ;(wrapper.vm as any).headerStage = 2
+        await flushPromises()
+        expect(wrapper.find('.comment-label').exists()).toBe(false)
+        expect(wrapper.get('[data-testid="comment-count"]').text()).toBe('3')
+      })
+
+      // Staging 2420c1f6d, graph with pages at 1440px: starting comment mode
+      // re-staged the header to 2 (the hidden title was still given room next
+      // to the hint), so the Comment button lost its label under the pointer.
+      it('comment mode keeps the header stage it started with', async () => {
+        headerComments.value = fakeComments()
+        const wrapper = mountViewer()
+        mounted.push(wrapper)
+        await vi.dynamicImportSettled()
+        await flushPromises()
+        const vm = wrapper.vm as any
+        const root = vm.$refs.viewerRoot as HTMLElement
+        Object.defineProperty(root, 'clientWidth', { configurable: true, value: 300 })
+        // The row fits at stage 0 with room for the icon hint (16 + 4 + 21),
+        // but leaves the title too few characters.
+        const rect = vi.spyOn(root.querySelector('.viewer-top-actions') as HTMLElement, 'getBoundingClientRect')
+          .mockReturnValue({ width: 250 } as DOMRect)
+        const ctx = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ font: '', measureText: (t: string) => ({ width: t.length * 7 }) } as any)
+        try {
+          vm.headerStage = 0
+          headerComments.value!.state.placing = true
+          await flushPromises()
+          vm.updateHeaderStage()
+          expect(vm.headerStage).toBe(0)
+          headerComments.value!.state.placing = false
+          await flushPromises()
+          vm.updateHeaderStage()
+          expect(vm.headerStage).toBeGreaterThan(0)
+        } finally {
+          ctx.mockRestore()
+          rect.mockRestore()
+        }
+      })
+
+      // The hold must not leave the row overflowing: while placing, the list
+      // can dock beside the diagram and the first comment adds a count, both
+      // narrowing the row. Then the header moves up (never down) to a stage
+      // that fits.
+      it('comment mode holds its stage only while the row fits', async () => {
+        headerComments.value = fakeComments()
+        const wrapper = mountViewer()
+        mounted.push(wrapper)
+        await vi.dynamicImportSettled()
+        await flushPromises()
+        const vm = wrapper.vm as any
+        const root = vm.$refs.viewerRoot as HTMLElement
+        Object.defineProperty(root, 'clientWidth', { configurable: true, value: 300 })
+        const actions = root.querySelector('.viewer-top-actions') as HTMLElement
+        let actionsWidth = 0
+        const rect = vi.spyOn(actions, 'getBoundingClientRect').mockImplementation(() => ({ width: actionsWidth } as DOMRect))
+        const ctx = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ font: '', measureText: (t: string) => ({ width: t.length * 7 }) } as any)
+        try {
+          vm.headerStage = 1
+          headerComments.value!.state.placing = true
+          await flushPromises()
+          actionsWidth = 120
+          vm.updateHeaderStage()
+          expect(vm.headerStage).toBe(1)
+          actionsWidth = 400
+          vm.updateHeaderStage()
+          expect(vm.headerStage).toBeGreaterThan(1)
+          const raised = vm.headerStage
+          actionsWidth = 60
+          vm.updateHeaderStage()
+          expect(vm.headerStage).toBe(raised)
+        } finally {
+          ctx.mockRestore()
+          rect.mockRestore()
+        }
+      })
+
+      // Staging afdd0fdf7, 221px ZenUML macro: the header measured the row
+      // while the Comment button chunk was still loading (row 166px, fits at
+      // stage 3); the button then added 62px and nothing measured again, so it
+      // ran 33px past the edge. The loaded button asks for a new measurement.
+      it('the header measures again once the Comment button is in the row', async () => {
+        headerComments.value = fakeComments()
+        const frames = manualFrames()
+        // A wide frame clips the row at the column, so it can overflow (#1608).
+        const wrapper = mount(GenericViewer, { props: { wide: true }, global: { plugins: [store] } })
+        mounted.push(wrapper)
+        await vi.dynamicImportSettled()
+        await flushPromises()
+        // Run the layout frames scheduled on mount, so none is pending.
+        frames.run()
+        const vm = wrapper.vm as any
+        const root = vm.$refs.viewerRoot as HTMLElement
+        Object.defineProperty(root, 'clientWidth', { configurable: true, value: 221 })
+        const rect = vi.spyOn(root.querySelector('.viewer-top-actions') as HTMLElement, 'getBoundingClientRect')
+          .mockReturnValue({ width: 228 } as DOMRect)
+        const ctx = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ font: '', measureText: (t: string) => ({ width: t.length * 7 }) } as any)
+        try {
+          vm.headerStage = 3
+          await flushPromises()
+          wrapper.findComponent({ name: 'DiagramCommentEntry' }).vm.$emit('ready')
+          await flushPromises()
+          frames.run()
+          // The overflow: the first control that moves into More is Comment.
+          expect(vm.headerSpilled[0]).toBe('comment')
+        } finally {
+          frames.restore()
+          ctx.mockRestore()
+          rect.mockRestore()
+        }
+      })
+
+      // Decision msg_31051e55c319: where even stage 3 overflows (graph with
+      // pages below ~330px) the Comment entry moves into More.
+      it('overflow: the Comment entry leaves the row for More as "Comment (N)" and starts comment mode', async () => {
+        headerComments.value = fakeComments()
+        const wrapper = mountViewer()
+        mounted.push(wrapper)
+        await vi.dynamicImportSettled()
+        await flushPromises()
+        const vm = wrapper.vm as any
+        expect(vm.moreMenuEntries).not.toContain('comment')
+        // The overflowing row moved its first control, Comment, into More (#1601).
+        vm.headerStage = 3
+        vm.headerSpill = 1
+        await flushPromises()
+        expect(wrapper.find('[data-testid="comment-trigger"]').exists()).toBe(false)
+        expect(vm.moreMenuEntries[0]).toBe('comment')
+        expect(vm.moreMenuItemLabel('comment')).toBe('Comment (3)')
+        const close = vi.fn()
+        vm.onMoreMenuSelect('comment', close)
+        expect(close).toHaveBeenCalled()
+        expect(headerComments.value!.togglePlacing).toHaveBeenCalled()
+      })
+
+      // Staging 1d352a0ad at 300px: the hint only gets the title's space and
+      // shows "Cli…"; the full text stays in the tooltip.
+      it('the hint carries its full text as a tooltip', async () => {
+        headerComments.value = fakeComments()
+        const wrapper = mountViewer()
+        mounted.push(wrapper)
+        await vi.dynamicImportSettled()
+        await flushPromises()
+        headerComments.value!.state.placing = true
+        await flushPromises()
+        const hint = wrapper.get('.viewer-edge-top [data-testid="diagram-comments-hint"]')
+        expect(hint.attributes('title')).toBe(hint.text())
+        expect(hint.text()).toContain('Esc to cancel')
+      })
+
+      // Staging 1d352a0ad, graph with pages at 300px: the open More menu
+      // (now holding "Comment (N)") was drawn under the comment pins. The pin
+      // layer sat at 10003, above every viewer overlay (Connect MCP dialog,
+      // Source panel, the "Report a bug" overlay too). It belongs just above
+      // the diagram and the header, below everything that opens over them.
+      it('the comment pin layer sits above the diagram and header, below every overlay', () => {
+        const z = (file: string, selector: string) => {
+          const css = readFileSync(resolve(__dirname, file), 'utf-8')
+          const rule = css.slice(css.indexOf(selector))
+          return Number(/z-index:\s*(\d+)/.exec(rule.slice(0, rule.indexOf('}')))![1])
+        }
+        const layer = z('../../features/diagramComments/PinLayer.vue', '.dc-layer {')
+        expect(layer).toBeGreaterThan(z('./GenericViewer.vue', '.viewer-frame--fullscreen .viewer-edge-top {'))
+        expect(layer).toBeGreaterThan(z('./ViewportZoomHint.vue', 'z-index'))
+        expect(layer).toBeLessThan(z('./OverflowMenu.vue', '.overflow-menu-popover {'))
+        expect(layer).toBeLessThan(z('./ViewSourcePanel.vue', 'z-index'))
+        expect(layer).toBeLessThan(z('../AgentLink/ConnectMcpDialog.vue', 'z-index'))
+        expect(layer).toBeLessThan(z('../../features/feedback/FeedbackHost.vue', '.feedback-overlay {'))
+        // No comments-only override on the shared menu (condition 1: flag off unchanged).
+        expect(source).not.toContain('.viewer-act-more :deep(.overflow-menu-popover)')
+      })
+
+      // Superseded by F26 (owner, 2026-12-11): the reader keeps the open count;
+      // still no Comment button and no comment-mode hint.
+      it('a reader who may not comment gets no Comment button and no hint', async () => {
+        headerComments.value = fakeComments({ canComment: false })
+        const wrapper = mountViewer()
+        mounted.push(wrapper)
+        await vi.dynamicImportSettled()
+        await flushPromises()
+        expect(wrapper.find('[data-testid="comment-trigger"]').exists()).toBe(false)
+        expect(wrapper.find('[data-testid="diagram-comments-hint"]').exists()).toBe(false)
+      })
+
+      it('comment mode: the title area becomes the hint, in a live region that exists before the mode starts', async () => {
+        const comments = fakeComments()
+        headerComments.value = comments
+        const wrapper = mountViewer()
+        mounted.push(wrapper)
+        await flushPromises()
+        const hint = wrapper.get('[data-testid="diagram-comments-hint"]')
+        expect(hint.attributes('role')).toBe('status')
+        expect(hint.text()).toBe('')
+        comments.state.placing = true
+        await flushPromises()
+        expect(hint.text()).toBe('Click a point on the diagram to comment · Esc to cancel')
+        expect(wrapper.get('.viewer-edge-top').classes()).toContain('viewer-edge-top--commenting')
+        comments.state.moving = true
+        await flushPromises()
+        expect(hint.text()).toBe('Click the new spot for this pin · Esc to cancel')
+      })
+
+      // Conf App division decision (2026-12-11): no clipped hint at any
+      // measured width. The visible hint picks the full sentence, a short
+      // form, or the icon plus "Esc" by the room the row leaves it; the live
+      // region keeps the full sentence for screen readers.
+      it('comment mode: the visible hint fits its room (full, short, icon + Esc); the announced text stays full', async () => {
+        const comments = fakeComments()
+        headerComments.value = comments
+        const wrapper = mountViewer()
+        mounted.push(wrapper)
+        await vi.dynamicImportSettled()
+        await flushPromises()
+        const vm = wrapper.vm as any
+        const root = vm.$refs.viewerRoot as HTMLElement
+        Object.defineProperty(root, 'clientWidth', { configurable: true, value: 1000 })
+        let actionsWidth = 100
+        const rect = vi.spyOn(root.querySelector('.viewer-top-actions') as HTMLElement, 'getBoundingClientRect')
+          .mockImplementation(() => ({ width: actionsWidth } as DOMRect))
+        const ctx = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ font: '', measureText: (t: string) => ({ width: t.length * 7 }) } as any)
+        try {
+          comments.state.placing = true
+          await flushPromises()
+          const visible = () => wrapper.get('[data-testid="diagram-comments-hint-visible"]')
+          vm.updateHeaderStage()
+          await flushPromises()
+          expect(visible().text()).toBe('Click a point on the diagram to comment · Esc to cancel')
+          actionsWidth = 700
+          vm.updateHeaderStage()
+          await flushPromises()
+          expect(visible().text()).toBe('Click to comment · Esc')
+          actionsWidth = 900
+          vm.updateHeaderStage()
+          await flushPromises()
+          expect(visible().text()).toBe('Esc')
+          expect(visible().find('svg').exists()).toBe(true)
+          expect(visible().attributes('aria-hidden')).toBe('true')
+          const live = wrapper.get('[data-testid="diagram-comments-hint"]')
+          expect(live.text()).toBe('Click a point on the diagram to comment · Esc to cancel')
+          expect(visible().attributes('title')).toBe('Click a point on the diagram to comment · Esc to cancel')
+        } finally {
+          ctx.mockRestore()
+          rect.mockRestore()
+        }
+      })
+
+      // Staging, head f117c3b25: at 300-359 px the stage held while the row
+      // fit, leaving the hint less room than the icon and "Esc", so it showed
+      // clipped. The header now moves up until the icon form fits; when no
+      // stage gives it room, the visible hint is left out (the live region
+      // still announces the full sentence).
+      it('comment mode: the header moves up until the icon and "Esc" fit, and shows no clipped hint when nothing fits', async () => {
+        const comments = fakeComments()
+        headerComments.value = comments
+        const frames = manualFrames()
+        const wrapper = mountViewer()
+        mounted.push(wrapper)
+        await vi.dynamicImportSettled()
+        await flushPromises()
+        const vm = wrapper.vm as any
+        const root = vm.$refs.viewerRoot as HTMLElement
+        Object.defineProperty(root, 'clientWidth', { configurable: true, value: 1000 })
+        let actionsWidth = 100
+        const rect = vi.spyOn(root.querySelector('.viewer-top-actions') as HTMLElement, 'getBoundingClientRect')
+          .mockImplementation(() => ({ width: actionsWidth } as DOMRect))
+        const ctx = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ font: '', measureText: (t: string) => ({ width: t.length * 7 }) } as any)
+        try {
+          vm.headerStage = 0
+          comments.state.placing = true
+          await flushPromises()
+          // 20px left at stage 0: less than the icon form (16 + 4 + 21).
+          actionsWidth = 980
+          vm.updateHeaderStage()
+          await flushPromises()
+          expect(vm.headerStage).toBeGreaterThan(0)
+          // A later stage gives at least the icon and "Esc" (or more).
+          expect(vm.commentHintForm).toMatch(/^(icon|short|full)$/)
+          expect(wrapper.find('[data-testid="diagram-comments-hint-visible"]').exists()).toBe(true)
+          // No stage leaves room: no visible hint at all, the announcement stays.
+          actionsWidth = 5000
+          vm.updateHeaderStage()
+          await flushPromises()
+          expect(wrapper.find('[data-testid="diagram-comments-hint-visible"]').exists()).toBe(false)
+          expect(wrapper.get('[data-testid="diagram-comments-hint"]').text()).toBe('Click a point on the diagram to comment · Esc to cancel')
+          // Every frame scheduled so far measures 5000px as well: still no hint.
+          frames.run()
+          expect(vm.commentHintForm).toBe('none')
+          // The 'mark' form (16-40px of room): the icon alone, no clipped "Esc".
+          vm.commentHintForm = 'mark'
+          await flushPromises()
+          const mark = wrapper.get('[data-testid="diagram-comments-hint-visible"]')
+          expect(mark.find('svg').exists()).toBe(true)
+          expect(mark.text()).toBe('')
+          expect(mark.attributes('title')).toBe('Click a point on the diagram to comment · Esc to cancel')
+        } finally {
+          frames.restore()
+          ctx.mockRestore()
+          rect.mockRestore()
+        }
+      })
+
+      // Same decision: in comment mode the More item (Comment moved into More) reads "Cancel
+      // comment" and choosing it ends comment mode, like Esc.
+      it('Comment in More, comment mode: the More item reads "Cancel comment" and ends comment mode', async () => {
+        const comments = fakeComments()
+        headerComments.value = comments
+        const wrapper = mountViewer()
+        mounted.push(wrapper)
+        await vi.dynamicImportSettled()
+        await flushPromises()
+        const vm = wrapper.vm as any
+        // The overflowing row moved its first control, Comment, into More (#1601).
+        vm.headerStage = 3
+        vm.headerSpill = 1
+        comments.state.placing = true
+        await flushPromises()
+        expect(vm.moreMenuItemLabel('comment')).toBe('Cancel comment')
+        vm.onMoreMenuSelect('comment', vi.fn())
+        expect(comments.togglePlacing).toHaveBeenCalledTimes(1)
+        comments.state.placing = false
+        comments.state.moving = true
+        await flushPromises()
+        expect(vm.moreMenuItemLabel('comment')).toBe('Cancel move')
+        vm.onMoreMenuSelect('comment', vi.fn())
+        expect(comments.state.moving).toBe(false)
+        expect(comments.togglePlacing).toHaveBeenCalledTimes(1)
+      })
+
+      // N7 (round-2 user test, Graph at 320px): once the overflow moved the Comment entry into More it is
+      // in More, so in comment mode no Leave button showed; only the hint's
+      // "Esc" told the way out. In comment mode the active Comment button takes
+      // More's 28px slot (More only cancels then); the count stays in the list.
+      it('Comment in More, comment mode: the Leave button replaces More in the row, at the same width', async () => {
+        const comments = fakeComments()
+        headerComments.value = comments
+        const wrapper = mountViewer()
+        mounted.push(wrapper)
+        await vi.dynamicImportSettled()
+        await flushPromises()
+        const vm = wrapper.vm as any
+        // The overflowing row moved its first control, Comment, into More (#1601).
+        vm.headerStage = 3
+        vm.headerSpill = 1
+        await flushPromises()
+        expect(wrapper.find('.viewer-top-actions [data-testid="comment-trigger"]').exists()).toBe(false)
+        expect(wrapper.find('.viewer-top-actions .viewer-act-more').exists()).toBe(true)
+        comments.state.placing = true
+        await flushPromises()
+        const trigger = wrapper.get('.viewer-top-actions [data-testid="comment-trigger"]')
+        expect(trigger.attributes('aria-label')).toMatch(/^Leave comment mode/)
+        expect(wrapper.find('.viewer-top-actions [data-testid="comment-count"]').exists()).toBe(false)
+        expect(wrapper.find('.viewer-top-actions .viewer-act-more').exists()).toBe(false)
+        await trigger.trigger('click')
+        expect(comments.togglePlacing).toHaveBeenCalledTimes(1)
+      })
+
+      it('no stage hides the graph "1 of N" page label (N6)', () => {
+        expect(source).not.toMatch(/data-stage="[34]"\][^{]*viewer-page-nav-label/)
+      })
+
+      it('no header row (chrome-less): a 32px strip holds the button and the hint', async () => {
+        headerComments.value = fakeComments()
+        const wrapper = mount(GenericViewer, { props: { hideHeader: true }, global: { plugins: [store] } })
+        mounted.push(wrapper)
+        await vi.dynamicImportSettled()
+        await flushPromises()
+        expect(wrapper.find('[data-testid="viewer-comment-strip"] [data-testid="comment-trigger"]').exists()).toBe(true)
+        expect(source).toMatch(/\.viewer-comment-strip \{[^}]*height: 32px;/)
+      })
+
+      it('a new count measures the header again (the title gives way first)', async () => {
+        const comments = fakeComments()
+        headerComments.value = comments
+        const wrapper = mountViewer()
+        mounted.push(wrapper)
+        await flushPromises()
+        const before = (wrapper.vm as any).headerLayoutSignature
+        headerComments.value = fakeComments({ open: computed(() => Array(12).fill({})) })
+        await flushPromises()
+        expect((wrapper.vm as any).headerLayoutSignature).not.toBe(before)
+      })
+    })
+
     // lite-stg, 2026-10-02: a squeezed row wrapped "Connect to Agent" onto two lines. The title
     // truncates instead.
     it('lets the title give way rather than squeezing the buttons', () => {
@@ -1808,7 +2344,7 @@ describe('GenericViewer (chrome-less)', () => {
       await wrapper.vm.$nextTick()
       await openMoreMenu(wrapper)
       expect(moreMenuLabels(wrapper)).toEqual([
-        'Source', 'Connect MCP', 'Copy diagram link', 'Export PNG', 'Versions', 'Download debug info',
+        'Source', 'Connect MCP', 'Copy diagram link', 'Export PNG', 'Version history', 'Download debug info',
       ])
       expect(wrapper.findAll('.viewer-act-more [role="separator"]')).toHaveLength(2)
     })
@@ -2285,6 +2821,35 @@ describe('GenericViewer (chrome-less)', () => {
         wrapper.unmount()
       })
 
+      it('closes the author list before the panel', async () => {
+        asFullscreen()
+        store.commit('updateDiagramType', DiagramType.Sequence)
+        store.commit('setDiagramAttribution', { customContentId: 'content-123', createdByAccountId: 'sam', createdAt: '2026-12-10T00:00:00Z' })
+        sessionStorage.setItem('zenuml:author-names', JSON.stringify({ names: { sam: 'Sam Rivera' } }))
+        const wrapper = mountViewer()
+        await flushPromises()
+        const panel = '[data-testid="view-source-panel"]'
+        const list = '[data-testid="attribution-list"]'
+
+        await wrapper.find('[data-testid="view-source-btn"]').trigger('click')
+        await wrapper.find('.diagram-attribution button').trigger('click')
+        expect(wrapper.find(list).exists()).toBe(true)
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+        await wrapper.vm.$nextTick()
+        expect(wrapper.find(list).exists()).toBe(false)
+        expect(wrapper.find(panel).exists()).toBe(true)
+
+        await wrapper.find('.diagram-attribution button').trigger('click')
+        const { trackEvent } = await import('@/utils/window')
+        await wrapper.find('[data-testid="attribution-history"]').trigger('click')
+        expect((wrapper.vm as any).versionsRequest).toBe(1)
+        expect(trackEvent).toHaveBeenCalledWith('show_content_versions', 'click', 'viewing', { action_location: 'attribution_list' })
+
+        wrapper.unmount()
+        sessionStorage.clear()
+        store.commit('setDiagramAttribution', null)
+      })
+
       // The listener is document-level; an unmounted viewer must not keep
       // answering keystrokes.
       it('stops listening once the viewer unmounts', async () => {
@@ -2398,24 +2963,14 @@ describe('GenericViewer (chrome-less)', () => {
   // the header More (⋯) menu, in the prototype's order.
   describe('header More menu', () => {
 
-    // Versions is developer-only (IMPACT-MAP F70); these cases list it.
-    beforeEach(() => { localStorage.setItem('zenumlDebug', 'true') })
-    afterEach(() => { localStorage.removeItem('zenumlDebug') })
 
-    it('hides Versions from non-developers: it only prints to the console', async () => {
-      localStorage.removeItem('zenumlDebug')
-      vi.stubEnv('PRODUCT_TYPE', 'lite')
-      const wrapper = mountViewer()
-      await openMoreMenu(wrapper)
-      expect(moreMenuLabels(wrapper)).toEqual(['Copy diagram link', 'Export PNG', 'Download debug info'])
-    })
     afterEach(() => { vi.unstubAllEnvs() })
 
     it('lists the former pill actions for a custom-content diagram, then debug info', async () => {
       vi.stubEnv('PRODUCT_TYPE', 'lite')
       const wrapper = mountViewer()
       await openMoreMenu(wrapper)
-      expect(moreMenuLabels(wrapper)).toEqual(['Copy diagram link', 'Export PNG', 'Versions', 'Download debug info'])
+      expect(moreMenuLabels(wrapper)).toEqual(['Copy diagram link', 'Export PNG', 'Version history', 'Download debug info'])
       expect(wrapper.findAll('.viewer-act-more [role="separator"]')).toHaveLength(1)
     })
 
@@ -2434,7 +2989,7 @@ describe('GenericViewer (chrome-less)', () => {
       vi.stubEnv('PRODUCT_TYPE', 'asyncapi')
       const wrapper = mountViewer()
       await openMoreMenu(wrapper)
-      expect(moreMenuLabels(wrapper)).toEqual(['Export PNG', 'Versions', 'Download debug info'])
+      expect(moreMenuLabels(wrapper)).toEqual(['Export PNG', 'Version history', 'Download debug info'])
     })
 
     it('renders no bottom pill', () => {
@@ -2478,10 +3033,22 @@ describe('GenericViewer (chrome-less)', () => {
       EventBus.$off('fullscreen', handler)
     })
 
-    it('keeps the Versions event tagged with the menu', async () => {
+    it('opens the linked pair in a page viewer even with an empty Forge modal context', () => {
+      const context = (window as any).forgeGlobal.forgeContext
+      context.localId = 'macro-a'
+      context.extension.modal = {}
+      context.extension.location = 'https://example.com/wiki/demo?zenumlLocal=macro-a&zenumlDiagram=987654321&zenumlHistory=2-5'
+      const wrapper = mountViewer()
+      expect((wrapper.vm as any).versionsRequest).toBe(1)
+      expect((wrapper.vm as any).initialVersion).toEqual({ from: 2, to: 5 })
+      wrapper.unmount()
+    })
+
+    it('opens Versions without debug mode and tags the menu action', async () => {
       const { trackEvent } = await import('@/utils/window')
       const wrapper = mountViewer()
-      await clickMoreItem(wrapper, 'Versions')
+      await clickMoreItem(wrapper, 'Version history')
+      expect((wrapper.vm as any).versionsRequest).toBe(1)
       expect(trackEvent).toHaveBeenCalledWith('show_content_versions', 'click', 'viewing', { action_location: 'header_more_menu' })
     })
 
@@ -2567,9 +3134,6 @@ describe('GenericViewer (chrome-less)', () => {
   // to More, followed by a divider and debug info. Forge owns modal exit.
   describe('Fullscreen header actions', () => {
 
-    // Versions is developer-only (IMPACT-MAP F70); these cases list it.
-    beforeEach(() => { localStorage.setItem('zenumlDebug', 'true') })
-    afterEach(() => { localStorage.removeItem('zenumlDebug') })
     beforeEach(() => {
       vi.stubEnv('PRODUCT_TYPE', 'lite')
       ;(window as any).forgeGlobal.forgeContext.extension.modal = { macroMode: 'fullscreen' }
@@ -2593,9 +3157,9 @@ describe('GenericViewer (chrome-less)', () => {
       const wrapper = mountViewer()
       await flushPromises()
       await openMoreMenu(wrapper)
-      expect(moreMenuLabels(wrapper)).toEqual(['Versions', 'Download debug info'])
+      expect(moreMenuLabels(wrapper)).toEqual(['Version history', 'Download debug info'])
       expect(wrapper.findAll('.viewer-act-more [role="separator"]')).toHaveLength(1)
-      expect(wrapper.find('.viewer-act-more [role="separator"]').element.previousElementSibling?.textContent?.trim()).toBe('Versions')
+      expect(wrapper.find('.viewer-act-more [role="separator"]').element.previousElementSibling?.textContent?.trim()).toBe('Version history')
       expect(wrapper.find('.viewer-act-more [role="separator"]').element.nextElementSibling?.textContent?.trim()).toBe('Download debug info')
     })
 
@@ -2605,7 +3169,7 @@ describe('GenericViewer (chrome-less)', () => {
       await flushPromises()
       await wrapper.find('.viewer-fs-act[aria-label="Export PNG"]').trigger('click')
       expect((wrapper.vm as any).showExportModal).toBe(true)
-      await clickMoreItem(wrapper, 'Versions')
+      await clickMoreItem(wrapper, 'Version history')
       expect(trackEvent).toHaveBeenCalledWith('show_content_versions', 'click', 'viewing', { action_location: 'header_more_menu' })
     })
 
@@ -2635,11 +3199,47 @@ describe('GenericViewer (chrome-less)', () => {
       expect(wrapper.text()).toContain('Contact support')
     })
 
+    async function mountSignedIn(accountId: string | undefined) {
+      const previous = forgeRuntime.forgeContext
+      forgeRuntime.forgeContext = { ...window.forgeGlobal!.forgeContext, accountId } as any
+      try {
+        const wrapper = mountViewer()
+        await flushPromises()
+        return wrapper
+      } finally {
+        forgeRuntime.forgeContext = previous
+      }
+    }
+
+    it.each([
+      ['signed-in reader', 'reader-1', 'Ask the author of this page to check it.'],
+      ['anonymous reader', undefined, 'Log in to Confluence, then open this page again.'],
+    ])('tells a %s where the diagram may be, with no retry, on a 404', async (_who, accountId, action) => {
+      store.state.viewerLoadState = 'failed_with_source'
+      store.state.loadError = { directFetchStatus: 'not_found', httpStatus: 404 }
+      const wrapper = await mountSignedIn(accountId)
+      expect(wrapper.text()).toContain('This diagram may be stored on another page or site.')
+      expect(wrapper.text()).toContain(action)
+      expect(wrapper.text()).not.toContain('permission')
+      expect(wrapper.find('[data-testid="load-failed-retry"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="load-failed-support-link"]').exists()).toBe(true)
+    })
+
+    it('keeps Try again when the reader is rate limited', async () => {
+      store.state.viewerLoadState = 'failed_with_source'
+      store.state.loadError = { directFetchStatus: 'other_error', httpStatus: 429 }
+      const wrapper = await mountSignedIn('reader-1')
+      expect(wrapper.text()).toContain("Confluence couldn't load this diagram just now.")
+      expect(wrapper.text()).not.toContain('another page or site')
+      expect(wrapper.find('[data-testid="load-failed-retry"]').exists()).toBe(true)
+    })
+
     it('renders only Contact support for failed_without_source', () => {
       store.state.viewerLoadState = 'failed_without_source'
       vi.mocked(getForgeCustomContentId).mockReturnValueOnce(undefined)
       const wrapper = mountViewer()
-      expect(wrapper.text()).toContain('The diagram data is no longer available')
+      expect(wrapper.text()).toContain("This diagram isn't available")
+      expect(wrapper.text()).toContain('This diagram may be stored on another page or site.')
       expect(wrapper.text()).not.toContain('Try again')
       expect(wrapper.find('[data-testid="load-failed-support-link"]').exists()).toBe(true)
     })
@@ -3545,6 +4145,13 @@ describe('GenericViewer (chrome-less)', () => {
     let originalForgeContext: any
 
     beforeEach(() => {
+      // The store's `isDisplayMode` getter reads the non-reactive
+      // `globals.apWrapper` and Vuex caches its first value for the whole file.
+      // When one of these tests ran first in the shuffled order, that first
+      // read happened with apWrapper removed, threw, and ~200 later tests failed
+      // (seeds 1796971421522, 1796972013233). Read it here, while the product's
+      // apWrapper is present, so the cache never depends on test order.
+      void store.getters.isDisplayMode
       originalApWrapper = (globals as any).apWrapper
       originalGetCurrentPageId = originalApWrapper?._getCurrentPageId
       originalIsForge = (forgeRuntime as any).isForge
@@ -4090,17 +4697,11 @@ describe('GenericViewer license notice (Lite, per-site enforcement)', () => {
   const siteEnforcement = ref<any>(null)
   let initialize: ReturnType<typeof vi.fn>
 
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.clearAllMocks()
     siteEnforcement.value = null
     initialize = vi.fn(() => Promise.resolve())
-    // Bind this test's spy now. A viewer from an earlier test can finish its
-    // dynamic import late; reading `initialize` at call time would record that
-    // late lookup on the next test's spy.
-    const ownInitialize = initialize
-    vi.doMock('@/composables/useCustomerSuccessService', () => ({
-      useCustomerSuccessService: () => ({ initialize: ownInitialize, siteEnforcement }),
-    }))
+    await useFakeCustomerSuccess({ initialize, siteEnforcement })
     store.commit('updateDiagramType', DiagramType.Sequence)
     store.state.diagram.source = DataSource.CustomContent
     store.state.viewerLoadState = 'ready'
@@ -4109,7 +4710,7 @@ describe('GenericViewer license notice (Lite, per-site enforcement)', () => {
     vi.stubEnv('PRODUCT_TYPE', 'lite')
   })
   afterEach(() => {
-    vi.doUnmock('@/composables/useCustomerSuccessService')
+    customerSuccess.fake = null
     vi.unstubAllEnvs()
   })
 
@@ -4192,16 +4793,13 @@ describe('GenericViewer license notice (Lite, licence inactive)', () => {
   const liteLicenceInactive = ref<any>(null)
   let initialize: ReturnType<typeof vi.fn>
 
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.clearAllMocks()
     localStorage.removeItem('zenuml.liteLicenceInactiveDismissedAt:example.atlassian.net')
     siteEnforcement.value = null
     liteLicenceInactive.value = { predictedUninstall: '2099-12-13' }
     initialize = vi.fn(() => Promise.resolve())
-    const ownInitialize = initialize
-    vi.doMock('@/composables/useCustomerSuccessService', () => ({
-      useCustomerSuccessService: () => ({ initialize: ownInitialize, siteEnforcement, liteLicenceInactive }),
-    }))
+    await useFakeCustomerSuccess({ initialize, siteEnforcement, liteLicenceInactive })
     store.commit('updateDiagramType', DiagramType.Sequence)
     store.state.diagram.source = DataSource.CustomContent
     store.state.viewerLoadState = 'ready'
@@ -4210,7 +4808,7 @@ describe('GenericViewer license notice (Lite, licence inactive)', () => {
     vi.stubEnv('PRODUCT_TYPE', 'lite')
   })
   afterEach(() => {
-    vi.doUnmock('@/composables/useCustomerSuccessService')
+    customerSuccess.fake = null
     vi.unstubAllEnvs()
   })
 

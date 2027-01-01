@@ -118,7 +118,8 @@ await page.keyboard.type('Checkout flow:');
 await page.keyboard.press('Enter');
 await page.keyboard.type('/');
 await page.getByText('View more').first().click({ timeout: 20000 });
-const dlg = page.locator('[role=dialog][aria-label="Browse"]');
+// Titled "Insert elements" now; "Browse" when this was recorded.
+const dlg = page.getByRole('dialog', { name: /^(Insert elements|Browse)$/ });
 const inputs = await dlg.locator('input').evaluateAll(els => els.map(e => `${e.type}|${e.placeholder}|${e.getAttribute('aria-label')}|${e.offsetWidth}`));
 log('inputs', JSON.stringify(inputs));
 const search = dlg.locator('input:visible').first();
@@ -132,8 +133,7 @@ log('search value', await search.inputValue());
 let opt = '';
 for (let t = 0; t < 20; t++) {
 await page.waitForTimeout(700);
-opt = await page.evaluate(() => {
-  const d = document.querySelector('[role=dialog][aria-label="Browse"]');
+opt = await dlg.evaluate((d) => {
   const opts = [...d.querySelectorAll('[role=option], [role=gridcell] button')];
   const m = opts.find(o => /diagram/i.test(o.textContent) && /zenuml/i.test(o.textContent));
   if (!m) return 'NONE: ' + opts.map(o => o.textContent.slice(0, 60)).join(' | ');
@@ -141,11 +141,11 @@ opt = await page.evaluate(() => {
 });
 if (!opt.startsWith('NONE')) break;
 }
-if (opt.startsWith('NONE')) { await shot('00-browse'); const h = await page.evaluate(() => (document.querySelector('[role=dialog][aria-label="Browse"]')||document.body).innerText.slice(0,1500)); log('dialog text', JSON.stringify(h)); }
+if (opt.startsWith('NONE')) { await shot('00-browse'); const h = await page.evaluate(() => document.body.innerText.slice(0,1500)); log('dialog text', JSON.stringify(h)); }
 log('option', opt);
 await page.click('[data-ab-pick]');
 await page.waitForTimeout(800);
-const insertBtn = page.locator('[role=dialog][aria-label="Browse"] button', { hasText: /^Insert$/ });
+const insertBtn = dlg.locator('button', { hasText: /^Insert$/ });
 if (await insertBtn.count()) await insertBtn.first().click();
 
 // Editor modal iframe

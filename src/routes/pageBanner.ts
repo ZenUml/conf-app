@@ -1,16 +1,21 @@
 import { createApp } from 'vue';
 import globals from '@/model/globals';
 import { deriveUnplacedIdentity, isUnplacedBannerCandidate } from '@/utils/byline/unplacedMarker';
-import { higherPriorityBannerPending } from '@/utils/banners/priority';
+import { higherPriorityBannerPending, resolveHigherPriorityBanner } from '@/utils/banners/priority';
 import { whatsNewCandidate } from '@/utils/whatsNew/state';
 import { isInsertHintPendingNow } from '@/utils/insertHint';
-import type { TargetedSurveyCandidate } from '@/features/targetedSurvey/survey';
-import { claimCsatReply } from '@/components/CSAT/csatFollowupTransport';
+import type { ObserveWelcomeLookup, TargetedSurveyCandidate } from '@/features/targetedSurvey/survey';
+import type { ReportWelcomeSkip } from '@/features/liteWelcome/skipReasons';
+import { withDeadline } from '@/lib/withTimeout';
+import {
+  CSAT_REPLY_MAX_WAIT_MS, CSAT_REQUEST_DEADLINE_MS, findCsatReply, isCsatReplyWaiting, rememberWaitingCsatReply,
+  type CsatFollowupCandidate,
+} from '@/components/CSAT/csatFollowupTransport';
 
 /**
  * Single `confluence:pageBanner` host. Confluence creates exactly one banner
- * iframe per page; this host decides existing priority synchronously from
- * localStorage. At CSAT priority it checks for a return prompt, with a
+ * iframe per page. The host checks local targeting and confirms a paywall
+ * candidate with the server before giving it the slot. At CSAT priority it checks for a return prompt, with a
  * targeted survey as the fallback after the existing banners.
  * Because the priority is
  * resolved in one place, the banners never need to coordinate across iframes
@@ -38,10 +43,8 @@ import { claimCsatReply } from '@/components/CSAT/csatFollowupTransport';
  * its banner re-arms itself on the next load. Deferring it costs nothing;
  * deferring either of the others loses the moment.
  *
- * decidePageBanner() depends only on cheap localStorage predicates, so
- * forgeIndex can run it on the hot path (every page load) to decide whether to
- * try the survey fallback. The heavy banner components load lazily — only when a
- * banner will actually show — inside handlePageBannerRoute().
+ * Local predicates keep the common path cheap. Only a paywall candidate
+ * triggers a status request. Banner components load lazily after selection.
  */
 export type PageBannerChoice =
   | 'paywall'
@@ -66,13 +69,12 @@ export type PageBannerChoice =
  * `paywall` and `paywall-admin` mount the same component; they are separate
  * choices so the caller knows WHICH gate admitted it.
  */
-export function decidePageBanner(now: number = Date.now()): PageBannerChoice {
+export function decidePageBanner(now: number = Date.now(), higher = higherPriorityBannerPending(now)): PageBannerChoice {
   // The same question the unplaced module asks itself, from the same reads —
   // see utils/banners/priority.ts for why it is asked twice rather than
   // implied by this cascade. forgeIndex awaits maybeProbeSpaceAdmin() BEFORE
   // calling this, so on the load that first resolves admin status the verdict
   // is already written: an admin sees the banner on that same load.
-  const higher = higherPriorityBannerPending(now);
   if (higher) return higher;
   // Candidate, not verdict: this reads only the marker the byline left behind
   // (utils/byline/unplacedMarker.ts). The component pays for the page ADF read
@@ -86,6 +88,11 @@ export function decidePageBanner(now: number = Date.now()): PageBannerChoice {
   return 'none';
 }
 
+export async function resolvePageBanner(now = Date.now()) {
+  const { choice, confirmedSpaceKey } = await resolveHigherPriorityBanner(now);
+  return { choice: decidePageBanner(now, choice), confirmedSpaceKey };
+}
+
 /**
  * Mount the chosen banner. Each component keeps its own authoritative gate —
  * notably CsatBanner re-runs the async suppression check (checkStateOfCSAT) and
@@ -97,6 +104,7 @@ export function decidePageBanner(now: number = Date.now()): PageBannerChoice {
 export async function handlePageBannerRoute(
   choice: Exclude<PageBannerChoice, 'none'>,
   now: number = Date.now(),
+  confirmedSpaceKey?: string,
 ): Promise<PageBannerChoice> {
   const effective = choice;
 
@@ -112,10 +120,13 @@ export async function handlePageBannerRoute(
   // the audience, and the unplaced source because working it out in the
   // component would cost a property read on the very path that has no property.
   const MOUNTS: Record<Exclude<PageBannerChoice, 'none'>, () => Promise<{ component: unknown; props?: object }>> = {
-    paywall: async () => ({ component: (await import('@/components/UpgradePrompt/PaywallWarningBanner.vue')).default }),
+    paywall: async () => ({
+      component: (await import('@/components/UpgradePrompt/PaywallWarningBanner.vue')).default,
+      props: { confirmedSpaceKey },
+    }),
     'paywall-admin': async () => ({
       component: (await import('@/components/UpgradePrompt/PaywallWarningBanner.vue')).default,
-      props: { isSpaceAdmin: true },
+      props: { isSpaceAdmin: true, confirmedSpaceKey },
     }),
     'team-share': async () => ({ component: (await import('@/components/TeamShare/TeamShareBanner.vue')).default }),
     csat: async () => ({
@@ -153,22 +164,47 @@ export async function handlePageBannerRoute(
   return effective;
 }
 
-/** A previous answer uses the shared CSAT slot ahead of a new rating. */
-export async function maybeHandleCsatReply(choice: PageBannerChoice): Promise<boolean> {
-  if (choice === 'paywall' || choice === 'paywall-admin' || choice === 'team-share') return false;
+/**
+ * A team reply uses the shared CSAT slot ahead of a new rating. A slow lookup
+ * gives the slot to the other banners after 1.5 s and keeps running; the host
+ * calls `showLate` before it closes an iframe that no other banner took.
+ */
+export async function maybeHandleCsatReply(choice: PageBannerChoice): Promise<{ shown: boolean; showLate: () => Promise<boolean> }> {
+  const notShown = { shown: false, showLate: async () => false };
+  if (choice === 'paywall' || choice === 'paywall-admin' || choice === 'team-share') return notShown;
   const container = document.getElementById('app');
-  if (!container) return false;
-  const claim = await claimCsatReply(async () => {
-    await globals.apWrapper.initializeContext();
-    return (await import('@/components/CSAT/CsatBanner.vue')).default;
-  });
-  if (!claim || !container.isConnected) return false;
-  createApp(claim.prepared, { replyNotice: claim.followup }).mount(container);
-  return true;
+  if (!container) return notShown;
+
+  const startedAt = Date.now();
+  const lookup = findCsatReply();
+  const show = async (replyNotice: CsatFollowupCandidate | null) => {
+    if (!replyNotice) return false;
+    try {
+      await globals.apWrapper.initializeContext();
+      const component = (await import('@/components/CSAT/CsatBanner.vue')).default;
+      if (!container.isConnected) return false;
+      createApp(component, { replyNotice, replyWaitMs: Date.now() - startedAt }).mount(container);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const LATE = Symbol('late');
+  const firstWait = isCsatReplyWaiting() ? CSAT_REPLY_MAX_WAIT_MS : CSAT_REQUEST_DEADLINE_MS;
+  const reply = await withDeadline(lookup, firstWait, LATE);
+  if (typeof reply !== 'symbol') return { ...notShown, shown: await show(reply) };
+
+  // The notice clears this when it is shown, on this page load or a later one.
+  void lookup.then(late => { if (late) rememberWaitingCsatReply(); });
+  return {
+    shown: false,
+    showLate: async () => show(await withDeadline(lookup, startedAt + CSAT_REPLY_MAX_WAIT_MS - Date.now(), null)),
+  };
 }
 
 /** Async Lite/Full fallback after every existing synchronous banner gate. */
-export async function handleTargetedSurveyRoute(candidate: TargetedSurveyCandidate): Promise<void> {
+export async function handleTargetedSurveyRoute(candidate: TargetedSurveyCandidate, report?: ReportWelcomeSkip): Promise<void> {
   try {
     const container = document.getElementById('app');
     if (!container) throw new Error('missing banner container');
@@ -176,17 +212,20 @@ export async function handleTargetedSurveyRoute(candidate: TargetedSurveyCandida
     const component = (await import('@/components/TargetedSurvey/TargetedSurveyBanner.vue')).default;
     createApp(component, candidate).mount(container);
   } catch {
+    report?.('banner_route_failed');
     const { view } = await import('@forge/bridge');
     await view.close();
+    return;
   }
+  report?.('targeted_survey_priority');
 }
 
 /** Called from the host only when all synchronous banners declined their slot. */
-export async function maybeHandleTargetedSurvey(productType: string | undefined): Promise<boolean> {
-  if (productType !== 'lite' && productType !== 'full') return false;
+export async function maybeHandleTargetedSurvey(observeWelcome?: ObserveWelcomeLookup, report?: ReportWelcomeSkip) {
+  if (import.meta.env.PRODUCT_TYPE !== 'lite' && import.meta.env.PRODUCT_TYPE !== 'full') return;
   const { loadTargetedSurvey } = await import('@/features/targetedSurvey/survey');
-  const candidate = await loadTargetedSurvey();
-  if (!candidate) return false;
-  await handleTargetedSurveyRoute(candidate);
-  return true;
+  const offer = await loadTargetedSurvey(observeWelcome);
+  if (!offer || offer === 'welcome') return offer;
+  await handleTargetedSurveyRoute(offer, report);
+  return 'survey';
 }

@@ -42,6 +42,7 @@ import { trackRenderTime } from "@/utils/analytics/trackRenderTime";
 import { isLoadedEmptyBody, viewContentState } from "@/utils/analytics/contentState";
 import { DiagramType } from "@/model/Diagram/Diagram";
 import EventBus from "@/EventBus";
+import { viewerView } from "@/features/diagramComments/viewerView";
 import { trackViewerRenderCrash } from "@/utils/analytics/trackViewerRenderCrash";
 import {
   isLegacyBoardDocument,
@@ -58,6 +59,7 @@ import {
 import { trackViewportControl } from "@/utils/viewport/trackViewportControl";
 import { endFullscreenZoomSession, startFullscreenZoomSession } from "@/utils/viewport/fullscreenZoomSummary";
 import { wheelFallsThroughToPage } from "@/utils/viewport/surface";
+import { provideRestView } from "@/utils/viewport/captureRestView";
 
 /** The step DrawIO's own toolbar zoom uses (mxGraph zoomFactor). */
 const GRAPH_ZOOM_STEP = 1.2;
@@ -85,11 +87,13 @@ export default {
       emptyViewReported: false,
       initialScaleCaptured: false,
       wheelZoomHandler: null,
+      unbindDragPan: null,
       unbindPinch: null,
       // Until the reader zooms or pans, the opening view is whatever GraphViewer's
       // auto-fit last produced (it refits on resize), so it is re-read each time.
       userMoved: false,
       openScale: 1,
+      openTranslate: null,
       // view.scale is not reactive; mirrored here for the toolbar's limits.
       currentScale: 1,
       alignX: 0.5,
@@ -97,6 +101,8 @@ export default {
     };
   },
   mounted() {
+    // A comment back-link to a pin on another page (#1047): show that page.
+    this.$watch(() => viewerView.requestedGraphPage, () => this.showRequestedPage());
     this.renderViewer();
   },
   beforeUnmount() {
@@ -105,6 +111,7 @@ export default {
     this.captureResizeObserver?.disconnect();
     this.captureResizeObserver = null;
     this.disableWheelZoom();
+    this.unbindDragPan?.();
   },
   computed: {
     room() {
@@ -132,6 +139,11 @@ export default {
     }
   },
   watch: {
+    // Diagram comments (#1047): pins belong to the draw.io page they were placed on.
+    currentPage(index) {
+      viewerView.graphPage = index;
+    },
+
     effectiveGraphXml() {
       this.renderViewer();
     },
@@ -220,13 +232,21 @@ export default {
         this.updateCaptureBox();
         this.captureResizeObserver?.disconnect();
         if (typeof ResizeObserver !== 'undefined') {
-          this.captureResizeObserver = new ResizeObserver(() => this.updateCaptureBox());
+          // draw.io refits 100 ms after its own resize sensor; a canvas narrowed by
+          // the docked comments list showed clipped first, then rescaled (F23).
+          // Refit here, before the new size is painted; a no-op when the width
+          // did not change. Not after the reader zoomed or panned.
+          this.captureResizeObserver = new ResizeObserver(() => {
+            if (!this.userMoved) this.graphViewer?.fitGraph?.();
+            this.updateCaptureBox();
+          });
           this.captureResizeObserver.observe(container);
         }
         this.userMoved = false;
         this.enablePanning();
         this.enableWheelZoom();
         this.graphRendered = true;
+        provideRestView(container, () => this.showRestView());
         // No-op outside Fullscreen and in the Export PNG host; see fullscreenZoomSummary.ts.
         if (this.showZoomControls) {
           startFullscreenZoomSession({
@@ -236,6 +256,10 @@ export default {
         }
         this.pageCount = this.graphViewer.diagrams?.length || 0;
         this.currentPage = this.graphViewer.currentPage || 0;
+        // Page buttons, comment back-links and page links inside the diagram
+        // all end in GraphViewer's graphChanged, with the new page fitted.
+        if (this.pageCount > 1) this.graphViewer.addListener('graphChanged', () => this.onPageShown());
+        this.showRequestedPage();
         // Classify the XML that was rendered (effectiveGraphXml honours the
         // `graphXml` prop and the Board document), not just store.graphXml.
         if (!emptyBody) {
@@ -315,7 +339,21 @@ export default {
       const view = this.graphViewer?.graph?.view;
       if (this.userMoved || !(view?.scale > 0)) return;
       this.openScale = view.scale;
+      this.openTranslate = { x: view.translate.x, y: view.translate.y };
       this.captureAlign();
+    },
+    /** The opening view, for a capture; returns the way back (see captureRestView). */
+    showRestView() {
+      const view = this.graphViewer?.graph?.view;
+      if (!this.userMoved || !this.openTranslate || !(view?.scale > 0)) return () => {};
+      const scale = view.scale;
+      const { x, y } = view.translate;
+      view.scaleAndTranslate(this.openScale, this.openTranslate.x, this.openTranslate.y);
+      this.updateCaptureBox();
+      return () => {
+        view.scaleAndTranslate(scale, x, y);
+        this.updateCaptureBox();
+      };
     },
     captureAlign() {
       const graph = this.graphViewer?.graph;
@@ -411,62 +449,64 @@ export default {
      * Drag to pan. The graph is clipped by the container, so without this the only
      * way to reach an off-screen corner of a zoomed-in diagram is the scrollbar
      * GraphViewer's own size handler puts there.
+     *
+     * Not mxGraph's panning: its live preview overwrites the canvas `transform`,
+     * which in GraphViewer (CSS transforms) is where the view's scale and
+     * translate live. A drag the pan limit refused, or one released outside the
+     * graph, left the diagram without its view: off the box, and blank in the
+     * PNG. `panBy` moves the view itself, so there is no preview to undo.
      */
     enablePanning() {
       const graph = this.graphViewer?.graph;
       if (!graph?.panningHandler) return;
-      graph.setPanning(true);
-      graph.panningHandler.useLeftButtonForPanning = true;
-      // Panning starts only past mxGraph's drag tolerance, so a click still lands
-      // on the cell underneath and GraphViewer's link handling is unaffected.
-      graph.panningHandler.ignoreCell = true;
-      // The two flags above are ones GraphViewer already sets, and on their own
-      // they never pan here: GraphViewer's setup (viewer-static.min.js) replaces
-      // isForcePanningEvent with a gate that forces a left-button pan only while
-      // the container is overflow:auto, and this container stays overflow:hidden
-      // so zoom clips instead of growing the page. Instrumented on the sandbox
-      // graph-view preset: mousedown/move/up all reached the graph, the handler's
-      // start() never fired, and view.translate stayed put. Restoring the stock
-      // "any non-popup press" rule moves translate by exactly the drag delta.
-      // @ts-ignore - mxEvent is a DrawIO global, like mxUtils above
-      graph.panningHandler.isForcePanningEvent = (me) => !mxEvent.isPopupTrigger(me.getEvent());
-      this.limitDragPan(graph);
+      graph.setPanning(false);
+      graph.panningHandler.useLeftButtonForPanning = false;
+      graph.panningHandler.isForcePanningEvent = () => false;
+      this.bindDragPan();
     },
-    /**
-     * The same pan limit for a drag. mxPanningHandler moves the graph in two
-     * calls (viewer-static.min.js): `graph.panGraph(dx, dy)` shifts a preview by
-     * screen pixels while the button is down, and on release
-     * `panningHandler.panGraph(tx, ty)` commits the new translate. Both are
-     * limited, so the preview never shows a position the release would undo.
-     */
-    limitDragPan(graph) {
-      if (graph.zenumlPanLimited) return;
-      graph.zenumlPanLimited = true;
-      const preview = graph.panGraph;
-      if (typeof preview === 'function') {
-        graph.panGraph = (dx, dy) => {
-          const view = graph.view;
-          // (0, 0) clears the preview before the commit; it is not a position.
-          if ((dx === 0 && dy === 0) || !(view?.scale > 0)) return preview.call(graph, dx, dy);
-          this.captureOpening();
-          const { tx, ty } = this.limitTranslate(view.scale, view.translate.x + dx / view.scale, view.translate.y + dy / view.scale);
-          return preview.call(graph, (tx - view.translate.x) * view.scale, (ty - view.translate.y) * view.scale);
-        };
-      }
-      const handler = graph.panningHandler;
-      const commit = handler.panGraph;
-      if (typeof commit === 'function') {
-        handler.panGraph = (tx, ty) => {
-          const view = graph.view;
-          if (!(view?.scale > 0)) return commit.call(handler, tx, ty);
-          this.captureOpening();
-          const limited = this.limitTranslate(view.scale, tx, ty);
-          this.userMoved = true;
-          const result = commit.call(handler, limited.tx, limited.ty);
-          this.updateCaptureBox();
-          return result;
-        };
-      }
+    /** Bound once: the container outlives a re-render (see `enableWheelZoom`). */
+    bindDragPan() {
+      const container = this.$refs.graphContainer;
+      if (!container || this.unbindDragPan) return;
+      let last = null;
+      let dragged = false;
+      const move = (event) => {
+        const dx = event.clientX - last.x;
+        const dy = event.clientY - last.y;
+        // Below mxGraph's own drag tolerance it is still a click.
+        const tolerance = this.graphViewer?.graph?.tolerance ?? 4;
+        if (!dragged && Math.abs(dx) <= tolerance && Math.abs(dy) <= tolerance) return;
+        dragged = true;
+        last = { x: event.clientX, y: event.clientY };
+        this.panBy(dx, dy);
+      };
+      // On the window, so that a release outside the graph ends the drag too.
+      const end = () => {
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', end);
+        window.removeEventListener('pointercancel', end);
+      };
+      const start = (event) => {
+        dragged = false;
+        if (event.button !== 0) return;
+        last = { x: event.clientX, y: event.clientY };
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', end);
+        window.addEventListener('pointercancel', end);
+      };
+      // A drag that began on a link must not follow it.
+      const click = (event) => {
+        if (!dragged) return;
+        event.preventDefault();
+        event.stopPropagation();
+      };
+      container.addEventListener('pointerdown', start);
+      container.addEventListener('click', click, true);
+      this.unbindDragPan = () => {
+        end();
+        container.removeEventListener('pointerdown', start);
+        container.removeEventListener('click', click, true);
+      };
     },
     /**
      * The wheel rule all four viewports share (see `classifyWheel`): on the page
@@ -532,10 +572,21 @@ export default {
       this.unbindPinch?.();
       this.unbindPinch = null;
     },
+    showRequestedPage() {
+      const index = viewerView.requestedGraphPage;
+      if (index === null || !this.graphViewer || !this.pageCount) return;
+      viewerView.requestedGraphPage = null;
+      if (index !== this.currentPage) this.goToPage(index);
+    },
     goToPage(index) {
       if (!this.graphViewer || index < 0 || index >= this.pageCount) return;
       this.graphViewer.selectPage(index);
       this.currentPage = index;
+    },
+    /** A zoom or drag belongs to the page it was made on. */
+    onPageShown() {
+      this.userMoved = false;
+      this.openTranslate = null;
       this.updateCaptureBox();
     },
     updateCaptureBox() {
@@ -571,6 +622,8 @@ export default {
   width: 100%;
 }
 .graph-viewer-canvas {
+  /* A drag pans the diagram; it must not select its labels instead. */
+  user-select: none;
   width: 100%;
   min-height: 0;
 }

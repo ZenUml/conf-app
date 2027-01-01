@@ -1,0 +1,31 @@
+---
+config:
+  theme: base
+  themeCSS: |
+    .nodeLabel { font-weight: 500; }
+    .cluster-label span { color: #5e4db2; font-size: 15px; font-weight: 600; }
+    .cluster rect { rx: 8px; }
+  themeVariables:
+    fontFamily: 'system-ui, sans-serif'
+    fontSize: '18px'
+    primaryColor: '#E9F2FF'
+    primaryBorderColor: '#85B8FF'
+    primaryTextColor: '#164780'
+    lineColor: '#62748E'
+    textColor: '#344563'
+    clusterBkg: '#FCFBFF'
+    clusterBorder: '#CDC4F5'
+  flowchart:
+    padding: 12
+    rankSpacing: 36
+    nodeSpacing: 42
+---
+flowchart LR
+  docs(Docs) --> login(Sign in) --> view(View docs)
+  tickets(Tickets) --> reuse(Use session) --> see(See tickets)
+  subgraph Identity provider
+    login
+    reuse
+  end
+  classDef identity fill:#F3F0FF,stroke:#AA9AEF,color:#52359D
+  class login,reuse identity

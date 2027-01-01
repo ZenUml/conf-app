@@ -485,6 +485,8 @@ modules:
       title: Get Started
       resource: main
       useAsGetStarted: true
+      resolver:
+        endpoint: remote-connect
     - key: diagramly-admin-create-demo-page
       title: "Diagramly Admin — Create demo page"
       resource: main
@@ -507,6 +509,12 @@ modules:
       resource: main
       title: Plan and usage
       route: zenuml-plan-usage
+      resolver:
+        endpoint: remote-connect
+    - key: zenuml-diagram-gallery-page
+      resource: main
+      title: ZenUML Diagram Gallery
+      route: zenuml-diagram-gallery
       resolver:
         endpoint: remote-connect
   confluence:pageBanner:
@@ -647,8 +655,8 @@ modules:
       # property GET per space per installation per hour). Spaces still carry
       # the stale `zenuml-byline-lite` property; nothing reads it.
       #
-      # If per-space or per-site control is ever needed again, add an OPT-OUT
-      # property ANDed here (`not entityPropertyExists <key>-off`): absent means
+      # Per-site control is the OPT-OUT leg below. If per-space control is ever
+      # needed too, add another opt-out property the same way: absent means
       # visible, so it needs a write only where someone opts out, never a sweep
       # of every space. Re-adding an opt-IN leg hides the byline everywhere
       # until a sweep has written every space.
@@ -662,6 +670,15 @@ modules:
           entityPropertyExists:
             entity: space
             propertyKey: zenuml-full-active
+        # The sites where we hide both title links (an app property, absent
+        # = shown; functions/service/bylineLinks.ts writes it, see
+        # docs/ops/byline-links.md). One property condition fits per level,
+        # hence the nested `and`.
+        and:
+          not:
+            entityPropertyExists:
+              entity: app
+              propertyKey: zenuml-byline-off
       # zenuml.com's own favicon, matching the panel's header. It is a square
       # mark drawn to be read at favicon size, so it survives the ~16px
       # Confluence gives a byline icon — unlike the stacked wordmark tried
@@ -700,6 +717,12 @@ modules:
         entityPropertyExists:
           entity: content
           propertyKey: zenuml-prepared-diagram
+        # Same property as zenuml-byline-diagrams above. Lite only: Full and
+        # Diagramly drop this leg (scripts/forge-wizard.mjs).
+        not:
+          entityPropertyExists:
+            entity: app
+            propertyKey: zenuml-byline-off
   confluence:customContent:
     - key: ${CUSTOM_CONTENT_KEY}
       supportedContainerTypes:

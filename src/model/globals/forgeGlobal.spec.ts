@@ -1,5 +1,5 @@
 import { afterEach, describe, it, expect, vi } from 'vitest'
-import { openModal, resolveZenumlRemoteBaseUrl } from './forgeGlobal'
+import { buildAppPageUrl, openModal, resolveZenumlRemoteBaseUrl } from './forgeGlobal'
 
 const openSpy = vi.fn()
 vi.mock('@forge/bridge', () => ({
@@ -187,5 +187,24 @@ describe('resolveZenumlRemoteBaseUrl — VITE_REMOTE_BASE_URL_OVERRIDE', () => {
     vi.stubEnv('VITE_REMOTE_BASE_URL_OVERRIDE', '')
     expect(resolveZenumlRemoteBaseUrl('STAGING', { isLite: true })).toBe('https://conf-stg-lite.zenuml.com')
     expect(resolveZenumlRemoteBaseUrl('PRODUCTION', { isLite: true })).toBe('https://conf-lite.zenuml.com')
+  })
+})
+
+describe('Forge Tunnel global page links', () => {
+  const app = '00000000-0000-4000-8000-000000000001'
+  const env = '00000000-0000-4000-8000-000000000002'
+  const context = { localId: `ari-cloud-ecosystem--extension-${app}-${env}-static-zenuml-page-banner`, environmentId: env }
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('uses the banner context when the tunnel iframe is served at /', () => {
+    vi.stubGlobal('location', new URL('http://localhost:8000/'))
+    expect(buildAppPageUrl('zenuml-diagram-gallery', context)).toBe(`/wiki/apps/${app}/${env}/zenuml-diagram-gallery`)
+    expect(buildAppPageUrl('gallery', { ...context, environmentId: app })).toBeUndefined()
+    expect(buildAppPageUrl('gallery')).toBeUndefined()
+  })
+
+  it('keeps the deployed iframe path authoritative', () => {
+    vi.stubGlobal('location', new URL('https://example.org/installed/env/resource/'))
+    expect(buildAppPageUrl('gallery', context)).toBe('/wiki/apps/installed/env/gallery')
   })
 })

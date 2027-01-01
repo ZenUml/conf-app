@@ -1,3 +1,4 @@
+import { captureMacroDashboardEvent } from '@/utils/analytics/captureMacroDashboardEvent';
 // Glue for every viewer entry (sequence family in forgeIndex, Graph in
 // forge-graph-viewer): which local copy belongs to this macro, and kicking
 // off the author's background sync with the app's analytics.
@@ -74,6 +75,7 @@ export function startAuthorSync(context: any, contentId: string | undefined, dra
       track: trackAnalyticsEvent,
       onCreated: (id, copy) => {
         // Same follow-ups an editor create owes: the funnel event and the D1 mirror.
+        captureMacroDashboardEvent('macro_create_succeeded');
         trackAnalyticsEvent('macro_create_succeeded', {
           feature_area: 'macro',
           surface: 'viewer',
@@ -85,6 +87,7 @@ export function startAuthorSync(context: any, contentId: string | undefined, dra
         const macroUuid = forgeGlobal.forgeContext?.localId || '';
         void syncCustomContent({ id }, copy.body.diagramType as DiagramType, macroUuid);
       },
+      onUpdated: () => captureMacroDashboardEvent('macro_save_succeeded'),
       onSynced: (result) => {
         // An edit was PUT: this view still shows the version before it.
         // Reload the macro so it renders what Confluence holds now.

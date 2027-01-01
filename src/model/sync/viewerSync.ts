@@ -23,6 +23,7 @@ export interface ViewerSyncInput {
   track: SyncTrack;
   /** Called after a successful create with the new content id (D1 mirror, funnel event). */
   onCreated?: (contentId: string, copy: LocalCopy) => void;
+  onUpdated?: () => void;
   /** Called once the copy is synced (e.g. re-render an edit that was PUT). */
   onSynced?: (result: SyncResult) => void;
 }
@@ -83,6 +84,7 @@ export async function runViewerSync(input: ViewerSyncInput, copy?: LocalCopy | n
       },
       updateContent: async (c, nextVersion) => {
         await api.putCustomContentAtVersion(current, { ...(c.body as Diagram), title: c.title || (c.body as any).title }, nextVersion);
+        input.onUpdated?.();
       },
       provesNoCreatePermission: async (error) => {
         if (!(error as any)?.errorShape && !classifyCreateNotFound(error)) return false;

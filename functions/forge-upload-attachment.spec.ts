@@ -7,6 +7,7 @@ import { onRequest } from './forge-upload-attachment';
 const PNG_BASE64 = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).toString('base64');
 
 const FORGE_CONTEXT = {
+  accountId: 'publisher',
   cloudId: 'cloud-1',
   apiBaseUrl: 'https://api.atlassian.com/ex/confluence/cloud-1',
   forgeAppId: 'app-1',
@@ -36,7 +37,7 @@ function fetchResponse(status: number, body = '') {
 
 const basePayload = {
   pageId: '12345',
-  attachmentName: 'zenuml-abc-uuid.png',
+  attachmentName: 'zenuml-456.png',
   hash: 'deadbeef|sequence|itxt:v1',
   versionNumber: 1,
   pngBase64: PNG_BASE64,
@@ -48,10 +49,15 @@ async function readJson(res: Response) {
 
 describe('forge-upload-attachment', () => {
   let fetchMock: ReturnType<typeof vi.fn>;
+  // The lookup of the page that holds the diagram: this page unless a test says
+  // otherwise. Kept out of fetchMock, which counts the calls of the write.
+  let homeLookup: (url: string) => Response | undefined;
 
   beforeEach(() => {
     fetchMock = vi.fn();
-    vi.stubGlobal('fetch', fetchMock);
+    homeLookup = () => Response.json({ pageId: '12345' });
+    vi.stubGlobal('fetch', async (url: string, init: any) =>
+      (String(url).includes('/api/v2/custom-content/') ? homeLookup(String(url)) : undefined) ?? fetchMock(url, init));
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});
   });
@@ -78,6 +84,193 @@ describe('forge-upload-attachment', () => {
       return Promise.resolve(handlers.upload ?? fetchResponse(200, JSON.stringify({ results: [{ id: 'att-new-1' }] })));
     });
   }
+
+  describe('page backup rule', () => {
+    const json = { ...basePayload, attachmentName: 'zenuml-456.json', contentType: 'application/json', hash: 'snapshot-v1-cc2' };
+    const answers = (over: Record<string, unknown> = {}) => {
+      const all: Record<string, unknown> = {
+        '/api/v2/pages/12345': { status: 'current', spaceId: '7' },
+        '/api/v2/pages/200': { spaceId: '7' },
+        '/api/v2/pages/12345/operations': { operations: [{ operation: 'update', targetType: 'page' }] },
+        '/api/v2/pages/200/restriction-state': { state: 'OPEN' },
+        '/api/v2/pages/200/ancestors?limit=250': { results: [{ id: '1', type: 'page' }], _links: {} },
+        '/api/v2/pages/1/restriction-state': { state: 'OPEN' },
+        ...over,
+      };
+      fetchMock.mockImplementation(async (url: string, init: any = {}) => {
+        if (init.method === 'POST') return Response.json({ results: [{ id: 'att-1' }] });
+        if (init.method === 'PUT') return Response.json({});
+        const answer = all[String(url).replace(FORGE_CONTEXT.apiBaseUrl, '')];
+        return answer === undefined ? new Response('{}', { status: 404 }) : Response.json(answer);
+      });
+    };
+    const run = async (payload: any) => readJson(await onRequest({ request: makeRequest(payload), data: FORGE_DATA } as any));
+    const writes = () => fetchMock.mock.calls.filter(([, init]) => ['POST', 'PUT'].includes(init?.method));
+    beforeEach(() => { homeLookup = () => Response.json({ pageId: '200' }); });
+
+    it('writes a diagram of another page while editing this page', async () => {
+      answers();
+      expect(await run({ ...json, editing: true })).toMatchObject({ ok: true });
+      const checks = fetchMock.mock.calls.filter(([url]) => /operations|restriction-state|ancestors/.test(url));
+      expect(checks).toHaveLength(4);
+      expect(checks.every(([, init]) => init.headers.Authorization === 'Bearer user-token')).toBe(true);
+    });
+
+    it('checks the current version author against the invocation identity for a reader', async () => {
+      answers({ '/api/v2/pages/12345': { spaceId: '7', version: { authorId: 'other' } } });
+      expect(await run({ ...json, accountId: 'other' })).toMatchObject({ ok: false, status: 403 });
+      expect(writes()).toEqual([]);
+      answers({ '/api/v2/pages/12345': { spaceId: '7', version: { authorId: 'publisher' } } });
+      expect(await run(json)).toMatchObject({ ok: true });
+    });
+
+    it('requires edit permission and an open source for the publisher', async () => {
+      const published = { '/api/v2/pages/12345': { spaceId: '7', version: { authorId: 'publisher' } } };
+      answers({ ...published, '/api/v2/pages/12345/operations': { operations: [] } });
+      expect(await run(json)).toMatchObject({ ok: false, status: 403 });
+      answers({ ...published, '/api/v2/pages/200/restriction-state': { state: 'VIEW_RESTRICTED' } });
+      expect(await run(json)).toMatchObject({ ok: false, status: 403 });
+      expect(writes()).toEqual([]);
+    });
+
+    it.each([
+      ['the user cannot edit this page', { '/api/v2/pages/12345/operations': { operations: [{ operation: 'read', targetType: 'page' }] } }],
+      ['the other page limits who can view it', { '/api/v2/pages/200/restriction-state': { state: 'VIEW_RESTRICTED' } }],
+      ['a page above it limits who can view it', { '/api/v2/pages/1/restriction-state': { state: 'VIEW_RESTRICTED' } }],
+      ['the diagram page is in another space', { '/api/v2/pages/200': { spaceId: '8' } }],
+    ])('writes nothing when %s', async (_name, over) => {
+      answers({ '/api/v2/pages/12345': { spaceId: '7', version: { authorId: 'publisher' } }, ...over });
+      expect(await run(json)).toMatchObject({ ok: false, status: 403 });
+      // An image refusal is a 409: an older app version stops the page's other image backups on a 403.
+      expect(await run(basePayload)).toMatchObject({ ok: false, status: 409 });
+      expect(writes()).toEqual([]);
+    });
+
+    it.each([
+      ['the edit permission cannot be read', { '/api/v2/pages/12345/operations': undefined }],
+      ['the limits cannot be read', { '/api/v2/pages/200/restriction-state': undefined }],
+      ['this page has no space in the answer', { '/api/v2/pages/12345': { version: { authorId: 'publisher' } } }],
+      ['the diagram page has no space in the answer', { '/api/v2/pages/200': {} }],
+    ])('writes nothing, without calling it a refusal, when %s', async (_name, over) => {
+      answers({ '/api/v2/pages/12345': { spaceId: '7', version: { authorId: 'publisher' } }, ...over });
+      expect(await run(json)).toMatchObject({ ok: false, status: 502 });
+      expect(await run(basePayload)).toMatchObject({ ok: false, status: 502 });
+      expect(writes()).toEqual([]);
+    });
+
+    it.each([
+      ['429', () => new Response('{}', { status: 429 }), 429],
+      ['503', () => new Response('{}', { status: 503 }), 502],
+      ['404', () => new Response('{}', { status: 404 }), 502],
+    ])('writes nothing and passes on no refusal when the diagram record answers %s', async (_name, answer, status) => {
+      answers();
+      homeLookup = answer;
+      expect(await run(json)).toMatchObject({ ok: false, status });
+      expect(await run(basePayload)).toMatchObject({ ok: false, status });
+      expect(writes()).toEqual([]);
+    });
+
+    it('answers 429 when a limit lookup is rate limited', async () => {
+      answers();
+      const answered = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (url: string, init: any) => (url.endsWith('/pages/200/restriction-state')
+        ? new Response('{}', { status: 429 }) : answered(url, init)));
+      expect(await run({ ...json, editing: true })).toMatchObject({ ok: false, status: 429 });
+      expect(writes()).toEqual([]);
+    });
+
+    it.each([
+      ['429 on the space of the diagram page', '/pages/200', 429, 429],
+      ['503 on the space of the diagram page', '/pages/200', 503, 502],
+      ['429 on the edit permission', '/pages/12345/operations', 429, 429],
+      ['503 on the limits above the diagram page', '/ancestors?limit=250', 503, 502],
+    ])('writes on the next request after a %s', async (_name, path, answer, status) => {
+      answers();
+      const answered = fetchMock.getMockImplementation()!;
+      let failing = true;
+      fetchMock.mockImplementation(async (url: string, init: any) => (failing && url.endsWith(path)
+        ? new Response('{}', { status: answer }) : answered(url, init)));
+      expect(await run({ ...json, editing: true })).toMatchObject({ ok: false, status });
+      expect(writes()).toEqual([]);
+      failing = false;
+      expect(await run({ ...json, editing: true })).toMatchObject({ ok: true });
+    });
+
+    describe('a diagram of a blog post, shown on a page', () => {
+      const post = (over: Record<string, unknown> = {}) => {
+        homeLookup = () => Response.json({ blogPostId: '300' });
+        answers({
+          '/api/v2/blogposts/300': { spaceId: '7' },
+          '/api/v2/blogposts/300/restriction-state': { state: 'OPEN' },
+          ...over,
+        });
+      };
+
+      it('is written when both are in one space and the post is open to view', async () => {
+        post();
+        expect(await run({ ...json, editing: true })).toMatchObject({ ok: true });
+        expect(fetchMock.mock.calls.some(([url]) => url.includes('/ancestors'))).toBe(false);
+      });
+
+      it.each([
+        ['the post is in another space', { '/api/v2/blogposts/300': { spaceId: '8' } }, 403],
+        ['the post limits who can view it', { '/api/v2/blogposts/300/restriction-state': { state: 'VIEW_RESTRICTED' } }, 403],
+        ['the post has no space in the answer', { '/api/v2/blogposts/300': {} }, 502],
+      ])('is not written when %s', async (_name, over, status) => {
+        post(over);
+        expect(await run({ ...json, editing: true })).toMatchObject({ ok: false, status });
+        expect(writes()).toEqual([]);
+      });
+    });
+
+    // The read check asks /pages/ only, so the app has never written onto a blog post.
+    it('writes nothing onto a blog post: the read check does not find it', async () => {
+      // 999 is a blog post: Confluence answers it under /blogposts/ and 404 under /pages/.
+      answers({ '/api/v2/blogposts/999': { spaceId: '7' } });
+      homeLookup = () => Response.json({ blogPostId: '999' });
+      expect(await run({ ...json, pageId: '999' })).toMatchObject({ ok: false, status: 403 });
+      expect(writes()).toEqual([]);
+    });
+
+    it('asks nothing about other pages for a diagram on this page', async () => {
+      answers();
+      homeLookup = () => Response.json({ pageId: '12345' });
+      expect(await run(json)).toMatchObject({ ok: true });
+      expect(fetchMock.mock.calls.some(([url]) => /operations|restriction-state|ancestors/.test(url))).toBe(false);
+    });
+
+    it('accepts the copy on this page that replaced a deleted diagram, and only that', async () => {
+      answers();
+      const copy = (id: string) => (url: string) => (url.includes('/custom-content/777')
+        ? Response.json({ pageId: '12345', body: { raw: { value: JSON.stringify({ id }) } } })
+        : new Response('{}', { status: 404 }));
+      homeLookup = copy('456');
+      expect(await run({ ...json, contentId: '777' })).toMatchObject({ ok: true });
+      homeLookup = copy('999');
+      expect(await run({ ...json, contentId: '777' })).toMatchObject({ ok: false, status: 502 });
+    });
+
+    it('records no image state on the page after a refusal', async () => {
+      answers({ '/api/v2/pages/200/restriction-state': { state: 'VIEW_RESTRICTED' } });
+      expect(await run({ ...basePayload, async: true, pngAttemptId: 'attempt-12345678' })).toEqual({ ok: true, queued: true });
+      expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/properties'))).toBe(false);
+      expect(writes()).toEqual([]);
+    });
+  });
+
+  it('does not let a delayed Mermaid save replace a newer source', async () => {
+    homeLookup = () => Response.json({
+      pageId: '12345', body: { raw: { value: JSON.stringify({ diagramType: 'mermaid', mermaidCode: 'newer' }) } },
+    });
+    fetchMock.mockImplementation(async () => Response.json({ status: 'current' }));
+    const response = await onRequest({
+      request: makeRequest({ ...basePayload, attachmentName: 'zenuml-202.png',
+        attachmentId: 'att303', versionNumber: 2, hash: 'deadbeef|mermaid|itxt:v1' }),
+      data: FORGE_DATA,
+    } as any);
+    expect(fetchMock.mock.calls.some(([, init]) => init.method === 'POST')).toBe(false);
+    expect(await readJson(response)).toMatchObject({ ok: false, status: 409 });
+  });
 
   it('uploads a NEW attachment as the app and returns the parsed id', async () => {
     routeFetch({
@@ -124,7 +317,12 @@ describe('forge-upload-attachment', () => {
     const duplicate = 'Cannot add a new attachment with same file name as an existing attachment';
     function recoveryFetch(options: { matching?: boolean; missing?: boolean; lookupStatus?: number; retryStatus?: number; wrapped?: boolean; upsertStatus?: number } = {}) {
       fetchMock.mockImplementation(async (url: string, init: any = {}) => {
-        if (String(url).includes('/api/v2/pages/')) return fetchResponse(200, '{"status":"current"}');
+        // The retired v1 list route: 410 whether or not the attachment exists.
+        if ((init.method ?? 'GET') === 'GET' && String(url).includes('/rest/api/content/')) {
+          return fetchResponse(410, JSON.stringify({ statusCode: 410, message: 'GoneException: This deprecated endpoint has been removed.' }));
+        }
+        if (String(url).includes('api.mixpanel.com')) return fetchResponse(200, '{}');
+        if (String(url).endsWith('/api/v2/pages/12345')) return fetchResponse(200, '{"status":"current"}');
         // v1 collection PUT = Confluence's create-or-update (multipart body).
         if (init.method === 'PUT' && String(url).endsWith('/child/attachment')) {
           return options.upsertStatus && options.upsertStatus >= 400
@@ -138,7 +336,7 @@ describe('forge-upload-attachment', () => {
         }
         return fetchResponse(options.lookupStatus ?? 200, JSON.stringify({ results: options.missing ? [] : [{
           id: 'att-existing-9', title: basePayload.attachmentName, version: { number: 4 },
-          metadata: { comment: options.matching ? basePayload.hash : 'old' },
+          comment: options.matching ? basePayload.hash : 'old',
         }] }));
       });
     }
@@ -146,10 +344,11 @@ describe('forge-upload-attachment', () => {
     it.each([false, true])('retries one data POST and stamps the resolved version (wrapped=%s)', async (wrapped) => {
       recoveryFetch({ wrapped });
       const json = await readJson(await onRequest({ request: makeRequest(basePayload), data: FORGE_DATA } as any));
-      expect(json).toEqual({ ok: true, attachmentId: 'att-existing-9', versionNumber: 5 });
-      const lookup = fetchMock.mock.calls.find(([url, init]) => String(url).includes('?filename=') && init.method !== 'POST');
-      expect(lookup?.[1].headers.Authorization).toBe('Bearer sys-token');
-      expect(lookup?.[0]).toContain('filename=zenuml-abc-uuid.png&expand=version,metadata');
+      expect(json).toEqual({ ok: true, attachmentId: 'att-existing-9', versionNumber: 5, lookupStatus: 200 });
+      const lookups = fetchMock.mock.calls.filter(([url]) => String(url).includes('filename='));
+      expect(lookups).toHaveLength(1);
+      expect(lookups[0][0]).toBe('https://api.atlassian.com/ex/confluence/cloud-1/api/v2/pages/12345/attachments?filename=zenuml-456.png');
+      expect(lookups[0][1].headers.Authorization).toBe('Bearer sys-token');
       const posts = fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST');
       expect(posts).toHaveLength(2);
       expect(posts[1][0]).toContain('/att-existing-9/data');
@@ -160,7 +359,7 @@ describe('forge-upload-attachment', () => {
     it('skips the data retry and metadata PUT when a competing upload already stored this hash', async () => {
       recoveryFetch({ matching: true });
       const json = await readJson(await onRequest({ request: makeRequest(basePayload), data: FORGE_DATA } as any));
-      expect(json).toEqual({ ok: true, attachmentId: 'att-existing-9', versionNumber: 4 });
+      expect(json).toEqual({ ok: true, attachmentId: 'att-existing-9', versionNumber: 4, lookupStatus: 200 });
       expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
       expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false);
     });
@@ -170,15 +369,47 @@ describe('forge-upload-attachment', () => {
     // had just refused. The v1 collection PUT is Confluence's create-or-update;
     // through the api.atlassian.com gateway it adds a version to the existing
     // same-name attachment (lite-stg, 2026-12-04).
-    it.each([{ missing: true }, { lookupStatus: 403 }])('updates through the create-or-update PUT when lookup cannot resolve the name (%j)', async (options) => {
+    it.each<{ missing?: boolean; lookupStatus?: number }>([{ missing: true }, { lookupStatus: 403 }])('updates through the create-or-update PUT when lookup cannot resolve the name (%j)', async (options) => {
       recoveryFetch(options);
       const json = await readJson(await onRequest({ request: makeRequest(basePayload), data: FORGE_DATA } as any));
-      expect(json).toEqual({ ok: true, attachmentId: 'att-upsert-3', versionNumber: 8 });
+      expect(json).toEqual({ ok: true, attachmentId: 'att-upsert-3', versionNumber: 8, lookupStatus: options.lookupStatus ?? 200 });
       expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
       const puts = fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT');
       expect(puts[0][0]).toMatch(/\/child\/attachment$/);
       expect(puts[0][1].headers.Authorization).toBe('Bearer sys-token');
       expect(JSON.parse(puts[1][1].body)).toMatchObject({ id: 'att-upsert-3', version: { number: 8 }, metadata: { comment: basePayload.hash } });
+    });
+
+    // Same rule as the browser lookup (#1701): a rate-limited lookup writes nothing.
+    it.each([false, true])('sends no further write when the lookup is rate-limited (async=%s)', async (async) => {
+      recoveryFetch({ lookupStatus: 429 });
+      const work: Promise<unknown>[] = [];
+      const json = await readJson(await onRequest({
+        request: makeRequest({ ...basePayload, async }), data: FORGE_DATA,
+        waitUntil: (promise: Promise<unknown>) => { work.push(promise); },
+      } as any));
+      await Promise.all(work);
+      expect(json).toMatchObject(async ? { ok: true, queued: true } : { ok: false, status: 429, lookupStatus: 429 });
+      const writes = fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST' || init?.method === 'PUT');
+      expect(writes).toHaveLength(1); // the create that met the existing name
+    });
+
+    it.each([
+      [{ matching: true }, 'attachment_upload_async_succeeded', 200],
+      [{ lookupStatus: 403 }, 'attachment_upload_async_succeeded', 403],
+      [{ lookupStatus: 429 }, 'attachment_upload_async_failed', 429],
+    ])('records the lookup status on the async outcome (%j)', async (options, event, status) => {
+      recoveryFetch(options);
+      const work: Promise<unknown>[] = [];
+      await onRequest({
+        request: makeRequest({ ...basePayload, async: true }), env: { MIXPANEL_TOKEN: 'tok-1' },
+        data: { forgeContext: { ...FORGE_CONTEXT, accountId: 'acct-9' } },
+        waitUntil: (promise: Promise<unknown>) => { work.push(promise); },
+      } as any);
+      await Promise.all(work);
+      const sent = fetchMock.mock.calls.filter(([url]) => String(url).includes('api.mixpanel.com/import'));
+      expect(sent).toHaveLength(1);
+      expect(JSON.parse(sent[0][1].body)[0]).toMatchObject({ event, properties: { lookup_http_status: status } });
     });
 
     it('preserves the original 400 when the create-or-update PUT also fails', async () => {
@@ -230,6 +461,15 @@ describe('forge-upload-attachment', () => {
     expect(json.status).toBe(403);
     // Must NOT have attempted the app-token write.
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [429, 429], [500, 502], [503, 502], [401, 403], [403, 403], [404, 403],
+  ])('a read check answering %s writes nothing and reports %s', async (answer, status) => {
+    routeFetch({ read: fetchResponse(answer, '{}') });
+    const res = await onRequest({ request: makeRequest(basePayload), data: FORGE_DATA } as any);
+    expect(await readJson(res)).toMatchObject({ ok: false, status });
+    expect(fetchMock.mock.calls.some(([, init]) => ['POST', 'PUT'].includes(init?.method))).toBe(false);
   });
 
   it('surfaces a Confluence upload rejection as { ok:false, status }', async () => {
@@ -374,7 +614,7 @@ describe('forge-upload-attachment', () => {
           surface: 'backend',
           from_save: true,
           page_id: '12345',
-          attachment_name: 'zenuml-abc-uuid.png',
+          attachment_name: 'zenuml-456.png',
           attachment_id: 'att-async-3',
           distinct_id: 'acct-9',
         });
@@ -398,13 +638,37 @@ describe('forge-upload-attachment', () => {
       it('reports the failing stage when the app-side upload is rejected', async () => {
         const calls = await runAsync({
           read: fetchResponse(200, '{}'),
-          upload: fetchResponse(403, 'PermissionException'),
+          upload: fetchResponse(403, 'Forbidden'),
         });
 
         const event = trackedEvent(calls);
         expect(event.event).toBe('attachment_upload_async_failed');
         expect(event.properties).toMatchObject({
           event_label: 'http_403',
+          http_status: 403,
+          failure_stage: 'upload',
+        });
+        expect(event.properties).not.toHaveProperty('denied_operation');
+      });
+
+      it.each([
+        ['User not permitted to create attachments for content: ContentId{id=12345}', 'create'],
+        ['You do not have permission to update this Attachment', 'update'],
+        ['Not permitted', 'unknown'],
+      ])('labels a Confluence PermissionException for the app app_not_permitted (%s)', async (message, operation) => {
+        const calls = await runAsync({
+          read: fetchResponse(200, '{"status":"current"}'),
+          upload: fetchResponse(403, JSON.stringify({
+            statusCode: 403,
+            message: `com.atlassian.confluence.api.service.exceptions.api.PermissionException: ${message}`,
+          })),
+        });
+
+        const event = trackedEvent(calls);
+        expect(event.event).toBe('attachment_upload_async_failed');
+        expect(event.properties).toMatchObject({
+          event_label: 'app_not_permitted',
+          denied_operation: operation,
           http_status: 403,
           failure_stage: 'upload',
         });
@@ -431,14 +695,15 @@ describe('forge-upload-attachment', () => {
         expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/properties'))).toBe(false);
       });
 
-      async function runWithPngState(uploadStatus: number, stateWriteStatus = 200, stateReadStatus = 200) {
+      async function runWithPngState(uploadStatus: number, stateWriteStatus = 200, stateReadStatus = 200,
+        { stored = {}, uploadBody = 'permission denied' }: { stored?: Record<string, unknown>; uploadBody?: string } = {}) {
         const attemptId = 'attempt-12345678';
         const start = Date.now() - 1000;
         const property = {
           id: 'property-77', version: { number: 1 },
           value: { schemaVersion: 1, pageId: '12345', customContentId: '456',
             state: 'generating', attemptId, startedAt: start, updatedAt: start,
-            contentHash: basePayload.hash },
+            contentHash: basePayload.hash, ...stored } as Record<string, unknown>,
         };
         fetchMock.mockImplementation((url: string, init: any) => {
           const target = String(url);
@@ -457,7 +722,7 @@ describe('forge-upload-attachment', () => {
           if (target.includes('/child/attachment/') && init?.method === 'PUT') return Promise.resolve(fetchResponse(200, '{}'));
           if (target.endsWith('/child/attachment') && init?.method === 'POST') return Promise.resolve(fetchResponse(
             uploadStatus,
-            uploadStatus === 200 ? '{"results":[{"id":"att-ready"}]}' : 'permission denied',
+            uploadStatus === 200 ? '{"results":[{"id":"att-ready"}]}' : uploadBody,
           ));
           throw new Error(`unexpected ${init?.method} ${target}`);
         });
@@ -506,6 +771,33 @@ describe('forge-upload-attachment', () => {
         expect(propertyPut?.[1].headers.Authorization).toBe('Bearer sys-token');
         expect(events.some(e => e.event === 'png_export_state_changed' && e.properties.cloud_id === 'cloud-1')).toBe(true);
         expect(events.some(e => e.event === 'attachment_upload_async_succeeded')).toBe(true);
+      });
+
+      it('reports how long after an earlier refusal the PNG was written', async () => {
+        const random = vi.spyOn(Math, 'random').mockReturnValue(0.5);
+        onTestFinished(() => random.mockRestore());
+        const deniedAt = Date.now() - 3_600_000;
+        const { property, events } = await runWithPngState(200, 200, 200, { stored: { lastDeniedAt: deniedAt, lastDeniedKind: 'update' } });
+        const succeeded = events.find(e => e.event === 'attachment_upload_async_succeeded');
+        expect(succeeded?.properties).toMatchObject({ recovered_from_state: 'upload_denied', denied_operation: 'update' });
+        expect(succeeded?.properties.recovered_after_ms).toBeGreaterThanOrEqual(3_600_000);
+        expect(succeeded?.properties.recovered_after_ms).toBeLessThan(3_660_000);
+        expect(property.value).not.toHaveProperty('lastDeniedAt');
+      });
+
+      it('sends no recovery marker when the PNG state remembers no refusal', async () => {
+        const random = vi.spyOn(Math, 'random').mockReturnValue(0.5);
+        onTestFinished(() => random.mockRestore());
+        const { events } = await runWithPngState(200);
+        expect(events.find(e => e.event === 'attachment_upload_async_succeeded')?.properties).not.toHaveProperty('recovered_from_state');
+      });
+
+      it('records which write a PermissionException refused in the PNG state', async () => {
+        const { property } = await runWithPngState(403, 200, 200, {
+          uploadBody: JSON.stringify({ statusCode: 403, message: 'com.atlassian.confluence.api.service.exceptions.api.PermissionException: User not permitted to create attachments for content: ContentId{id=12345}' }),
+        });
+        expect(property.value).toMatchObject({ state: 'upload_denied', lastDeniedKind: 'create' });
+        expect(property.value.lastDeniedAt).toEqual(expect.any(Number));
       });
 
       it('writes upload_denied after an authorized async upload rejection', async () => {
@@ -692,7 +984,7 @@ describe('forge-upload-attachment', () => {
     const JSON_BASE64 = Buffer.from(JSON.stringify({ version: 1, ccId: 'abc-uuid', dsl: 'A.method()' })).toString('base64');
     const jsonPayload = {
       pageId: '12345',
-      attachmentName: 'zenuml-abc-uuid.json',
+      attachmentName: 'zenuml-456.json',
       hash: 'snapshot-v1-cc3',
       versionNumber: 1,
       dataBase64: JSON_BASE64,
@@ -713,7 +1005,7 @@ describe('forge-upload-attachment', () => {
       const uploadInit = fetchMock.mock.calls[1][1];
       const file = (uploadInit.body as FormData).get('file') as File;
       expect(file.type).toBe('application/json');
-      expect(file.name).toBe('zenuml-abc-uuid.json');
+      expect(file.name).toBe('zenuml-456.json');
     });
 
     it('still accepts a legacy call with no contentType field (defaults to image/png)', async () => {

@@ -1,6 +1,7 @@
 // src/utils/analytics/trackAnalyticsEvent.ts
 
 import mixpanel, { MIXPANEL_RECORDER_SRC } from "./mixpanelClient";
+import { isBrowserAnalyticsMuted } from "./browserAnalyticsGate";
 import {
   getClientDomain,
   getSpaceKey,
@@ -15,6 +16,7 @@ import { startClarityReplay, type ClarityReplayResult, type ClarityReplaySurface
 import { decideSample, isStoppedInPreviewBuild } from "./eventSampling";
 import { roundSampleRate } from "@/lib/decemberEmergencySampling.js";
 import { normalizeProductType } from "./productType";
+import { currentAppPageArm } from "@/utils/appPageArm";
 import {
   isNovemberReplayBudgetActive,
   isOctoberReplayBudgetActive,
@@ -53,6 +55,11 @@ const DEMO_PAGE_TELEMETRY_TIMED_OUT = Symbol("demo_page_telemetry_timed_out");
 // hundred ms) so ordinary iframes keep their flag-driven replay, and well below
 // the point where an iframe is likely to be torn down.
 export const SESSION_REPLAY_CONFIG_TIMEOUT_MS = 3000;
+// The app's own page (Apps menu) and the admin Get Started page wait less:
+// their first events are the A/B test's denominator, sent in the first second
+// of a visit, and a visitor who leaves for Plan and usage within 3 s used to
+// take them along (2026-12-20). A late flag only costs that iframe its replay.
+export const APP_PAGE_REPLAY_CONFIG_TIMEOUT_MS = 500;
 const SESSION_REPLAY_CONFIG_TIMED_OUT = Symbol("session_replay_config_timed_out");
 const REPLAY_OFF = { percent: 0, source: "off" as const };
 // Distinct from REPLAY_OFF so session_replay_source separates "the flag said
@@ -64,14 +71,14 @@ const REPLAY_TIMEOUT = { percent: 0, source: "timeout" as const };
 // with source 'timeout', and the timer is
 // cleared on every path. If the real answer arrives after the timeout it is
 // ignored (no re-init), so replay for that iframe stays off.
-async function _resolveSessionReplayConfig(): Promise<{
+async function _resolveSessionReplayConfig(timeoutMs: number = SESSION_REPLAY_CONFIG_TIMEOUT_MS): Promise<{
   config: Awaited<ReturnType<typeof getSessionReplayConfig>>;
   timedOut: boolean;
 }> {
   try {
     const config = await withDeadline(
       getSessionReplayConfig(),
-      SESSION_REPLAY_CONFIG_TIMEOUT_MS,
+      timeoutMs,
       SESSION_REPLAY_CONFIG_TIMED_OUT,
     );
     if (config === SESSION_REPLAY_CONFIG_TIMED_OUT) {
@@ -148,14 +155,14 @@ function _fullscreenReplayConfig() {
   return { percent: 100, source: "fullscreen" as const };
 }
 
-// Events that always start a recording, whatever the baseline cohort decided.
+// Events that start a recording themselves, whatever the baseline cohort decided.
 //
 // `license_notice_shown`: the Full "No active license" notice (gated by the
 // `no-license-notice-enabled` Forge flag) and the Lite site-policy notice (per
-// site enforcement policy) are worth watching while we learn how users react.
-// Since 2026-11-17 this records once per browser per site per UTC day, not per
-// notice (_claimLicenseNoticeReplayOfDay below). Hardcoded rather than a new
-// Forge flag: the notice gates already scope who sees it.
+// site enforcement policy). It records at most once per browser per site per UTC
+// day, not per notice (_claimLicenseNoticeReplayOfDay below), and only for
+// LICENSE_NOTICE_REPLAY_RATE of those days. Hardcoded rather than a new Forge
+// flag: the notice gates already scope who sees it.
 const FORCED_REPLAY_SOURCES: Partial<
   Record<AnalyticsEventName, SessionReplayEventSource>
 > = {
@@ -166,16 +173,20 @@ const FORCED_REPLAY_SOURCES: Partial<
 
 // The license notice forces at most one replay per browser per site per UTC
 // day. The notice is mounted in every macro iframe, and each iframe has its own
-// Mixpanel instance, so a per-event force meant one recording per diagram view:
-// on 2026-11-16 one enforced Lite site produced 20,888 replays from 285 users
-// (15,440 notices), more than the whole 20,000/month quota in a day. The first
-// notice of the day still records, which is the evidence the force exists for.
+// Mixpanel instance, so a per-event force meant one recording per diagram view.
+// Only the first notice of the day can record.
 //
 // The day lives in localStorage, shared by every macro iframe of the app. Two
 // iframes claiming at the same instant can both win; that errs toward one
-// extra recording. A browser that cannot remember the day does not record:
+// extra draw. A browser that cannot remember the day does not record:
 // without the record every iframe would record again.
 const LICENSE_NOTICE_REPLAY_DAY_KEY = "zenuml.licenseNoticeReplayDay";
+
+// Share of those browser-site-days that record. There are enough recordings of
+// the notice, so the replay budget goes to feedback and authoring instead. The
+// draw happens once, after the day is claimed, so a day that loses stays without
+// a forced license-notice replay however many macro iframes show the notice.
+const LICENSE_NOTICE_REPLAY_RATE = 0.05;
 
 function _claimLicenseNoticeReplayOfDay(): boolean {
   try {
@@ -226,8 +237,13 @@ function _startExplicitReplay(
 ): Partial<ExplicitReplayProperties> {
   const forcedSource = _forcedReplaySource(eventName, callerProps);
   if (forcedSource) {
-    if (forcedSource === "license_notice" && !_claimLicenseNoticeReplayOfDay()) {
-      return { session_replay_start_call_outcome: "skipped_daily_cap" };
+    if (forcedSource === "license_notice") {
+      if (!_claimLicenseNoticeReplayOfDay()) {
+        return { session_replay_start_call_outcome: "skipped_daily_cap" };
+      }
+      if (Math.random() >= LICENSE_NOTICE_REPLAY_RATE) {
+        return { session_replay_start_call_outcome: "skipped_sampled" };
+      }
     }
     try {
       mixpanel.start_session_recording();
@@ -300,7 +316,36 @@ function _startExplicitReplay(
   }
 }
 
+// mixpanel-browser sends its queued batch with sendBeacon when the document
+// turns hidden, and on `pagehide` only when the page goes into the back/forward
+// cache (ev.persisted). A Forge iframe that Confluence removes (the user opens
+// another page or app) can unload without either, and its last ~5 s of queued
+// events stayed in localStorage until that iframe origin loaded again. Flush on
+// every pagehide too. Best-effort: the batcher is internal API, so any shape
+// change makes this a no-op rather than an error.
+let _pageHideFlushInstalled = false;
+function _flushQueueOnPageHide(): void {
+  if (_pageHideFlushInstalled || typeof window === "undefined") return;
+  _pageHideFlushInstalled = true;
+  const flush = () => {
+    try {
+      (mixpanel as any).request_batchers?.events?.flush?.({ unloading: true });
+    } catch {
+      // telemetry only
+    }
+  };
+  window.addEventListener("pagehide", flush);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") flush();
+  });
+}
+
+const _isMuted = () => isBrowserAnalyticsMuted(forgeGlobal.forgeContext?.environmentType);
+
 function _initMixpanel(): Promise<void> {
+  // No init, so no session recording either. Not memoized: the Forge context
+  // may still be resolving.
+  if (_isMuted()) return Promise.resolve();
   if (!_initPromise) {
     const startedAt = performance.now();
     _initPromise = (async () => {
@@ -339,6 +384,8 @@ function _initMixpanel(): Promise<void> {
       const forgeContext = forgeGlobal.forgeContext as any;
       const moduleKey = forgeContext?.moduleKey;
       const isPageBanner = moduleKey === "zenuml-page-banner";
+      const isGallery = import.meta.env.PRODUCT_TYPE === "lite" && moduleKey === "zenuml-diagram-gallery-page";
+      const isWelcomeModal = import.meta.env.PRODUCT_TYPE === "lite" && forgeContext?.extension?.modal?.macroMode === "lite-welcome";
       const isPlanUsagePage = moduleKey === "zenuml-plan-usage-page";
       const isFullscreen =
         forgeContext?.extension?.modal?.macroMode === "fullscreen";
@@ -346,6 +393,11 @@ function _initMixpanel(): Promise<void> {
         forgeContext?.extension?.modal?.macroMode === "title-draft";
       const isFeedbackDialog =
         forgeContext?.extension?.modal?.macroMode === "feedback";
+      const extensionType = forgeContext?.extension?.type;
+      const isAppPage =
+        (extensionType === "confluence:globalPage" && !isPlanUsagePage) ||
+        extensionType === "confluence:globalSettings";
+      const replayTimeoutMs = isAppPage ? APP_PAGE_REPLAY_CONFIG_TIMEOUT_MS : SESSION_REPLAY_CONFIG_TIMEOUT_MS;
       let replayConfigTimedOut = false;
       // NOTE (#707): this short-circuit runs before _resolveSessionReplayConfig,
       // so the bounded flag wait below is inactive while the October budget
@@ -361,13 +413,13 @@ function _initMixpanel(): Promise<void> {
         ? { percent: 100, source: "feedback_dialog" as const }
         : isOctoberReplayBudgetActive()
         ? { percent: 0, source: "off" as const }
-        : isPageBanner
+        : isPageBanner || isGallery || isWelcomeModal
         ? { percent: 0, source: "off" as const }
         : isPlanUsagePage
         ? { percent: 100, source: "plan_usage_page" as const }
         : isFullscreen
         ? _fullscreenReplayConfig()
-        : await _resolveSessionReplayConfig().then((resolved) => {
+        : await _resolveSessionReplayConfig(replayTimeoutMs).then((resolved) => {
             replayConfigTimedOut = resolved.timedOut;
             return resolved.config;
           });
@@ -378,6 +430,19 @@ function _initMixpanel(): Promise<void> {
         autocapture: false,
         persistence: "localStorage",
         ignore_dnt: true,
+        // SDK enrichment runs after track(), including on native banner close.
+        hooks: import.meta.env.PRODUCT_TYPE === "lite" ? {
+          before_send_events(payload) {
+            if (payload.event.startsWith('welcome_')) {
+              for (const key of Object.keys(payload.properties)) {
+                if (/^\$(current_url|(?:initial_)?referr(?:er|ing_domain)|pathname|host)$/.test(key)) {
+                  delete payload.properties[key];
+                }
+              }
+            }
+            return payload;
+          },
+        } : {},
         record_sessions_percent: percent,
         // Replay console + network telemetry. Console is the SDK default (kept
         // explicit; see docs/superpowers/specs/2026-08-21-authoring-session-replay-design.md
@@ -392,7 +457,12 @@ function _initMixpanel(): Promise<void> {
         // starts (see mixpanelClient.ts).
         recorder_src: MIXPANEL_RECORDER_SRC,
       });
+      // Remove replay fields persisted by earlier builds before the first event.
+      mixpanel.unregister("clarity_replay_outcome");
+      mixpanel.unregister("clarity_session_id");
+      mixpanel.unregister("clarity_replay_url");
       mixpanel.register({ analytics_init_ms: performance.now() - startedAt });
+      _flushQueueOnPageHide();
       // Stamp every event with the resolved rate + why, so the throttle and
       // targeting can be confirmed live in Mixpanel.
       mixpanel.register({
@@ -415,7 +485,7 @@ function _initMixpanel(): Promise<void> {
           surface: "iframe_bootstrap",
           module_key: moduleKey,
           reason: "session_replay_config_timeout",
-          timeout_ms: SESSION_REPLAY_CONFIG_TIMEOUT_MS,
+          timeout_ms: replayTimeoutMs,
         });
       }
     })();
@@ -492,9 +562,9 @@ async function _getMacroUuid(): Promise<string> {
   }
 }
 
-function _identify() {
+function _identify(authoritativeId?: string) {
   if (_identified) return;
-  const id = _getCurrentUserAccountId();
+  const id = authoritativeId ?? _getCurrentUserAccountId();
   // Never identify as the placeholder. It is one constant shared by every user,
   // so identifying with it permanently pins the event to a single bogus profile
   // — the events cannot be merged into the real user later, because that id is
@@ -601,6 +671,18 @@ interface TrackTransportOptions {
   send_immediately: true;
 }
 
+// The app page A/B half of this site (utils/appPageExperiment.ts), on every
+// Lite and Full event, so conversions that happen elsewhere (a macro created
+// in the editor, a Bundle checkout) split by the half too. A pure function of
+// the cloudId: no lookup, and the same on every iframe of the site.
+function appPageArmProps(callerProps: AnalyticsProperties): Pick<AnalyticsProperties, "app_page_arm"> {
+  if (callerProps.app_page_arm) return { app_page_arm: callerProps.app_page_arm };
+  const product = normalizeProductType(import.meta.env.PRODUCT_TYPE);
+  if (product !== "lite" && product !== "full") return {};
+  const arm = currentAppPageArm();
+  return arm ? { app_page_arm: arm } : {};
+}
+
 export async function _awaitableTrackAnalyticsEvent(
   eventName: AnalyticsEventName,
   callerProps: AnalyticsProperties,
@@ -610,12 +692,13 @@ export async function _awaitableTrackAnalyticsEvent(
     // Volume sampling first: a dropped event must not pay the init cost — the
     // first tracked event per iframe otherwise triggers a Forge-bridge round
     // trip (session-replay flag) inside _initMixpanel.
-    if (isStoppedInPreviewBuild(eventName)) return;
+    if (isStoppedInPreviewBuild(eventName) || _isMuted()) return;
     const sample = decideSample(eventName);
     if (!sample.keep) return;
 
     await _initMixpanel();
-    _identify();
+    const isWelcome = import.meta.env.PRODUCT_TYPE === "lite" && callerProps.feature_area === "lite_welcome";
+    _identify(isWelcome ? callerProps.user_account_id : undefined);
     const explicitReplayProperties = _startExplicitReplay(
       eventName,
       callerProps
@@ -640,17 +723,19 @@ export async function _awaitableTrackAnalyticsEvent(
         callerProps.confluence_space ?? getSpaceKey() ?? "unknown_space",
       macro_uuid: callerProps.macro_uuid ?? (await _getMacroUuid()),
       product_type: callerProps.product_type ?? normalizeProductType(import.meta.env.PRODUCT_TYPE),
+      ...appPageArmProps(callerProps),
       environment_type:
         callerProps.environment_type ??
         forgeGlobal.forgeContext?.environmentType ??
         "unknown_environment_type",
       app_version: callerProps.app_version ?? import.meta.env.VITE_APP_VERSION,
       app_commit: callerProps.app_commit ?? import.meta.env.VITE_APP_COMMIT,
-      page_id: callerProps.page_id ?? contentIds.page_id,
-      content_id: callerProps.content_id ?? contentIds.custom_content_id,
-      custom_content_id:
-        callerProps.custom_content_id ?? contentIds.custom_content_id,
-      attachment_name: callerProps.attachment_name ?? contentIds.attachment_name,
+      ...(!isWelcome ? {
+        page_id: callerProps.page_id ?? contentIds.page_id,
+        content_id: callerProps.content_id ?? contentIds.custom_content_id,
+        custom_content_id: callerProps.custom_content_id ?? contentIds.custom_content_id,
+        attachment_name: callerProps.attachment_name ?? contentIds.attachment_name,
+      } : {}),
       ...(await _getSpaceAdminTelemetry(eventName)),
       ...(await _getDemoPageTelemetry(eventName)),
       ...explicitReplayProperties,
@@ -667,24 +752,24 @@ export async function _awaitableTrackAnalyticsEvent(
 }
 
 function _registerClarityOutcome({ outcome, sessionId, replayUrl }: ClarityReplayResult): void {
-  // Super-properties persist per origin, so ids from another iframe's
-  // recording would otherwise ride on this iframe's events.
-  if (!sessionId) mixpanel.unregister("clarity_session_id");
-  if (!replayUrl) mixpanel.unregister("clarity_replay_url");
+  const iframeOnly = { persistent: false };
+  if (!sessionId) mixpanel.unregister("clarity_session_id", iframeOnly);
+  if (!replayUrl) mixpanel.unregister("clarity_replay_url", iframeOnly);
   mixpanel.register({
     clarity_replay_outcome: outcome,
     ...(sessionId ? { clarity_session_id: sessionId } : {}),
     ...(replayUrl ? { clarity_replay_url: replayUrl } : {}),
-  });
+  }, iframeOnly);
 }
 
 /**
  * Asks for a Clarity recording of an iframe that is not recorded by default
- * (the insert-hint page banner). Same flag and geo gates; never throws.
+ * (the insert hint or Lite welcome). Same flag and geo gates; never throws.
  */
-export function startClarityReplayFor(surface: ClarityReplaySurface): void {
-  void startClarityReplay({ surface })
+export function startClarityReplayFor(surface: ClarityReplaySurface, signal?: AbortSignal): void {
+  void startClarityReplay({ surface, signal })
     .then(async (result) => {
+      if (_isMuted()) return;
       await _initMixpanel();
       _registerClarityOutcome(result);
     })
@@ -786,6 +871,7 @@ export async function registerAnalyticsSuperProperties(
   properties: Pick<AnalyticsProperties, "feedback_token" | "viewer_replay_id">
 ): Promise<void> {
   try {
+    if (_isMuted()) return;
     await _initMixpanel();
     mixpanel.register(properties);
   } catch (e) {
@@ -795,6 +881,7 @@ export async function registerAnalyticsSuperProperties(
 
 export function _resetForTesting(): void {
   _initPromise = null;
+  _pageHideFlushInstalled = false;
   _identified = false;
   _authoringReplayDraw = null;
   _firstAuthoringReplayStarted = false;

@@ -6,7 +6,7 @@ extra sampling is in force from the production release of PR #1401 (on or after
 2026-12-04) to 2027-01-01T00:00Z. Before the release day nothing changes.
 
 Rules for a report that spans the boundary:
-- totals: sum 1/sample_rate per event (WEIGHT_JS / weight()), never raw rows;
+- totals: sum 1/sample_rate per event (weight()), never raw rows;
 - exact user counts and per-macro coverage after the boundary are not comparable
   with before: cohort-sampled events (macro_viewed, page_editor_opened) carry
   only 10% of users, and the rest of the sampled events lose users at random;
@@ -38,15 +38,8 @@ OCCURRENCE_SAMPLED = {
 }
 AFFECTED = COHORT_SAMPLED | OCCURRENCE_SAMPLED
 
-# JQL reducer body: weight of one event. Use with mixpanel.reducer.sum(...).
-WEIGHT_JS = (
-    "function(e){var r=Number(e.properties.sample_rate);"
-    "return r>0&&r<=1?1/r:1;}"
-)
-
-
 def weight(props: dict) -> float:
-    """Python twin of WEIGHT_JS."""
+    """1 / sample_rate, or 1 when the rate is absent or not in (0, 1]."""
     try:
         r = float(props.get("sample_rate"))
     except (TypeError, ValueError):

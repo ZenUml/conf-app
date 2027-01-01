@@ -107,7 +107,7 @@ def auth_header():
         missing = "MIXPANEL_SA_USER" if not user else "MIXPANEL_SA_SECRET"
         raise SystemExit(f"{missing} is not set (the other half of the Mixpanel service account is).")
     else:
-        # Local run: mp_query finds a service account in .env.mixpanel, then the legacy API secret.
+        # Local run: mp_query finds a service account in .env.mixpanel.
         sys.path.insert(0, os.path.join(REPO_ROOT, ".claude/skills/mixpanel/scripts"))
         from mp_query import request_auth  # noqa: E402
         return request_auth()[0]

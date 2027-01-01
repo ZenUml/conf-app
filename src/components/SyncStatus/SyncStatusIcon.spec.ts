@@ -14,7 +14,17 @@ describe('SyncStatusIcon', () => {
     expect(icon.classes()).toContain('sync-status--not-synced');
     await icon.trigger('mouseenter');
     expect(w.find('.sync-status-tip-title').text()).toBe('Not synced yet');
-    expect(w.find('.sync-status-tip-body').text()).toBe('This diagram is saved in this browser. Will retry later.');
+    expect(w.find('.sync-status-tip-body').text()).toBe('Only you can see this diagram. It is saved in this browser. Will retry later.');
+  });
+
+  it('gives a focused keyboard user and a screen reader the Failed text for a new diagram', async () => {
+    const w = mount(SyncStatusIcon, { props: { status: { state: 'failed', operation: 'create' } } });
+    const icon = w.find('[data-testid="sync-status-icon"]');
+    const body = 'Only you can see this diagram. Ask a space admin for the "Add attachments" permission, then open this page again in this browser.';
+    expect(icon.attributes('tabindex')).toBe('0');
+    expect(icon.attributes('aria-label')).toBe(`Not synced. ${body}`);
+    await icon.trigger('focus');
+    expect(w.find('.sync-status-tip-body').text()).toBe(body);
   });
 
   it('shows the rotating sync icon while syncing', () => {

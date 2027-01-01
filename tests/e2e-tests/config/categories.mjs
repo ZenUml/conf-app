@@ -200,6 +200,22 @@ export const CATEGORIES = [
     ]
   },
   {
+    "id": "document-export",
+    "description": "Confluence PDF / Word / email export of a diagram (adfExport). Verifies a diagram with no PNG exports a placeholder, not an error; a diagram whose PNG backup exists exports the image.",
+    "variants": [
+      "lite"
+    ],
+    "dependencies": [],
+    "positive_examples": [
+      "render/document-export.spec.ts",
+      "a diagram with no PNG exports a placeholder, not an error",
+      "a diagram whose PNG backup exists exports the image"
+    ],
+    "negative_examples": [
+      "Changes confined to the in-app Export PNG dialog, which downloads a PNG and does not go through adfExport."
+    ]
+  },
+  {
     "id": "draft-only-binding-fork",
     "description": "REGRESSION #169 \u2014 draft-only binding updates in place (no fork). Verifies edit-via-modal of a draft-only-bound macro closes cleanly and does not fork.",
     "variants": [
@@ -738,7 +754,7 @@ export const CATEGORIES = [
   },
   {
     "id": "sequence-create",
-    "description": "Sequence \u2014 Create flow. Verifies sequence-create:0 \u2014 macro is findable in the element browser; sequence-create:1 \u2014 modal opens at fullscreen viewport (header 70px); sequence-create:2 \u2014 Sequence tab selected by default with sample code; sequence-create:3 \u2014 Mermaid tab switches editor mode; sequence-create:4 \u2014 PlantUML tab switches editor mode; dirty draft persistence after header close and reopen.",
+    "description": "Sequence \u2014 Create flow. Verifies sequence-create:0 \u2014 macro is findable in the element browser; sequence-create:1 \u2014 modal opens at fullscreen viewport (header 70px); sequence-create:2 \u2014 Mermaid tab selected by default with sample code; sequence-create:2b \u2014 remembered Sequence tab is selected with sample code; sequence-create:3 \u2014 Mermaid tab switches editor mode; sequence-create:4 \u2014 PlantUML tab switches editor mode; dirty draft persistence after header close and reopen.",
     "variants": [
       "lite",
       "full",
@@ -751,7 +767,8 @@ export const CATEGORIES = [
       "fullscreen/sequence-create.spec.ts",
       "sequence-create:0 \u2014 macro is findable in the element browser",
       "sequence-create:1 \u2014 modal opens at fullscreen viewport (header 70px)",
-      "sequence-create:2 \u2014 Sequence tab selected by default with sample code",
+      "sequence-create:2 \u2014 Mermaid tab selected by default with sample code",
+      "sequence-create:2b \u2014 remembered Sequence tab is selected with sample code",
       "sequence-create:3 \u2014 Mermaid tab switches editor mode",
       "sequence-create:4 \u2014 PlantUML tab switches editor mode",
       "sequence-create:5 \u2014 Publish stays disabled while the title is empty (AI title unavailable)",
@@ -862,7 +879,7 @@ export const CATEGORIES = [
   },
   {
     "id": "viewer-actions",
-    "description": "Viewer toolbar actions. Verifies viewer-actions:0 \u2014 Sequence Fullscreen opens fullscreen viewer modal; viewer-actions:1 \u2014 Sequence Export opens an export UI; viewer-actions:2 \u2014 Sequence Copy Code puts source on clipboard; viewer-actions:3 \u2014 Sequence Versions logs version metadata; viewer-actions:4 \u2014 Graph Fullscreen opens fullscreen viewer modal.",
+    "description": "Viewer toolbar actions. Verifies viewer-actions:0 \u2014 Sequence Fullscreen opens fullscreen viewer modal; viewer-actions:1 \u2014 Sequence Export opens an export UI; viewer-actions:2 \u2014 Sequence Copy Code puts source on clipboard; viewer-actions:3 \u2014 Sequence version history offers Code and starts with View changes off; viewer-actions:4 \u2014 Graph Fullscreen opens fullscreen viewer modal.",
     "variants": [
       "lite",
       "full",
@@ -876,7 +893,7 @@ export const CATEGORIES = [
       "viewer-actions:0 \u2014 Sequence Fullscreen opens fullscreen viewer modal",
       "viewer-actions:1 \u2014 Sequence Export opens an export UI",
       "viewer-actions:2 \u2014 Sequence Copy Code puts source on clipboard",
-      "viewer-actions:3 \u2014 Sequence Versions logs version metadata",
+      "viewer-actions:3 \u2014 Sequence version history offers Code and starts with View changes off",
       "viewer-actions:4 \u2014 Graph Fullscreen opens fullscreen viewer modal",
       "viewer-actions:5 \u2014 Graph Export opens the shared Export PNG modal"
     ],

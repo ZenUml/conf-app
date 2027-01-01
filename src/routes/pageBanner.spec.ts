@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { decidePageBanner, handlePageBannerRoute, maybeHandleCsatReply, maybeHandleTargetedSurvey } from './pageBanner'
+import { decidePageBanner, resolvePageBanner, handlePageBannerRoute, maybeHandleCsatReply, maybeHandleTargetedSurvey } from './pageBanner'
 import globals from '@/model/globals'
 import { callRemote } from '@/utils/requestUtil'
 import { shouldShowPaywallBanner, deriveWarningBannerIdentity } from '@/utils/paywall/warningBanner'
@@ -73,6 +73,7 @@ beforeEach(() => {
   insertHint.mockReturnValue(false)
 })
 
+// Timing, counting and display are covered end to end in csatReplyNotice.spec.ts.
 describe('return CSAT banner', () => {
   const remote = vi.mocked(callRemote);
   const initialize = vi.mocked(globals.apWrapper.initializeContext);
@@ -85,62 +86,33 @@ describe('return CSAT banner', () => {
     remote.mockReset().mockResolvedValue({ pending: false });
   });
 
-  it('mounts the claimed reply ahead of the rating with only GET and PUT', async () => {
-    remote.mockResolvedValueOnce({ pending: true }).mockResolvedValueOnce({ followup: candidate });
-
-    expect(await maybeHandleCsatReply('csat')).toBe(true);
-    expect(createdWith).toEqual({ replyNotice: candidate });
+  it('mounts the reply ahead of the rating from one read-only lookup', async () => {
+    remote.mockResolvedValueOnce({ pending: true, followup: candidate });
+    expect((await maybeHandleCsatReply('csat')).shown).toBe(true);
+    expect(createdWith).toEqual({ replyNotice: candidate, replyWaitMs: expect.any(Number) });
     expect(mountSpy).toHaveBeenCalledOnce();
-    expect(remote.mock.calls.map(([, method]) => method)).toEqual(['GET', 'PUT']);
+    expect(remote.mock.calls).toEqual([['/api/csat-followup', 'GET']]);
   });
 
-  it('does not consume the return prompt ahead of a higher-priority banner', async () => {
-    expect(await maybeHandleCsatReply('team-share')).toBe(false);
+  it.each(['paywall', 'paywall-admin', 'team-share'] as const)('does not look up a reply under %s', async choice => {
+    const reply = await maybeHandleCsatReply(choice);
+    expect(reply.shown).toBe(false);
+    expect(await reply.showLate()).toBe(false);
     expect(remote).not.toHaveBeenCalled();
   });
 
-  it('leaves the slot available when there is no return prompt', async () => {
-    expect(await maybeHandleCsatReply('none')).toBe(false);
+  it('leaves the slot available when there is no reply', async () => {
+    const reply = await maybeHandleCsatReply('none');
+    expect(reply.shown).toBe(false);
+    expect(await reply.showLate()).toBe(false);
     expect(mountSpy).not.toHaveBeenCalled();
   });
 
-  it('leaves the slot available at the deadline when the claim request hangs', async () => {
-    vi.useFakeTimers();
-    try {
-      let finishPut!: (response: unknown) => void;
-      const put = new Promise(resolve => { finishPut = resolve; });
-      remote.mockResolvedValueOnce({ pending: true }).mockReturnValueOnce(put);
-      const claim = maybeHandleCsatReply('csat');
-      await vi.advanceTimersByTimeAsync(1500);
-      expect(remote).toHaveBeenCalledWith('/api/csat-followup', 'PUT', {});
-      const stillWaiting = Symbol('claim still pending');
-      expect(await Promise.race([claim, Promise.resolve(stillWaiting)])).toBe(false);
-      finishPut({ followup: candidate });
-      await vi.advanceTimersByTimeAsync(0);
-      expect(mountSpy).not.toHaveBeenCalled();
-      expect(remote).toHaveBeenCalledTimes(2);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('lets the server reject a reply resolved while the banner initializes', async () => {
-    let resolved = false;
-    initialize.mockImplementationOnce(async () => { resolved = true; });
-    remote.mockImplementation(async (_url, method) =>
-      method === 'GET' ? { pending: true } : { followup: resolved ? null : candidate });
-    expect(await maybeHandleCsatReply('csat')).toBe(false);
+  it('leaves the slot available when the notice cannot be prepared', async () => {
+    remote.mockResolvedValueOnce({ pending: true, followup: candidate });
+    initialize.mockRejectedValueOnce(new Error('context failed'));
+    expect((await maybeHandleCsatReply('csat')).shown).toBe(false);
     expect(mountSpy).not.toHaveBeenCalled();
-  });
-
-  it('skips mounting the claimed reply when navigation removes the banner container', async () => {
-    remote.mockResolvedValueOnce({ pending: true }).mockImplementationOnce(async () => {
-      document.getElementById('app')?.remove();
-      return { followup: candidate };
-    });
-    expect(await maybeHandleCsatReply('csat')).toBe(false);
-    expect(mountSpy).not.toHaveBeenCalled();
-    expect(remote).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -326,14 +298,34 @@ describe('page-banner targeted survey fallback', () => {
 
   it.each(['lite', 'full'])('mounts the fallback in %s after existing banners decline', async (product) => {
     expect(decidePageBanner()).toBe('none')
-    expect(await maybeHandleTargetedSurvey(product)).toBe(true)
+    vi.stubEnv('PRODUCT_TYPE', product)
+    const report = vi.fn(() => false as const)
+    expect(await maybeHandleTargetedSurvey(undefined, report)).toBe('survey')
+    vi.unstubAllEnvs()
+    expect(report).toHaveBeenCalledExactlyOnceWith('targeted_survey_priority')
+    expect(report.mock.invocationCallOrder[0]).toBeGreaterThan(mountSpy.mock.invocationCallOrder[0])
     expect(loadSurvey).toHaveBeenCalledOnce()
     expect(mountSpy).toHaveBeenCalledOnce()
     expect(createdWith).toMatchObject({ terminalKey: 'synthetic-key' })
   })
 
+  it('reports a rejected survey mount before closing the existing slot', async () => {
+    vi.stubEnv('PRODUCT_TYPE', 'lite')
+    try {
+      const report = vi.fn(() => false as const)
+      mountSpy.mockImplementationOnce(() => { throw new Error('mount failed') })
+      expect(await maybeHandleTargetedSurvey(undefined, report)).toBe('survey')
+      expect(report).toHaveBeenCalledExactlyOnceWith('banner_route_failed')
+      expect(report.mock.invocationCallOrder[0]).toBeLessThan(viewClose.mock.invocationCallOrder[0])
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('never loads it in Diagramly', async () => {
-    expect(await maybeHandleTargetedSurvey('diagramly')).toBe(false)
+    vi.stubEnv('PRODUCT_TYPE', 'diagramly')
+    expect(await maybeHandleTargetedSurvey()).toBeUndefined()
+    vi.unstubAllEnvs()
     expect(loadSurvey).not.toHaveBeenCalled()
   })
 })
@@ -357,7 +349,7 @@ describe('handlePageBannerRoute — paywall audiences', () => {
 
   it('mounts the author banner without space-admin props', async () => {
     await expect(handlePageBannerRoute('paywall')).resolves.toBe('paywall')
-    expect(createdWith).toBeUndefined()
+    expect(createdWith).toEqual({ confirmedSpaceKey: undefined })
   })
 
   it('tells the unplaced banner which store admitted it', async () => {
@@ -428,5 +420,95 @@ describe('"What\'s new" — lowest-priority page-banner slot', () => {
     await expect(handlePageBannerRoute('whats-new')).resolves.toBe('none')
     expect(mountSpy).not.toHaveBeenCalled()
     expect(viewClose).toHaveBeenCalledOnce()
+  })
+})
+
+
+describe('server-confirmed page banner', () => {
+  beforeEach(() => {
+    identity.mockReturnValue(IDENTITY)
+    paywall.mockReturnValue(true)
+    csat.mockReturnValue(true)
+    csatSuppressed.mockReturnValue(false)
+    vi.mocked(callRemote).mockReset()
+  })
+
+  it('rechecks on each page load and preserves the next eligible banner', async () => {
+    vi.mocked(callRemote)
+      .mockResolvedValueOnce({ isPaid: false, decisionKnown: true, paywallExempt: false })
+      .mockResolvedValueOnce({ isPaid: false, decisionKnown: true, paywallExempt: true })
+    expect(await resolvePageBanner()).toEqual({ choice: 'paywall', confirmedSpaceKey: 'ENG' })
+    expect(await resolvePageBanner()).toEqual({ choice: 'csat', confirmedSpaceKey: undefined })
+    expect(callRemote).toHaveBeenCalledTimes(2)
+  })
+
+  const UNPAID = { isPaid: false, decisionKnown: true, paywallExempt: false }
+  /** Decide the slot when the answer takes `ms`; `mountSpy` tells what was drawn meanwhile. */
+  async function decideAfter(ms: number, answer: () => unknown) {
+    vi.useFakeTimers()
+    try {
+      vi.mocked(callRemote).mockImplementationOnce(() => new Promise((resolve, reject) => {
+        setTimeout(() => { try { resolve(answer()) } catch (e) { reject(e) } }, ms)
+      }))
+      let settled = false
+      const banner = resolvePageBanner().finally(() => { settled = true })
+      if (ms > 0) {
+        await vi.advanceTimersByTimeAsync(ms - 1)
+        expect(settled).toBe(false)
+      }
+      await vi.advanceTimersByTimeAsync(1)
+      return await banner
+    } finally {
+      vi.useRealTimers()
+    }
+  }
+
+  it.each([0, 1200, 2000, 5000])('shows the warning when the correct answer takes %i ms', async (ms) => {
+    expect(await decideAfter(ms, () => UNPAID)).toEqual({ choice: 'paywall', confirmedSpaceKey: 'ENG' })
+  })
+
+  describe.each([0, 1200, 2000, 5000])('never warns after %i ms', (ms) => {
+    it.each([
+      ['a paid space', { ...UNPAID, isPaid: true, source: 'space_license' }],
+      ['a paid user', { ...UNPAID, isPaid: true, source: 'user_license' }],
+      ['a site on a Full or Diagramly trial', { ...UNPAID, isPaid: true, source: 'paid_rail' }],
+      ['an exempt site', { ...UNPAID, paywallExempt: true }],
+      ['a site whose exemption is unknown', { ...UNPAID, paywallExempt: undefined }],
+      ['an incomplete decision', { ...UNPAID, decisionKnown: false }],
+      ['an error body', { ...UNPAID, error: 'internal_error' }],
+      ['an empty answer', null],
+    ])('%s', async (_name, answer) => {
+      expect(await decideAfter(ms, () => answer)).toMatchObject({ choice: 'csat', confirmedSpaceKey: undefined })
+    })
+
+    it('a failed request', async () => {
+      const failed = () => { throw new Error('offline') }
+      expect(await decideAfter(ms, failed)).toMatchObject({ choice: 'csat', confirmedSpaceKey: undefined })
+    })
+  })
+
+  it('gives the slot away once when no answer comes, and a later answer does not take it back', async () => {
+    document.body.innerHTML = '<div id="app"></div>'
+    mountSpy.mockReset()
+    vi.useFakeTimers()
+    try {
+      let answer!: (value: unknown) => void
+      vi.mocked(callRemote).mockReturnValueOnce(new Promise(resolve => { answer = resolve }))
+      const pending = resolvePageBanner()
+      await vi.advanceTimersByTimeAsync(9_999)
+      expect(mountSpy).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      const { choice, confirmedSpaceKey } = await pending
+      expect(choice).toBe('csat')
+      await handlePageBannerRoute('csat', Date.now(), confirmedSpaceKey)
+      expect(mountSpy).toHaveBeenCalledOnce()
+
+      // The user may be writing feedback now: the warning waits for the next load.
+      answer(UNPAID)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(mountSpy).toHaveBeenCalledOnce()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

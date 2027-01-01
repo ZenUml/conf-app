@@ -1,0 +1,6 @@
+{
+  "other-site-evidence": "another site viewed a diagram with this content ID in this app",
+  "cloudid-unproven": "migration 0023 may have filled the cloudId from the content ID alone",
+  "version-unproven": "the version stored first does not have the creation time of the diagram, so the first save may be of another site",
+  "batch-indexed": "a batch run chose the diagram by its space number, which other sites use too"
+}

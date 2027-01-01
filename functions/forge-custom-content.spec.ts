@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // Mock the Confluence + DB utility imports so onRequest can be exercised
@@ -10,7 +12,7 @@ vi.mock('./utils/confluenceUtils', () => ({
     pageId: 'page-1',
     title: 'Test',
     body: { raw: { value: '{}' } },
-    version: { number: 2, message: '', minorEdit: false },
+    version: { number: 2, message: '', minorEdit: false, authorId: 'user-1', createdAt: '2026-05-24T00:00:00.000Z' },
     authorId: 'user-1',
     createdAt: '2026-05-23T00:00:00.000Z',
     status: 'current',
@@ -24,7 +26,10 @@ vi.mock('./utils/sentry', () => ({
 }));
 
 import { onRequest } from './forge-custom-content';
+import { isHistoricalContributor } from './diagram-impact/repository';
 import { getCustomContentFromConfluenceForForge } from './utils/confluenceUtils';
+
+const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite');
 
 type PreparedCall = { sql: string; binds: unknown[] };
 
@@ -317,7 +322,7 @@ describe('save no longer writes ArchitectureTokenOccurrence', () => {
       pageId: 'page-1',
       title: 'Test',
       body: { raw: { value: JSON.stringify({ diagramType: 'mermaid', mermaidCode: 'sequenceDiagram\n  participant A\n  A->>A: x' }) } },
-      version: { number: 7, message: '', minorEdit: false },
+      version: { number: 7, message: '', minorEdit: false, authorId: 'user-1', createdAt: '2026-09-03T00:00:00.000Z' },
       authorId: 'user-1',
       createdAt: '2026-09-02T00:00:00.000Z',
       status: 'current',
@@ -349,5 +354,163 @@ describe('forge-custom-content viewer without a user credential', () => {
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({ error: 'no_user_credential' });
     expect(getCustomContentFromConfluenceForForge).not.toHaveBeenCalled();
+  });
+});
+
+// Confluence returns two authors and two dates: `authorId` and `createdAt` are
+// about the diagram, `version.authorId` and `version.createdAt` about this save.
+// Each mirrored version records its own save.
+describe('who saved each mirrored version, and when', () => {
+  function makeSqliteD1() {
+    const sqlite = new DatabaseSync(':memory:');
+    sqlite.exec(readFileSync('functions/migrations/0004_add-custom-content.sql', 'utf8'));
+    sqlite.exec('ALTER TABLE CustomContent ADD COLUMN cloudId TEXT');
+    sqlite.exec(readFileSync('functions/migrations/0053_saved_cloud_id.sql', 'utf8'));
+    const prepare = (sql: string) => ({
+      bind: (...values: any[]) => ({
+        first: async () => sqlite.prepare(sql).get(...values) ?? null,
+        all: async () => ({ results: sqlite.prepare(sql).all(...values) }),
+        run: async () => ({ meta: { changes: Number(sqlite.prepare(sql).run(...values).changes) } }),
+      }),
+    });
+    return { sqlite, DB: { prepare } as unknown as D1Database };
+  }
+
+  async function save(DB: D1Database, number: number, savedBy: string, site = 'c1d-1', diagram: Record<string, unknown> = {}) {
+    vi.mocked(getCustomContentFromConfluenceForForge).mockResolvedValueOnce({
+      id: 'cc-1', type: 'zenuml-content-sequence', spaceId: 'space-1', pageId: 'page-1', title: 'Test',
+      body: { raw: { value: '{}' } },
+      authorId: 'alice', createdAt: '2026-12-01T00:00:00.000Z', status: 'current',
+      version: { number, message: '', minorEdit: false, authorId: savedBy, createdAt: `2026-12-0${number}T00:00:00.000Z` },
+      ...diagram,
+    });
+    const data = { forgeContext: { ...FORGE_DATA.forgeContext, apiBaseUrl: `https://api.atlassian.com/ex/confluence/${site}` } };
+    const res = await onRequest({ request: makeRequest({ contentId: 'cc-1' }), env: { DB }, data } as any);
+    expect(res.status).toBe(200);
+  }
+
+  it('records the person who saved the version, not the person who made the diagram', async () => {
+    const { sqlite, DB } = makeSqliteD1();
+    await save(DB, 1, 'alice');
+    await save(DB, 2, 'bob');
+    await save(DB, 3, 'alice');
+
+    const rows = sqlite.prepare('SELECT versionNumber, authorId FROM CustomContentVersion ORDER BY versionNumber').all();
+    expect(rows.map((r) => [r.versionNumber, r.authorId])).toEqual([[1, 'alice'], [2, 'bob'], [3, 'alice']]);
+
+    // Bob is neither the creator nor the latest saver, so only the mirror can
+    // tell the view count that he is a contributor.
+    const scope = { cloudId: 'c1d-1', forgeAppId: 'app-1', customContentId: 'cc-1' };
+    expect(await isHistoricalContributor(DB, { ...scope, accountId: 'bob' })).toBe(true);
+    expect(await isHistoricalContributor(DB, { ...scope, accountId: 'carol' })).toBe(false);
+  });
+
+  it('records when the version was saved, and keeps the diagram creation date on the diagram', async () => {
+    const { sqlite, DB } = makeSqliteD1();
+    await save(DB, 1, 'alice');
+    await save(DB, 2, 'bob');
+    await save(DB, 3, 'alice');
+
+    const rows = sqlite.prepare('SELECT versionNumber, createdAt FROM CustomContentVersion ORDER BY versionNumber').all();
+    expect(rows.map((r) => [r.versionNumber, r.createdAt])).toEqual([
+      [1, '2026-12-01T00:00:00.000Z'],
+      [2, '2026-12-02T00:00:00.000Z'],
+      [3, '2026-12-03T00:00:00.000Z'],
+    ]);
+    expect(sqlite.prepare('SELECT createdAt FROM CustomContent').get()?.createdAt).toBe('2026-12-01T00:00:00.000Z');
+  });
+
+  // A content ID is unique only inside one site.
+  describe('and for which site', () => {
+    const A = 'aaaa-1';
+    const B = 'bbbb-2';
+    const OF_B = { title: 'of B', createdAt: '2026-12-02T12:00:00.000Z' };
+    const row = (sqlite: any) => ({ ...sqlite.prepare('SELECT title, latestVersionNumber, cloudId, savedCloudId FROM CustomContent').get() });
+    const contributor = (DB: D1Database, cloudId: string, accountId: string) =>
+      isHistoricalContributor(DB, { cloudId, forgeAppId: 'app-1', customContentId: 'cc-1', accountId });
+
+    it('records the saving site on the diagram and on each version', async () => {
+      const { sqlite, DB } = makeSqliteD1();
+      await save(DB, 1, 'alice', A);
+      await save(DB, 2, 'bob', A);
+      expect(row(sqlite)).toEqual({ title: 'Test', latestVersionNumber: 2, cloudId: A, savedCloudId: A });
+      expect(sqlite.prepare('SELECT savedCloudId FROM CustomContentVersion').all().map((v) => v.savedCloudId)).toEqual([A, A]);
+    });
+
+    it.each(['space-1', 'space-2'])('does not let a second site overwrite the diagram of the first (its space: %s)', async (spaceId) => {
+      const { sqlite, DB } = makeSqliteD1();
+      await save(DB, 1, 'alice', A);
+      await save(DB, 3, 'dave', B, { ...OF_B, spaceId });
+      expect(row(sqlite)).toEqual({ title: 'Test', latestVersionNumber: 1, cloudId: A, savedCloudId: A });
+      await save(DB, 2, 'alice', A, { title: 'Next' });
+      expect(row(sqlite)).toEqual({ title: 'Next', latestVersionNumber: 2, cloudId: A, savedCloudId: A });
+    });
+
+    /** What a release from before the column, still running for another variant, leaves behind. */
+    const asOldCode = (sqlite: any, cloudId: string | null) => {
+      sqlite.exec('UPDATE CustomContentVersion SET savedCloudId = NULL');
+      sqlite.prepare('UPDATE CustomContent SET savedCloudId = NULL, cloudId = ?').run(cloudId);
+    };
+
+    it.each([[A, 'its own site'], [null, 'no site']])('takes over an old row of the same diagram that names %s: %s', async (named) => {
+      const { sqlite, DB } = makeSqliteD1();
+      await save(DB, 1, 'alice', A);
+      asOldCode(sqlite, named);
+      await save(DB, 2, 'bob', A, { title: 'Next' });
+      expect(row(sqlite)).toEqual({ title: 'Next', latestVersionNumber: 2, cloudId: A, savedCloudId: A });
+      // The old version stays not proven: nothing fills it.
+      expect(sqlite.prepare('SELECT savedCloudId FROM CustomContentVersion ORDER BY versionNumber').all().map((v) => v.savedCloudId)).toEqual([null, A]);
+    });
+
+    // A copy of a whole site can keep the content ID, the space ID and the creation time.
+    it('leaves an old row that names another site alone, and that site can still update it', async () => {
+      const { sqlite, DB } = makeSqliteD1();
+      await save(DB, 1, 'alice', A);
+      asOldCode(sqlite, A);
+      await save(DB, 2, 'dave', B, { title: 'copy' });
+      expect(row(sqlite)).toEqual({ title: 'Test', latestVersionNumber: 1, cloudId: A, savedCloudId: null });
+      await save(DB, 3, 'alice', A, { title: 'Next' });
+      expect(row(sqlite)).toEqual({ title: 'Next', latestVersionNumber: 3, cloudId: A, savedCloudId: A });
+    });
+
+    it('warns, without naming a site, when it leaves the row as it is', async () => {
+      const { DB } = makeSqliteD1();
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      await save(DB, 1, 'alice', A);
+      await save(DB, 2, 'alice', A);
+      expect(warn).not.toHaveBeenCalled();
+      await save(DB, 3, 'dave', B);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0].join(' ')).toContain('CustomContent row not updated');
+      expect(warn.mock.calls[0].join(' ')).not.toMatch(/aaaa-1|bbbb-2/);
+      warn.mockRestore();
+    });
+
+    it.each([A, B, null])('leaves an old row of another diagram alone, whatever site it names: %s', async (named) => {
+      const { sqlite, DB } = makeSqliteD1();
+      await save(DB, 1, 'dave', B, OF_B);
+      asOldCode(sqlite, named);
+      await save(DB, 2, 'alice', A);
+      expect(row(sqlite)).toEqual({ title: 'of B', latestVersionNumber: 1, cloudId: named, savedCloudId: null });
+    });
+
+    it('takes the creation time as the same when only its text form differs', async () => {
+      const { sqlite, DB } = makeSqliteD1();
+      await save(DB, 1, 'alice', A);
+      asOldCode(sqlite, null);
+      sqlite.exec("UPDATE CustomContent SET createdAt = '2026-12-01T10:00:00.000+10:00'");
+      await save(DB, 2, 'alice', A);
+      expect(row(sqlite)).toMatchObject({ latestVersionNumber: 2, savedCloudId: A });
+    });
+
+    it('calls a person a contributor only for a save on the site they are viewing', async () => {
+      const { sqlite, DB } = makeSqliteD1();
+      await save(DB, 1, 'alice', A);
+      await save(DB, 2, 'dave', B, OF_B);
+      expect([await contributor(DB, A, 'alice'), await contributor(DB, B, 'dave')]).toEqual([true, true]);
+      expect([await contributor(DB, A, 'dave'), await contributor(DB, B, 'alice')]).toEqual([false, false]);
+      asOldCode(sqlite, A);
+      expect(await contributor(DB, A, 'alice')).toBe(false);
+    });
   });
 });

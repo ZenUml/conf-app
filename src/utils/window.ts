@@ -5,6 +5,7 @@ import {
 import mixpanel, { MIXPANEL_RECORDER_SRC } from "@/utils/analytics/mixpanelClient";
 import {DiagramType} from "@/model/Diagram/Diagram";
 import forgeGlobal from "@/model/globals/forgeGlobal";
+import { isBrowserAnalyticsMuted } from "@/utils/analytics/browserAnalyticsGate";
 import { decideSample, isStoppedInPreviewBuild } from "@/utils/analytics/eventSampling";
 import { normalizeProductType, type ProductType } from "@/utils/analytics/productType";
 import { isOctoberReplayBudgetActive } from "@/utils/analytics/octoberReplayBudget";
@@ -117,7 +118,8 @@ export async function _awaitableTrackEvent(
   // (conf-app#267). eventSampling.ts documents rate 1 for error events — honor it.
   // Preview and CI builds stop a few names in every category (eventSampling.ts).
   if (isStoppedInPreviewBuild(action)) return;
-  const sample = category === 'error' ? { keep: true, rate: 1 } : decideSample(action);
+  if (isBrowserAnalyticsMuted(forgeGlobal.forgeContext?.environmentType)) return;
+  const sample = category === 'error' ? { keep: true, rate: 1 } : decideSample(action, Math.random, Date.now(), resetEventDetails);
   if (!sample.keep) return;
   try {
     initMixpanel();

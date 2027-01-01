@@ -8,6 +8,7 @@ import { visualizer } from 'rollup-plugin-visualizer'
 import { nodePolyfills } from 'vite-plugin-node-polyfills'
 import { fileURLToPath } from 'url';
 import { zenumlCoreClosureGuard } from './scripts/build/zenumlCoreClosureGuard.mjs';
+import { mermaidIntegrity } from './scripts/build/mermaid-integrity.mjs'
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -364,8 +365,26 @@ export default defineConfig(({ command }) => ({
     },
   },
   zenumlCoreClosureGuard(),
+  mermaidIntegrity(resolve(__dirname, 'node_modules/mermaid/dist')),
+  {
+    name: 'lite-welcome-isolation',
+    apply: 'build',
+    enforce: 'post',
+    generateBundle(_options, bundle) {
+      if (_productType === 'lite') return
+      // Match the exact modal mode, not a branch name containing lite-welcome.
+      const forbidden = /zenuml-diagram-gallery-page|["'`]lite-welcome["'`]|lite_welcome|welcome_(?:shown|tab_changed|gallery_clicked|dismissed|gallery_viewed|example_opened)|Welcome to ZenUML Lite|ZenUML Diagram Gallery|\/ZenUML\b/g
+      for (const file of Object.values(bundle)) {
+        if (file.type !== 'chunk') continue
+        const hits = file.code.match(forbidden)
+        if (hits) this.error(`${_productType} leaked Lite welcome identifiers in ${file.fileName}: ${hits.join(', ')}`)
+      }
+    },
+  },
   {
     name: 'prefetch-manifest',
+    // Read the final graph after Vite removes JS stubs for CSS-only imports.
+    enforce: 'post',
     apply: 'build',
     generateBundle(_options, bundle) {
       const FAMILIES = {

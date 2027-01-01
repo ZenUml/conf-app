@@ -160,6 +160,7 @@ const followup: CsatFollowupTransport = {
   read: async () => ({ status: 'replied', score: 2, openingMessageId: 1, replyId: 3, messages }),
   reply: async () => {},
   resolve: async () => {},
+  markShown: async () => {},
 }
 
 const messages: CsatConversation['messages'] = [

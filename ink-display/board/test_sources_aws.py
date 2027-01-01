@@ -8,6 +8,7 @@ from pathlib import Path
 from sources import aws
 
 NOW = datetime.fromisoformat("2026-11-25T21:30:00+11:00")
+LINUX = {"PlatformDetails": "Linux/UNIX", "Placement": {"AvailabilityZone": "region-a-1", "Tenancy": "default"}}
 
 
 class AwsTest(unittest.TestCase):
@@ -21,15 +22,17 @@ class AwsTest(unittest.TestCase):
             {"name": "Explore", "remaining": 30, "total": 60}]})
         self.cost_days = None
         self.cost_hours = None
-        self.write("aws-prices.json", {"rates": {"region-a/large": 0.2898}})
+        self.credit_days = {}  # UTC day -> credit applied, a positive amount
+        self.published = {"region-a": {"large": "0.2898000000", "small": "0.1000000000"}}
+        self.price_reads = []
         self.instances = [
-            {"InstanceId": "i-stopped", "State": {"Name": "stopped"}, "InstanceType": "large",
+            {"InstanceId": "i-stopped", **LINUX, "State": {"Name": "stopped"}, "InstanceType": "large",
              "LaunchTime": "2026-11-20T00:00:00+00:00", "Tags": [{"Key": "conf-ci-pool", "Value": "x"}],
              "BlockDeviceMappings": [{"Ebs": {"VolumeId": "vol-1"}}, {"Ebs": {"VolumeId": "vol-2"}}]},
-            {"InstanceId": "i-running", "State": {"Name": "running"}, "InstanceType": "small",
+            {"InstanceId": "i-running", **LINUX, "State": {"Name": "running"}, "InstanceType": "small",
              "LaunchTime": "2026-11-25T07:30:00+00:00",  # 3 h before NOW (10:30 UTC)
              "Tags": [{"Key": "diagramly-ci-pool", "Value": "x"}],
-             "InstanceLifecycle": "spot", "Placement": {"AvailabilityZone": "region-a-1"}}]
+             "InstanceLifecycle": "spot", "Placement": {"AvailabilityZone": "region-a-1", "Tenancy": "default"}}]
 
     def write(self, name, data, stamp=NOW):
         (self.home / name).write_text(json.dumps({"checked_at": stamp.isoformat(), **data}))
@@ -58,21 +61,43 @@ class AwsTest(unittest.TestCase):
                                           for t, v in self.cost_hours.items()]}
             if self.cost_days is None:
                 raise subprocess.CalledProcessError(254, "aws")  # AccessDenied: keep the dated snapshot
-            return {"ResultsByTime": [{"TimePeriod": {"Start": d}, "Total": {"UnblendedCost": {"Amount": str(v)}}}
-                                      for d, v in self.cost_days.items()]}
+            start = args[args.index("--time-period") + 1][6:].split(",")[0]
+            group = lambda kind, v: {"Keys": [kind], "Metrics": {"UnblendedCost": {"Amount": str(v)}}}
+            return {"ResultsByTime": [{"TimePeriod": {"Start": d}, "Total": {}, "Groups": [
+                *([group("Usage", self.cost_days[d])] if d in self.cost_days else []),
+                *([group("Credit", -self.credit_days[d])] if d in self.credit_days else [])]}
+                for d in sorted({*self.cost_days, *self.credit_days}) if d >= start]}
         self.fail(operation)
 
-    def fetch(self, runner=None, now=NOW):
+    def price_page(self, path):
+        """The two public AWS files: region names, and one region's Linux On-Demand prices."""
+        self.price_reads.append(path)
+        if path == aws.LOCATIONS:
+            return {"Zone (region-a)": {"code": "region-a", "type": "AWS Local Zone"},
+                    **{f"Place ({r})": {"code": r, "type": "AWS Region"} for r in self.published}}
+        region = next(r for r in self.published if f"/Place%20%28{r}%29/Linux/" in path)
+        return {"manifest": {"currencyCode": "USD"}, "regions": {f"Place ({region})": {
+            f"{kind} key": {"Instance Type": kind, "Operating System": "Linux", "Pre Installed S/W": "NA",
+                            "price": price} for kind, price in self.published[region].items()}}}
+
+    def no_price_page(self, path):
+        self.price_reads.append(path)
+        raise OSError("timed out")
+
+    def fetch(self, runner=None, now=NOW, get=None):
         self.now = now
-        return aws.fetch(runner or self.runner, self.home, now)
+        return aws.fetch(runner or self.runner, self.home, now, get or self.price_page)
+
+    def rates(self, **kwargs):
+        return {s["name"]: s["rate"] for s in self.fetch(**kwargs)["servers"]}
 
     def test_live_inventory_latest_spot_quote_and_aggregate_credits(self):
+        self.cost_days = {"2026-11-25": 0.0}
         data = self.fetch()
         self.assertEqual((data["credit"], data["credit_total"]), ("$1,305", "$2.16K"))
         self.assertEqual([s["name"] for s in data["servers"]], ["i-running", "i-stopped"])
         self.assertEqual([s["rate"] for s in data["servers"]], ["0.0347", "0.2898"])
         self.assertEqual(data["servers"][1]["disk"], "75 GB")
-        self.assertEqual((data["today"], data["yesterday"], data["month"], data["daily"]), ("--", "--", "--", []))
 
     def test_running_runner_shows_uptime_from_launch_time_and_stopped_shows_state_only(self):
         servers = {s["name"]: s for s in self.fetch()["servers"]}
@@ -138,12 +163,137 @@ class AwsTest(unittest.TestCase):
         self.assertEqual([s["name"] for s in data["servers"][:2]], ["pool-10", "pool-11"])
         self.assertIn(f"{aws.MAX_SERVERS} of 12 VMs", data["footer"])
 
-    def test_expired_quotes_unknown_and_old_credit_keeps_its_observation(self):
-        data = self.fetch(now=NOW + timedelta(days=2))
-        self.assertEqual(data["servers"][1]["rate"], "—")
-        self.assertEqual(data["credit"], "$1,305")
-        self.assertEqual(data["credit_label"], "CREDIT STALE")
-        self.assertIn("credit est 25 Nov 21:30", data["footer"])
+    def test_on_demand_price_is_read_for_the_region_and_type_of_each_server(self):
+        # Board of 23 Dec 2026: the only stored quote was one month old and for another type and region.
+        self.write("aws-prices.json", {"rates": {"region-a/xlarge": 0.2898}}, NOW - timedelta(days=28))
+        self.published = {"region-a": {"large": "1.8547200000"}, "region-b": {"large": "2.3184000000"}}
+        def two_regions(*args):
+            if args[1] == "describe-regions":
+                return {"Regions": [{"RegionName": "region-a"}, {"RegionName": "region-b"}]}
+            if args[1] == "describe-instances":
+                region = args[args.index("--region") + 1]
+                return {"Reservations": [{"Instances": [{**self.instances[0], "InstanceId": f"i-{region}"}]}]}
+            return self.runner(*args)
+        self.assertEqual(self.rates(runner=two_regions), {"i-region-a": "1.8547", "i-region-b": "2.3184"})
+
+    def test_new_instance_type_is_priced_without_another_read(self):
+        self.fetch()
+        reads = len(self.price_reads)
+        self.instances[0]["InstanceType"] = "small"
+        self.assertEqual(self.rates(now=NOW + timedelta(minutes=5))["i-stopped"], "0.1000")
+        self.assertEqual(len(self.price_reads), reads)
+
+    def test_on_demand_prices_are_read_once_a_day_and_follow_a_price_change(self):
+        self.fetch()
+        self.published["region-a"]["large"] = "0.3000000000"
+        self.assertEqual(self.rates(now=NOW + timedelta(hours=23))["i-stopped"], "0.2898")
+        self.assertEqual(len(self.price_reads), 2)  # region names and one region
+        self.assertEqual(self.rates(now=NOW + timedelta(hours=25))["i-stopped"], "0.3000")
+        self.assertEqual(len(self.price_reads), 4)
+
+    def test_failed_price_read_keeps_the_last_price_for_a_week_then_unknown(self):
+        self.assertEqual(self.rates(get=self.no_price_page), {"i-running": "0.0347", "i-stopped": "—"})
+        self.fetch()
+        self.assertEqual(self.rates(now=NOW + timedelta(days=6), get=self.no_price_page)["i-stopped"], "0.2898")
+        self.assertEqual(self.rates(now=NOW + timedelta(days=8), get=self.no_price_page)["i-stopped"], "—")
+        self.assertEqual(self.rates(now=NOW + timedelta(days=8))["i-stopped"], "0.2898")
+
+    def test_unusable_price_file_is_unknown_and_not_stored(self):
+        for change in ({"manifest": {"currencyCode": "CNY"}}, {"regions": {}}, {"regions": None}):
+            def bad(path):
+                return self.price_page(path) if path == aws.LOCATIONS else {**self.price_page(path), **change}
+            self.assertEqual(self.rates(get=bad)["i-stopped"], "—")
+        self.published["region-a"]["large"] = "0.0000000000"
+        self.assertEqual(self.rates()["i-stopped"], "—")
+
+    def test_spot_and_on_demand_prices_are_never_exchanged(self):
+        # Both servers are the same type, which has a Spot and an On-Demand price.
+        self.instances[0]["InstanceType"] = "small"
+        self.assertEqual(self.rates(), {"i-running": "0.0347", "i-stopped": "0.1000"})
+        def no_spot(*args):
+            if args[1] == "describe-spot-price-history":
+                raise subprocess.CalledProcessError(1, "aws")
+            return self.runner(*args)
+        self.assertEqual(self.rates(runner=no_spot), {"i-running": "—", "i-stopped": "0.1000"})
+        self.instances[0]["InstanceLifecycle"] = "capacity-block"  # neither Spot nor On-Demand
+        self.assertEqual(self.rates()["i-stopped"], "—")
+
+    def test_linux_shared_price_is_not_applied_to_another_platform_or_tenancy(self):
+        for server in self.instances:
+            server["PlatformDetails"] = "Windows"
+        self.assertEqual(self.rates(), {"i-running": "—", "i-stopped": "—"})
+        for server in self.instances:
+            server.update(LINUX, Placement={"AvailabilityZone": "region-a-1", "Tenancy": "dedicated"})
+        self.assertEqual(self.rates(), {"i-running": "—", "i-stopped": "—"})
+
+    def console_snapshot(self):
+        """A console read on 26 Nov that holds usage through UTC day 25 Nov, all but the last of it."""
+        self.write("aws-billing.json", {"credits": [{"name": "Activate", "remaining": 4840, "total": 5000},
+                                                    {"name": "Free Tier", "remaining": 0, "total": 100},
+                                                    {"name": "Explore", "remaining": 40, "total": 100}]},
+                   datetime.fromisoformat("2026-11-26T23:05:00+11:00"))
+        self.cost_days = {"2026-12-24": 28.93}
+        # 25 Nov grew to 330 after the console, holding 310 of it, was read.
+        self.credit_days = {"2026-11-24": 10.0, "2026-11-25": 330.0, "2026-11-26": 100.0, "2026-11-30": 80.0,
+                            "2026-12-24": 600.0}
+        return datetime.fromisoformat("2026-12-25T21:30:00+11:00")
+
+    def test_credit_left_is_the_snapshot_less_credits_applied_after_it(self):
+        data = self.fetch(now=self.console_snapshot())
+        self.assertEqual((data["credit"], data["credit_total"]), ("$4,080", "$5.2K"))
+        self.assertEqual(data["credit_label"], "EST CREDIT LEFT")
+        self.assertIn("credit est 26 Nov 23:05 less applied", data["footer"])
+
+    def test_credits_from_grants_the_snapshot_does_not_list_are_not_taken_as_late_postings(self):
+        now = self.console_snapshot()
+        self.credit_days["2026-10-01"] = 500.0  # more than the day before the read could still post
+        self.assertEqual(self.fetch(now=now)["credit"], "$4,100")
+
+    def test_credits_do_not_change_the_spend_before_credits(self):
+        data = self.fetch(now=self.console_snapshot())
+        self.assertEqual((data["yesterday"], data["month"]), ("$29", "$29"))
+
+    def test_failed_read_keeps_the_last_estimate_and_marks_it_stale(self):
+        now = self.console_snapshot()
+        self.fetch(now=now)
+        self.cost_days = None
+        data = self.fetch(now=now + timedelta(hours=2))
+        self.assertEqual((data["credit"], data["credit_label"]), ("$4,080", "EST CREDIT STALE"))
+
+    def test_snapshot_is_never_shown_when_no_credits_were_read(self):
+        now = self.console_snapshot()
+        self.cost_days = None
+        data = self.fetch(now=now)
+        self.assertEqual((data["credit"], data["credit_label"]), ("--", "EST CREDIT STALE"))
+        self.assertEqual((data["today"], data["yesterday"], data["month"], data["daily"]), ("--", "--", "--", []))
+
+    def test_new_snapshot_is_not_combined_with_credits_read_for_the_old_one(self):
+        now = self.console_snapshot()
+        self.fetch(now=now)
+        self.write("aws-billing.json", {"credits": [{"name": "All", "remaining": 4080, "total": 5200}]}, now)
+        later = now + timedelta(minutes=5)
+        self.assertEqual(self.fetch(now=later)["credit"], "$4,080")  # read again inside the hour
+        self.write("aws-billing.json", {"credits": [{"name": "Activate", "remaining": 4000, "total": 5200}]},
+                   now + timedelta(days=1))
+        self.cost_days = None
+        self.assertEqual(self.fetch(now=now + timedelta(days=1, minutes=5))["credit"], "--")
+
+    def test_more_credits_applied_than_the_snapshot_held_is_unknown(self):
+        now = self.console_snapshot()
+        self.credit_days["2026-12-01"] = 20000.0  # only a grant the snapshot does not hold could pay this
+        self.assertEqual(self.fetch(now=now)["credit"], "--")
+
+    def test_one_day_split_over_two_pages_is_added_up(self):
+        now = self.console_snapshot()
+        def paged(*args):
+            result = self.runner(*args)
+            if args[1] != "get-cost-and-usage" or "DAILY" not in args:
+                return result
+            second = "--next-page-token" in args
+            rows = [{**r, "Groups": r["Groups"][1:] if second else r["Groups"][:1]} for r in result["ResultsByTime"]]
+            return {"ResultsByTime": rows, **({} if second else {"NextPageToken": "next"})}
+        data = self.fetch(paged, now=now)
+        self.assertEqual((data["credit"], data["yesterday"]), ("$4,080", "$29"))
 
     def test_cost_snapshot_fills_utc_days_and_keeps_unobserved_days_unknown(self):
         self.write("aws-billing.json", {"credits": [{"name": "Activate", "remaining": 900, "total": 1000}],

@@ -13,8 +13,7 @@
   },
   "dependencies": {
     "fastify": "^5.8.5",
-    "@fastify/cors": "^11.2.0",
-    "@fastify/static": "^8.0.4"
+    "@fastify/cors": "^11.2.0"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
@@ -27,8 +26,8 @@
     "tailwindcss": "^4.3.0",
     "tsx": "^4.23.15",
     "typescript": "^5.2.2",
-    "vite": "^8.0.10",
-    "vitest": "^2.1.9",
+    "vite": "^8.3.8",
+    "vitest": "3.2.7",
     "vue": "^3.5.45"
   }
 }

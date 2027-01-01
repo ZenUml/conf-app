@@ -8,6 +8,7 @@
     Start([Start]) --&gt; Step[Do something]
     Step --&gt; Done([Done])</pre>
     </div>
+    <MermaidRenderNotice v-else-if="isDisplayMode && renderFailure" v-bind="renderFailure" />
     <DiagramViewport
       v-else
       ref="viewport"
@@ -35,6 +36,8 @@ import { trackViewerRenderCrash } from '@/utils/analytics/trackViewerRenderCrash
 import { awaitSvgTextLayout } from '@/utils/renderGate/documentLayout';
 import * as renderPerf from '@/utils/analytics/renderPerf';
 import DiagramViewport from '@/components/Viewer/DiagramViewport.vue';
+import MermaidRenderNotice from '@/components/Viewer/MermaidRenderNotice.vue';
+import { describeRenderFailure } from '@/utils/mermaid/renderFailure';
 import { attachMermaidHighlights } from '../../tools/mermaid-highlights/src/mermaid-highlights.mjs';
 import { MERMAID_INLINE_EDIT_SURFACE, reportInlineIntroRender } from '@/features/mermaidInlineEdit/ui/surface';
 
@@ -44,7 +47,7 @@ const LAYOUT_WAIT_HEARTBEAT_MS = 10_000;
 
 export default {
   name: "Mermaid",
-  components: { DiagramViewport },
+  components: { DiagramViewport, MermaidRenderNotice },
   props: {
     relationshipHighlights: { type: Boolean, default: false },
     readOnly: { type: Boolean, default: false },
@@ -59,6 +62,8 @@ export default {
     return {
       svg: null,
       captureMode: false,
+      // Why the viewer has no drawing; null while there is one.
+      renderFailure: null,
       highlightController: null,
       highlightCleanup: null,
       currentFlowchartModel: null,
@@ -149,6 +154,7 @@ export default {
         this.clearHighlights();
         this.currentFlowchartModel = null;
         this.svg = null;
+        this.renderFailure = null;
       } else {
         await this.renderAndApply(newVal);
       }
@@ -236,6 +242,7 @@ export default {
       this.layoutWaitController = layoutWaitController;
       const generation = ++this.renderGeneration;
       let svg;
+      this.crash = null;
       try {
         svg = await this.render(code, measureInitialAttempt, layoutWaitController.signal);
       } finally {
@@ -248,8 +255,17 @@ export default {
       if (generation !== this.renderGeneration || this.mermaidCode !== code) return false;
       if (!svg) {
         this.inlineEdit?.onRenderFailed(code);
+        // The editor has its own SyntaxErrorBox; a reader gets nothing unless we say why.
+        if (this.crash && this.isDisplayMode) {
+          const failure = await describeRenderFailure(code, this.crash);
+          if (generation === this.renderGeneration && this.mermaidCode === code) {
+            this.svg = null;
+            this.renderFailure = failure;
+          }
+        }
         return false;
       }
+      this.renderFailure = null;
       this.currentFlowchartModel = typeof svg === 'string' ? null : svg.flowchartModel;
       this.svg = typeof svg === 'string' ? svg : svg.svg;
       await this.$nextTick();
@@ -312,6 +328,7 @@ export default {
     },
     reportCrash(error) {
       console.error('mermaid render error', error);
+      this.crash = error;
       // reliability-audit-2026-08-06 §3/§12.1: a mermaid.js exception used to
       // be console.error-only and the blank result was recorded as a successful
       // macro_viewed. This path runs only after any safe retry is exhausted;

@@ -2,18 +2,38 @@ import EventBus, { type EventMap } from '@/EventBus';
 import type { MacroTypeValue } from '@/utils/analytics/catalog';
 
 const READY_EVENT = 'viewerContentReady';
-type Receipt = EventMap[typeof READY_EVENT][0];
+const PAINTED_EVENT = 'viewerContentPainted';
+type Receipt = EventMap[typeof PAINTED_EVENT][0];
+
+/**
+ * The renderer has put something on screen, an error message included. Only the
+ * author row waits for this. It is not a ready receipt: that one also sends
+ * `fullscreen_view_ready` and starts a Fullscreen grant.
+ */
+export function reportContentPainted(element: HTMLElement | undefined | null, macroType: MacroTypeValue): void {
+  if (element instanceof HTMLElement) EventBus.$emit(PAINTED_EVENT, { element, macroType });
+}
 
 /** Call only after a renderer successfully applied non-empty content. No telemetry here. */
 export function reportDiagramReady(element: HTMLElement | undefined | null, macroType: MacroTypeValue, source?: string): void {
   if (element instanceof HTMLElement) EventBus.$emit(READY_EVENT, { element, macroType, source });
+  reportContentPainted(element, macroType);
 }
 
 /** A render receipt plus visible, connected content; never a click or timeout fallback. */
-export function onVisibleDiagramReady(
-  root: () => HTMLElement | null,
-  callback: (macroType: MacroTypeValue) => void,
-): () => void {
+export function onVisibleDiagramReady(root: () => HTMLElement | null, callback: (macroType: MacroTypeValue) => void): () => void {
+  const { receive, stop } = watchVisible(root, callback);
+  EventBus.$on(READY_EVENT, receive);
+  return () => { stop(); EventBus.$off(READY_EVENT, receive); };
+}
+
+export function onVisibleContentPainted(root: () => HTMLElement | null, callback: () => void): () => void {
+  const { receive, stop } = watchVisible(root, callback);
+  EventBus.$on(PAINTED_EVENT, receive);
+  return () => { stop(); EventBus.$off(PAINTED_EVENT, receive); };
+}
+
+function watchVisible(root: () => HTMLElement | null, callback: (macroType: MacroTypeValue) => void): { receive: (value: Receipt) => void; stop: () => void } {
   let receipt: Receipt | null = null;
   let stopped = false;
   let complete = false;
@@ -40,13 +60,12 @@ export function onVisibleDiagramReady(
     }
     scheduleCheck();
   }
-  EventBus.$on(READY_EVENT, receive);
   document.addEventListener('visibilitychange', scheduleCheck);
   window.addEventListener('resize', scheduleCheck);
-  return () => {
+  const stop = () => {
     stopped = true; observer?.disconnect();
-    EventBus.$off(READY_EVENT, receive);
     document.removeEventListener('visibilitychange', scheduleCheck);
     window.removeEventListener('resize', scheduleCheck);
   };
+  return { receive, stop };
 }

@@ -114,6 +114,8 @@ Use whichever signals the behavior requires. Mix freely — e.g. drive the brows
 
 Analytics reference: [docs/analytics-reference.md](../../../docs/analytics-reference.md).
 
+**Staging, PR and tunnel builds send no browser events** (`src/utils/analytics/browserAnalyticsGate.ts`), so a Mixpanel query cannot verify them. To assert on a payload there, install `installMixpanelIsolation` (`tests/mixpanel-isolation.ts`): it opts the context in and answers every request locally. Never set `zenuml.analyticsInNonProduction` without that interception; the build carries the production token. A build that predates the gate still sends, so keep the interception on every non-production probe.
+
 ## Workflow
 
 1. **Plan** — behavior, target page/macro or data path, expected signal per assertion (see above).
@@ -122,6 +124,52 @@ Analytics reference: [docs/analytics-reference.md](../../../docs/analytics-refer
    initialization or first-save checks, create the macro through the real UI. Use the
    **create-test-page** skill only for API-only rendering checks that intentionally bypass creation.
 4. **Execute** — run each planned check. Capture evidence after key steps to `/tmp/spot-check/conf-app/` (never the repo). Report pass / fail / skipped per assertion.
+
+## From the cloud (GitHub Actions)
+
+Use this when no local browser session is available. The `Cloud Spot Check` workflow logs in with the smoke robot; nothing is stored on the machine that starts it. Checks are Playwright specs in [tests/e2e-tests/spot/](../../../tests/e2e-tests/spot/), which neither the smoke suite nor PR E2E collects.
+
+```bash
+gh workflow run spot-check-cloud.yml --ref main \
+  -f app=zenuml-lite@prod -f expected-version=v2026.12.302338-lite -f spec=view-and-edit.spec.ts
+```
+
+- `app`: `zenuml-lite|zenuml-full|diagramly` `@stg|@prod`, or `zenuml-lite@pr` (see below). `spec`: a file in `spot/`, a tag such as `@view-edit`, or empty for all. `expected-version`: the release tag, or `ci-<sha>-<variant>` on staging. The run fails before any check when the loaded macro reports another version.
+- `spec=@routine` runs view, edit and reload for Mermaid, PlantUML and Graph ([routine-diagrams.spec.ts](../../../tests/e2e-tests/spot/routine-diagrams.spec.ts)); `@view-edit` the sequence sample. Empty runs both.
+- For a new check, copy `spot/view-and-edit.spec.ts`. One test per planned assertion; screenshots through `spot/fixture.ts`.
+- The job summary has one PASS/FAIL row per check. Screenshots and video (also of passing checks) are in the `spot-media-<attempt>` artifact; see below. Traces and reports stay sealed with `E2E_ARTIFACT_KEY` ([e2e-artifacts](../../../docs/ops/e2e-artifacts.md)). If you did not open the media, say the screenshots were not reviewed.
+- A production run writes test pages on our own site and takes turns with the production smoke.
+
+### Check a PR's build before merge
+
+Every same-repository PR that can change the app has its own Lite environment `pr-<N>` on whimet6 (`PR dev environment` workflow). Its build reports `pr-<N>-<head commit>`, and no other PR deploys to it. Wait for `Deploy: PR dev environment` on the current head, then:
+
+```bash
+gh workflow run spot-check-cloud.yml --ref <branch> \
+  -f app=zenuml-lite@pr -f pr-number=<N> -f spec=<name>.spec.ts
+```
+
+The expected version is the PR's head commit at the start of the run; the version step fails before any check when the environment has another build. A new push waits until the check ends. `--ref` selects the workflow and the checks, so put a new spec on the PR branch; its code runs with the robot login, so read a branch before you run it.
+
+Limits: Lite only. The environment has the PR's front end and Forge code, not its Cloudflare backend (`functions/`): it calls the `main` staging backend. A PR that changes only `functions/`, `tests/`, `docs/` or most of `scripts/` gets no environment. A fork or closed PR is refused.
+
+### Check on staging
+
+A run against `@stg` verifies only the version that the staging site has deployed at that moment: after a `main` build that is `ci-<main sha>-<variant>`, which does not contain a branch's app changes.
+
+### Open the screenshots and video
+
+Only a holder of the private key `~/.config/conf-app/spot-evidence.key` (on the cloud server) can open them; the public key is `scripts/ci/spot-evidence.pub`. Pages can show test account details, so open them in a private temporary folder, delete it after review, and never attach them to a PR or publish them.
+
+```bash
+umask 077; dir=$(mktemp -d)
+gh run download <run-id> --repo ZenUml/conf-app -n spot-media-1 --dir "$dir"
+node scripts/ci/e2e-artifact.mjs open --private-key ~/.config/conf-app/spot-evidence.key --out "$dir/media" "$dir"/media.enc
+# look at "$dir/media", then:
+rm -rf "$dir"
+```
+
+A new key: move the old private key away, run `node scripts/ci/e2e-artifact.mjs keygen --private-key ~/.config/conf-app/spot-evidence.key --out scripts/ci/spot-evidence.pub`, and commit the public key. `keygen` never replaces an existing private key. Older media needs the older key.
 
 ## Forge iframe tooling
 

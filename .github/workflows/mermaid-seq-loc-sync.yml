@@ -6,8 +6,10 @@ name: Mermaid seq-loc sync
 # already guard the installed Mermaid version in every PR.
 #
 #   installed  the pinned Mermaid: generated file is current, `patch` works on Linux, tests pass.
-#   latest     the newest published Mermaid: fetch both grammars, apply both patches, build,
-#              run the tests. Nothing is committed. On failure, open or update ONE issue.
+#   latest     the newest published Mermaid that still ships both grammars: fetch them, apply
+#              both patches, build, run the tests. Nothing is committed. On failure, open or update
+#              ONE issue. When a newer release dropped the grammars (13.0.0 did), warn and record
+#              that once in its own issue.
 #
 # Upgrade procedure: scripts/mermaid-seq-loc/README.md
 
@@ -65,46 +67,83 @@ jobs:
         run: |
           installed=$(node -p "require('mermaid/package.json').version")
           latest=$(npm view mermaid version)
-          echo "installed=$installed" >> "$GITHUB_OUTPUT"
-          echo "latest=$latest" >> "$GITHUB_OUTPUT"
-          echo "installed mermaid: $installed, latest published: $latest"
           if [ -z "$latest" ]; then
             echo "::error::npm view mermaid version returned nothing"
             exit 1
           fi
-          if [ "$installed" = "$latest" ]; then
-            echo "Latest equals installed: nothing to check beyond the installed job." >> "$GITHUB_STEP_SUMMARY"
+          published=$(npm view mermaid versions --json)
+          resolved=$(node scripts/mermaid-seq-loc/build.mjs --sync-target "$latest" "$published")
+          target=$(sed -n 's/^target=//p' <<< "$resolved")
+          removed=$(sed -n 's/^removed=//p' <<< "$resolved")
+          {
+            echo "installed=$installed"
+            echo "latest=$latest"
+            echo "$resolved"
+          } >> "$GITHUB_OUTPUT"
+          echo "installed mermaid: $installed, latest published: $latest, checking: $target"
+          if [ -n "$removed" ]; then
+            note="mermaid $latest no longer ships the jison grammar for: $removed. The position patches cannot be applied to it; this run checks $target instead."
+            echo "::warning::$note"
+            echo "$note" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ "$installed" = "$target" ]; then
+            echo "Installed $installed is the newest release with the grammars: nothing to check beyond the installed job." >> "$GITHUB_STEP_SUMMARY"
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
+      - name: Record once that upstream removed the grammars
+        if: steps.versions.outputs.removed != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          LATEST: ${{ steps.versions.outputs.latest }}
+          INSTALLED: ${{ steps.versions.outputs.installed }}
+          REMOVED: ${{ steps.versions.outputs.removed }}
+        run: |
+          # --state all: a closed issue means it was read; do not reopen or repeat it.
+          existing=$(gh issue list --label mermaid-grammar-removed --state all --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            echo "Already recorded in #$existing"
+            exit 0
+          fi
+          readme="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/scripts/mermaid-seq-loc/README.md#mermaid-13-removed-both-grammars"
+          body=$(printf '%s\n' \
+            "mermaid $LATEST no longer ships the jison grammar for: $REMOVED. Upstream replaced them with hand-written TypeScript parsers, so \`scripts/mermaid-seq-loc\` cannot patch that release." \
+            "" \
+            "Upgrading conf-app past $INSTALLED needs a new source-map implementation first: $readme" \
+            "" \
+            "Nothing breaks for users while conf-app stays on $INSTALLED.")
+          gh label create mermaid-grammar-removed --color BFD4F2 \
+            --description "Mermaid replaced a grammar our position parsers patch" 2>/dev/null || true
+          gh issue create --label mermaid-grammar-removed \
+            --title "Mermaid $LATEST removed the grammars behind inline-edit positions" --body "$body"
       - name: Fetch upstream grammars
         id: fetch
         if: steps.versions.outputs.skip != 'true'
-        run: node scripts/mermaid-seq-loc/build.mjs --fetch "${{ steps.versions.outputs.latest }}"
+        run: node scripts/mermaid-seq-loc/build.mjs --fetch "${{ steps.versions.outputs.target }}"
       - name: Apply loc.patch and flowchart.loc.patch, and build
         id: build
         if: steps.versions.outputs.skip != 'true'
         env:
-          MERMAID_SEQ_LOC_VERSION: ${{ steps.versions.outputs.latest }}
+          MERMAID_SEQ_LOC_VERSION: ${{ steps.versions.outputs.target }}
         run: node scripts/mermaid-seq-loc/build.mjs
-      - name: Install the latest mermaid (this job only, not committed)
+      - name: Install the target mermaid (this job only, not committed)
         id: install_latest
         if: steps.versions.outputs.skip != 'true'
         # -w: the repo is a pnpm workspace; without it pnpm refuses with ERR_PNPM_ADDING_TO_ROOT.
         # allow-unused-patches: package.json patches the pinned mermaid (patchedDependencies);
         # with another version installed that patch matches nothing and pnpm stops with
         # ERR_PNPM_UNUSED_PATCH. This job only; the pin and the patch stay as they are.
-        run: pnpm add -w "mermaid@${{ steps.versions.outputs.latest }}" --ignore-scripts --config.allow-unused-patches=true
-      - name: Sourcemap tests against the latest mermaid
+        run: pnpm add -w "mermaid@${{ steps.versions.outputs.target }}" --ignore-scripts --config.allow-unused-patches=true
+      - name: Sourcemap tests against the target mermaid
         id: tests
         if: steps.versions.outputs.skip != 'true'
         env:
-          MERMAID_SEQ_LOC_VERSION: ${{ steps.versions.outputs.latest }}
+          MERMAID_SEQ_LOC_VERSION: ${{ steps.versions.outputs.target }}
         run: pnpm vitest --run src/features/mermaidInlineEdit/sourcemap
       - name: Open or update the alert issue
         if: failure() && steps.versions.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          LATEST: ${{ steps.versions.outputs.latest }}
+          LATEST: ${{ steps.versions.outputs.target }}
           INSTALLED: ${{ steps.versions.outputs.installed }}
           FETCH: ${{ steps.fetch.outcome }}
           BUILD: ${{ steps.build.outcome }}

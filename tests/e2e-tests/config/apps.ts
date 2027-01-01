@@ -156,6 +156,27 @@ export const APP_PROFILES: Record<string, AppProfile> = {
     customContentKey: 'zenuml-content-sequence',
     appLabel: 'ZenUML for Confluence',
   },
+  // One PR's own Lite build: Forge environment `pr-N` with its own Connect key,
+  // installed on whimet6 by .github/workflows/pr-dev-environment.yml. Only the
+  // cloud spot check uses it; spot/run.mjs sets PR_NUMBER.
+  'zenuml-lite@pr': {
+    id: 'zenuml-lite@pr',
+    domain: 'whimet6.atlassian.net',
+    spaceKey: 'WHIMET6',
+    // Test pages are made through the API, which needs no parent page.
+    parentPageId: '',
+    parentPageName: '',
+    forgeEnvironment: `pr-${process.env.PR_NUMBER}`,
+    isLite: true,
+    productType: 'lite',
+    isForge: true,
+    macros: LITE_MACROS,
+    renderMacros: ALL_MACROS,
+    addonKey: `com.zenuml.confluence-addon-lite-pr${process.env.PR_NUMBER}`,
+    sequenceMacroKey: 'zenuml-sequence-macro-lite',
+    customContentKey: 'zenuml-content-sequence',
+    appLabel: 'ZenUML for Confluence',
+  },
   'zenuml-full@stg': {
     id: 'zenuml-full@stg',
     domain: 'full-stg.atlassian.net',

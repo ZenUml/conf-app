@@ -1,0 +1,92 @@
+import { test, expect } from '../../fixtures/mixpanel-test.js';
+import { testConfig } from '../../config/test-config.js';
+import { PageCreator } from '../../utils/page-creator.js';
+import { MacroPage } from '../../pages/MacroPage.js';
+
+/**
+ * Confluence PDF / Word / email export of a diagram (src/export.js, adfExport).
+ *
+ * Reading a page's `body.export_view` over REST makes Confluence call the
+ * app's adfExport function with exportType `email` (verified by probe, see
+ * docs/features/paywall.md). That is the same handler the PDF and Word menus
+ * use, so this exercises the export path without driving Confluence's
+ * asynchronous PDF job.
+ *
+ * Each case builds a fresh page through the REST API. Until someone views it,
+ * the viewer has written no PNG backup, which is the state the export handler
+ * has to survive; the second case views it first so the backup exists.
+ */
+
+const PLACEHOLDER = "Diagram image isn't available in this export yet.";
+
+test.describe('Document export', { tag: [
+  '@test:document-export', '@variant:lite', '@viewer', '@export', '@mermaid',
+  '@feature:document-export', '@interface:document-export', '@scenario:document-export:document-export',
+] }, () => {
+  test.describe.configure({ mode: 'serial' });
+
+  test.beforeEach(() => {
+    test.skip(!testConfig.isForge || !testConfig.isLite || testConfig.isProd, 'Requires a Lite test installation');
+    test.skip(!testConfig.renderMacros.includes('mermaid'), 'mermaid is not rendered by this variant');
+    test.setTimeout(120_000);
+  });
+
+  const origin = () => `https://${testConfig.domain}`;
+
+  async function exportView(page: import('@playwright/test').Page, pageId: string): Promise<string> {
+    const response = await page.request.get(`${origin()}/wiki/rest/api/content/${pageId}?expand=body.export_view`);
+    expect(response.ok(), `export_view answered ${response.status()}`).toBe(true);
+    return String((await response.json())?.body?.export_view?.value ?? '');
+  }
+
+  async function diagramContentId(page: import('@playwright/test').Page, pageId: string): Promise<string> {
+    const type = `ac:${testConfig.addonKey}:${testConfig.customContentKey}`;
+    const response = await page.request.get(
+      `${origin()}/wiki/api/v2/pages/${pageId}/custom-content?type=${encodeURIComponent(type)}&limit=5`);
+    expect(response.ok(), `custom-content list answered ${response.status()}`).toBe(true);
+    const id = (await response.json())?.results?.[0]?.id;
+    expect(id, 'the test page should hold one diagram').toBeTruthy();
+    return String(id);
+  }
+
+  test('a diagram with no PNG exports a placeholder, not an error', async ({ page }) => {
+    const creator = new PageCreator(page);
+    const pageId = await creator.createTestPage({ mermaid: true });
+    try {
+      const html = await exportView(page, pageId);
+      expect(html).toContain(PLACEHOLDER);
+      expect(html).not.toContain('Failed to fetch attachments');
+      expect(html).not.toContain('Diagram content not available for export');
+    } finally {
+      await creator.deletePage(pageId);
+    }
+  });
+
+  test('a diagram whose PNG backup exists exports the image', async ({ page }) => {
+    const creator = new PageCreator(page);
+    const pageId = await creator.createTestPage({ mermaid: true });
+    try {
+      const contentId = await diagramContentId(page, pageId);
+      // Let the viewer write the PNG backup, the way a real page gets one.
+      // (Uploading it from the test is refused: Confluence answers a
+      // cookie-authenticated multipart POST with "XSRF check failed" even with
+      // X-Atlassian-Token and a same-site Origin; CI, 2026-12-23.) The page is
+      // not exported before the PNG exists, so no cached export can hide it.
+      await page.goto(testConfig.pageUrl(pageId));
+      await expect(page.locator('#title-text')).toBeVisible();
+      await new MacroPage(page).dismissSpotlightModal();
+      await expect.poll(async () => {
+        const response = await page.request.get(
+          `${origin()}/wiki/api/v2/pages/${pageId}/attachments?filename=${encodeURIComponent(`zenuml-${contentId}.png`)}`);
+        return response.ok() ? ((await response.json())?.results?.length ?? 0) : 0;
+      }, { message: 'the viewer should write the PNG backup', timeout: 90_000, intervals: [2_000, 5_000] }).toBeGreaterThan(0);
+
+      const html = await exportView(page, pageId);
+      expect(html).not.toContain(PLACEHOLDER);
+      expect(html).not.toContain('Diagram image reference not available for export');
+      expect(html).toMatch(/<img|data-media|\/download\/attachments\//);
+    } finally {
+      await creator.deletePage(pageId);
+    }
+  });
+});

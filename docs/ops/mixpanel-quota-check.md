@@ -43,8 +43,8 @@ sampling and billable event sampling have distinct transports and rates.
 ### 1. Confirm which replay policies are live
 
 Three hardcoded overrides in `_initMixpanel` (`src/utils/analytics/trackAnalyticsEvent.ts`)
-and the authoring decision in `_startExplicitReplay` decide who records, independently of the
-Forge flags:
+and the authoring and license-notice decisions in `_startExplicitReplay` decide who records,
+independently of the Forge flags:
 
 | Surface | Rate | Where |
 |---|---|---|
@@ -52,6 +52,16 @@ Forge flags:
 | Plan & usage page | 100% | `moduleKey === 'zenuml-plan-usage-page'` |
 | Fullscreen modal | 100% | `extension.modal.macroMode === 'fullscreen'` |
 | Authoring (create/edit) | `AUTHORING_REPLAY_RATE` | `_startExplicitReplay` |
+| License notice (`license_notice_shown`) | `LICENSE_NOTICE_REPLAY_RATE` (5%) of browser x site x UTC days, at most one a day | `_startExplicitReplay` |
+
+The license-notice draw is made once, when the first notice of the day claims
+the day in `localStorage`. A day that loses the draw gets no forced
+license-notice replay from any macro iframe in that browser and site. The first
+notice reports `returned` or `skipped_sampled`; later ones that day report
+`skipped_daily_cap`. Builds before late December 2026 recorded every such day.
+The notice with basis `lite_licence_inactive` never starts a replay. Other
+sources are not affected: a lost draw does not stop or relabel a recording that
+another source started.
 
 **Temporary October 2026 budget:** From `2026-10-01T00:00:00Z` up to but not
 including `2026-11-01T00:00:00Z`, automatic baseline sampling is 0% in every
@@ -74,8 +84,9 @@ The authoring draw is reused, but eligibility is recomputed against the rate
 on each authoring start event. Within one policy window it is stable. If an
 iframe spans a UTC policy boundary, a later create/edit event may switch from
 eligible to ineligible or vice versa without drawing again. The code does not
-stop a recording that already began. `skipped_sampled` means no authoring start
-call was made **for that event**; it does not prove the recorder is inactive.
+stop a recording that already began. `skipped_sampled` means no authoring (or
+license-notice) start call was made **for that event**; it does not prove the
+recorder is inactive.
 
 **Temporary November 2026 replay budget:** From `2026-11-01T00:00:00Z` up to but
 not including `2026-12-01T00:00:00Z`, two rates drop (quota was 13,198/20,000
@@ -126,9 +137,9 @@ summing exactly to 17,743.
 Sum every non-`$` event over the period. The MCP connector cannot break "All
 Events" down by name — that query returns empty. Two ways round it:
 
-- JQL, which can: `.claude/skills/mixpanel/scripts/mp_query.py`, grouping
-  `Events(...)` by `name`. Needs `.env.mixpanel`, so it works locally but not
-  in a cloud session.
+- `.claude/skills/mixpanel/scripts/mp_quota.py`, which reads the event names and
+  their daily totals from the Query API (last 31 days only). It needs a Mixpanel
+  service account: see the `mixpanel` skill's `references/read-only-cli.md`.
 - Otherwise query the top events individually and treat the total as a floor.
   The top 10 were ~70% of billable volume on 2026-09-07.
 

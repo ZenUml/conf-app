@@ -75,7 +75,7 @@ async function initializeMacro() {
       // instead of the generic "no saved spec" empty state.
       const msg = err instanceof Error ? err.message : String(err)
       console.error(`Failed to load AsyncAPI spec for viewer (customContentId=${customContentId}):`, err)
-      loadError = `Could not load this AsyncAPI document (id ${customContentId}). It may have been deleted, or stored under a custom-content type the current app doesn't claim.`
+      loadError = `Could not load this AsyncAPI document (id ${customContentId}). It may be stored on another page or site, have been deleted, or be stored under a custom-content type the current app doesn't claim.`
     }
   }
 
@@ -172,7 +172,10 @@ async function initializeMacro() {
       content: AsyncApiMacroViewer,
       contentProps: { doc, loadError, hideEdit: isEmbedMacro },
       macroKind: 'asyncapi',
-    })) return
+    })) {
+      publishDiagramAttribution(attribution)
+      return
+    }
     // mountRoot stuffs doc into the vuex store, but our Vue wrapper reads
     // from a `doc` prop (matches OpenApiViewer's signature). Pass it via
     // the props arg too — same for loadError, propagated from the

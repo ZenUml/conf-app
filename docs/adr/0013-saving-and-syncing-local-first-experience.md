@@ -61,7 +61,7 @@
 
 ## 4. 例外（不违反原则）
 
-**E1. 只有管理员能修的原因，才说出来。** 探测证明了原因（页面可读，但用户没有 "Add attachments"/创建权限，即 B6 的第二种提示）时，状态为 **Failed**，tooltip 写出原因和谁能修（"ask a space admin"）。其他原因一律不说，包括 `page_unreachable`：B6 的第一种提示是错的（草稿页面能保存，权限短时失效时发布页面也没用），按 P1 不再显示。
+**E1. 只有管理员能修的原因，才说出来。** 探测证明了原因（页面可读，但用户没有 "Add attachments"/创建权限，即 B6 的第二种提示）时，状态为 **Failed**，tooltip 写出原因和谁能修（"ask a space admin"）；新建图表还写明只有作者看得到，以及补权限后要在同一个浏览器打开页面（本地副本只在这个浏览器里，文案见 5.6）。其他原因一律不说，包括 `page_unreachable`：B6 的第一种提示是错的（草稿页面能保存，权限短时失效时发布页面也没用），按 P1 不再显示。
 
 **E2. 拒绝无效或危险的写入是允许的，前提是保住本地副本。** 包括：
 - 同页重复的宏：在查看器自己的 Edit 按钮处、模态框打开之前拦截（B8，`editDupGate.ts`）。Confluence 页面编辑器里的 Edit 不拦，也拦不住。
@@ -140,11 +140,13 @@ PR #1418 的 PR 构建，robot 测试账号，真实编辑器；宿主页的 `fe
 | 状态 | 图标 | tooltip |
 |---|---|---|
 | Syncing | 旋转的 sync 图标（360° / 1 s 循环） | "Syncing…" |
-| Not synced yet（新建） | ADS cloud-arrow-up（`color/icon/danger`） | "Not synced yet" / "This diagram is saved in this browser. Will retry later." |
+| Not synced yet（新建） | ADS cloud-arrow-up（`color/icon/danger`） | "Not synced yet" / "Only you can see this diagram. It is saved in this browser. Will retry later." |
 | Not synced yet（编辑已有图表） | 同上，显示最后一次同步的版本 | "Not synced yet" / "Your latest changes are saved in this browser. Will retry later." |
 | Synced | 图标消失 | — |
+| Failed（新建，E1） | 同 Not synced yet | "Not synced" / "Only you can see this diagram. Ask a space admin for the \"Add attachments\" permission, then open this page again in this browser." |
+| Failed（编辑已有图表，E1） | 同上 | "Not synced" / "You don't have the \"Add attachments\" permission in this space. Ask a space admin." |
 
-tooltip 只说状态，不给操作指示。
+tooltip 只说状态，不给操作指示；例外是 Failed（E1）。新建图表没有同步时，其他人什么也看不到（5.4），所以新建的两条 tooltip 写明只有作者看得到。只有本地副本的操作是 create 时才这样写：编辑失败时其他人仍看到最后同步的版本。下面 5.7 的设计截图早于这次文案修改。
 
 ### 5.7 设计截图：After，发布 3（设计，尚未实现；Figma 03.08，1x）
 
@@ -174,7 +176,7 @@ tooltip 只说状态，不给操作指示。
 | 失败 | 结果 |
 |---|---|
 | 裸 404 且页面不可达、409、429、5xx、网络失败、超时、未知 | 提交宏并关闭，状态"未同步"，后台继续同步 |
-| 探测证明缺少 "Add attachments"/创建权限（E1） | 也提交宏并关闭，状态 **Failed**，tooltip 写原因和"Ask a space admin"（不再保持编辑器打开） |
+| 探测证明缺少 "Add attachments"/创建权限（E1） | 也提交宏并关闭，状态 **Failed**，tooltip 写原因和"Ask a space admin"，文案按新建/编辑区分见 5.6（不再保持编辑器打开） |
 | 其他 4xx（400、403、413、422、"容器不存在" 的 404） | 拒绝（E2）：不提交，编辑器保持打开，显示 Refused 提示（5.9 R1），草稿已证明写入。后台同步遇到这类回答时状态为 **Refused**，不再自动重试 |
 | 发布 Publish 时按 draftKey 查找失败 | 不盲目创建：提交宏（带原 draftKey），保留本地副本，由后台同步解决（找到相同 = 已同步；找到不同 = 冲突；没找到 = 创建）。Publish 从不被拒绝 |
 

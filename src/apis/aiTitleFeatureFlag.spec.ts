@@ -60,9 +60,11 @@ import {
   isLocalFirstSyncEnabled,
   resetLocalFirstSyncFlagForTests,
   resetFeatureFlagsForTests,
-  isAppPageWorkspaceEnabled,
+  isDiagramCommentsEnabled,
+  resolveAppPageWorkspaceSwitch,
   APP_PAGE_WORKSPACE_FLAG_TIMEOUT_MS,
 } from './aiTitleFeatureFlag'
+import { getSessionReplayConfig, resetSessionReplayFlagsForTests } from '@/utils/analytics/sessionReplayFlags'
 
 describe('isAiRepairEnabled', () => {
   beforeEach(() => {
@@ -402,7 +404,7 @@ describe('isLocalFirstSyncEnabled', () => {
   });
 });
 
-describe('isAppPageWorkspaceEnabled', () => {
+describe('resolveAppPageWorkspaceSwitch', () => {
   beforeEach(() => {
     resetFeatureFlagsForTests()
     forgeState.isForge = true
@@ -414,34 +416,72 @@ describe('isAppPageWorkspaceEnabled', () => {
     localStorage.clear()
   })
 
-  it('checks the Forge app-page-workspace-enabled flag with a false default', async () => {
-    await expect(isAppPageWorkspaceEnabled()).resolves.toBe(true)
+  it('reads the Forge app-page-workspace-enabled flag with a false default', async () => {
+    await expect(resolveAppPageWorkspaceSwitch()).resolves.toBe('on')
     expect(featureFlagsState.instances[0].checkFlag).toHaveBeenCalledWith('app-page-workspace-enabled', false)
+    resetFeatureFlagsForTests()
+    featureFlagsState.nextValue = false
+    await expect(resolveAppPageWorkspaceSwitch()).resolves.toBe('off')
   })
 
   it('is off when the lookup fails', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     featureFlagsState.checkError = new Error('flag service unavailable')
-    await expect(isAppPageWorkspaceEnabled()).resolves.toBe(false)
+    await expect(resolveAppPageWorkspaceSwitch()).resolves.toBe('off')
     consoleError.mockRestore()
   })
 
   it('is off when the flag does not answer in time', async () => {
     vi.useFakeTimers()
-    featureFlagsState.initializeError = undefined
     const { FeatureFlags } = await import('@forge/bridge')
     vi.mocked(FeatureFlags).mockImplementationOnce(() => ({ initialize: () => new Promise(() => {}), checkFlag: vi.fn(), shutdown: vi.fn() }) as any)
-    const answer = isAppPageWorkspaceEnabled()
+    const answer = resolveAppPageWorkspaceSwitch()
     await vi.advanceTimersByTimeAsync(APP_PAGE_WORKSPACE_FLAG_TIMEOUT_MS)
-    await expect(answer).resolves.toBe(false)
+    await expect(answer).resolves.toBe('off')
     vi.useRealTimers()
   })
 
-  it('honours the localStorage override on staging only', async () => {
+  it('reports the localStorage override on staging only', async () => {
     featureFlagsState.nextValue = false
     localStorage.setItem('zenuml.appPageWorkspace', 'on')
-    await expect(isAppPageWorkspaceEnabled()).resolves.toBe(false)
+    await expect(resolveAppPageWorkspaceSwitch()).resolves.toBe('off')
     forgeState.context = { ...forgeState.context, environmentType: 'STAGING' }
-    await expect(isAppPageWorkspaceEnabled()).resolves.toBe(true)
+    await expect(resolveAppPageWorkspaceSwitch()).resolves.toBe('override_on')
+    localStorage.setItem('zenuml.appPageWorkspace', 'off')
+    await expect(resolveAppPageWorkspaceSwitch()).resolves.toBe('override_off')
+  })
+})
+
+describe('isDiagramCommentsEnabled (no request of its own)', () => {
+  beforeEach(() => {
+    resetFeatureFlagsForTests()
+    resetSessionReplayFlagsForTests()
+    forgeState.isForge = true
+    forgeState.context = { cloudId: 'cloud-1', accountId: 'account-1', environmentType: 'STAGING' }
+    featureFlagsState.instances = []
+    featureFlagsState.nextValue = true
+    featureFlagsState.initializeError = undefined
+    featureFlagsState.checkError = undefined
+    vi.unstubAllEnvs()
+  })
+
+  // Defect F (PR #1575): the read no longer waits for the session-replay
+  // initialize, which a repeat view (sampled analytics) may never run. It
+  // starts the iframe's one flag read itself; session replay reuses it.
+  it('Lite and Diagramly: one flag client shared with session replay, without waiting for analytics', async () => {
+    vi.stubEnv('PRODUCT_TYPE', 'lite')
+    await expect(isDiagramCommentsEnabled()).resolves.toBe(true)
+    expect(featureFlagsState.instances).toHaveLength(1)
+    await getSessionReplayConfig()
+    expect(featureFlagsState.instances).toHaveLength(1)
+    expect(featureFlagsState.instances[0].initialize).toHaveBeenCalledTimes(1)
+  })
+
+  it('Full: reads it from the client the license notice already initialized', async () => {
+    vi.stubEnv('PRODUCT_TYPE', 'full')
+    await isNoLicenseNoticeEnabled()
+    await expect(isDiagramCommentsEnabled()).resolves.toBe(true)
+    expect(featureFlagsState.instances).toHaveLength(1)
+    expect(featureFlagsState.instances[0].initialize).toHaveBeenCalledTimes(1)
   })
 })

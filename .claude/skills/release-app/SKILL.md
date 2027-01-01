@@ -13,7 +13,7 @@ One variant per command. No variant named: ask which one. Do not release a varia
 
 Script: `.claude/skills/release-app/scripts/release.sh`
 
-Diagramly, Lite, Full, and AsyncAPI use this same command. Full stays behind Lite by 8 hours, and publishes only if Lite's errors did not grow in that window (`scripts/soak_errors.py`: Lite error events by radar signature, against the same hours 1-2 weeks earlier, read from Mixpanel Raw Export and grouped by `scripts/soak_aggregate.js`; a BLOCK names the signature; needs `node`. Tests: `python3 -m unittest discover -s .claude/skills/release-app/scripts -p 'test_soak*.py' && node --test .claude/skills/release-app/scripts/soak_aggregate_test.js`). The script enforces both. Do not pass an override.
+Diagramly, Lite, Full, and AsyncAPI use this same command. Full stays behind Lite by 8 hours, and publishes only if Lite's errors did not grow in that window (`scripts/soak_errors.py`: Lite error events by radar signature, against the same hours 1-2 weeks earlier, read from Mixpanel Raw Export and grouped by `scripts/soak_aggregate.js`; growth that comes only from repeat opens of one page whose content was already missing before the release does not count, see the script's docstring; a BLOCK names the signature; needs `node`. Tests: `bash .claude/skills/release-app/scripts/release.test.sh`, `bash .claude/skills/release-app/scripts/select-draft.test.sh`, `python3 -m unittest discover -s .claude/skills/release-app/scripts -p 'test_soak*.py' && node --test .claude/skills/release-app/scripts/soak_aggregate_test.js`). The script enforces both. Do not pass an override.
 
 ## 0. Coordination: lock, hold, log
 
@@ -49,6 +49,15 @@ Any other exit: stop. Show the script output. Do not dispatch a build and do not
 
 A direct request to release this variant authorizes the publish in step 2. `preflight` stops here.
 
+To release a specific draft instead of the one the script picks, add `--tag` with its full tag, on prepare and on publish:
+
+```bash
+.claude/skills/release-app/scripts/release.sh diagramly --tag v2026.12.240640-diagramly
+.claude/skills/release-app/scripts/release.sh diagramly --tag v2026.12.240640-diagramly --publish --notes-file <file>
+```
+
+The tag must be a draft of this variant, pinned to a full commit, and newer than the variant's latest published release; otherwise the script prints `BLOCK` and the reason. All other gates are unchanged. The newer drafts passed over are listed as `SKIP`. Lite and Full normally need no `--tag`: they already follow the commit their prerequisite published. Use `--tag` only when the user named the version.
+
 ## 2. Notes, then publish
 
 Write the notes from the delta file. Behavioral commits become the user-facing lines. Infra commits become one trailing line, or are omitted when there is nothing to say. Do not put the draft placeholder (`This is a draft release`) in the notes. The script copies the draft's `Daily regression`, `Bypass reason`, and `E2E` lines onto the body.
@@ -72,6 +81,11 @@ After exit 0 (or exit 2), spot check only the `behavioral` lines in the delta fi
 .claude/skills/release-app/scripts/release.sh <variant> --spot-check na --note "<why this variant cannot reach the change>"
 ```
 
+- A UI check can run without a local browser: the `Cloud Spot Check` workflow, with the release tag as `expected-version` (spot-check skill, "From the cloud"). Put the run URL in the note.
+
+  ```bash
+  gh workflow run spot-check-cloud.yml --ref main -f app=<app>@prod -f expected-version=<tag> -f spec=<file or @tag>
+  ```
 - A check that calls an MCP endpoint goes through the `MCP Release Verify` workflow, which holds the `MCP_INTERNAL_PROBE_KEY` probe key as a repository secret; no local key is needed:
 
   ```bash
@@ -81,7 +95,7 @@ After exit 0 (or exit 2), spot check only the `behavioral` lines in the delta fi
   ```
 
   `targets`: `render` (`https://zenuml.com/mcp`), `render-conf-lite` (`https://conf-lite.zenuml.com/mcp`), `headless-lite` (`https://conf-lite.zenuml.com/agent-link/mcp`) or `all`. `expected` is compared with the render Worker's `/mcp/health` commit; production Pages exposes no commit, so the headless row says so. The job summary has one row per target (result, server, deployed commit, UTC time); cite the run URL in the spot-check note. Render targets run initialize, tools/list and `render_diagram`. Actions has no user OAuth token, so `headless-lite` checks only the OAuth discovery documents and the 401 challenge, and its summary marks the authenticated tools SKIPPED. When the release changes a headless tool, also run that tool locally: `node scripts/ci/mcp-verify.mjs https://conf-lite.zenuml.com/agent-link/mcp --bearer-env <VAR> --tool <name> --args '<json>'`, which needs the key in env or `.env.forge.local` (optional otherwise). Without a key and token, record the headless tool check as not verified rather than `pass`.
-- Do not use curl or a connector against an MCP endpoint: the clientInfo name alone does not mark a call internal, and an unmarked call counts as a customer in MCP usage.
+- Do not use curl or a connector against an MCP endpoint: a call without the probe key counts as a customer in MCP usage unless its client name is in `INTERNAL_CLIENT_NAMES` (`functions/agent-link/mcpAnalytics.ts`).
 - `na` when a behavioral path cannot be reached in this variant, or `behavioral` is 0. The note names the reason.
 - A UI assertion that could not be driven is not `pass`. Record `na` only when the variant truly cannot reach the change; otherwise stop and report the blocker.
 - The line goes on the variant's latest published release as `Spot check: PASS|N/A — <note>`. Re-running replaces it.

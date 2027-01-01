@@ -3,6 +3,7 @@ import {NULL_DIAGRAM, DiagramType} from "@/model/Diagram/Diagram";
 import {vi} from "vitest";
 import ApWrapper2 from "../ApWrapper2";
 import { trackAnalyticsEvent } from "@/utils/analytics/trackAnalyticsEvent";
+import { captureMacroDashboardEvent } from "@/utils/analytics/captureMacroDashboardEvent";
 import { syncCustomContent } from "@/services/CustomContent";
 import { activateEditRecoveryAfterSave } from "@/utils/paywall/editRecoveryActivation";
 import forgeGlobal from "@/model/globals/forgeGlobal";
@@ -35,6 +36,8 @@ const mockApWrapper: ApWrapper2 = {
   saveCustomContentV2: mockUpdate,
 };
 
+vi.mock("@/utils/analytics/captureMacroDashboardEvent", () => ({ captureMacroDashboardEvent: vi.fn() }));
+
 vi.mock("@/utils/analytics/trackAnalyticsEvent", () => ({
   trackAnalyticsEvent: vi.fn(),
   trackBeforeCommit: vi.fn(async () => undefined),
@@ -66,6 +69,7 @@ describe('Persistence', function () {
     mockSave.mockClear();
     mockUpdate.mockClear();
     vi.mocked(trackAnalyticsEvent).mockClear();
+    vi.mocked(captureMacroDashboardEvent).mockClear();
     vi.mocked(syncCustomContent).mockClear();
     vi.mocked(markCsatPending).mockReset();
     vi.mocked(armTeamShareIfEligible).mockReset();
@@ -89,6 +93,7 @@ describe('Persistence', function () {
       mockUpdate.mockReturnValueOnce({ id: undefined } as any);
       await expect(saveToPlatform(diagram(), mockApWrapper)).rejects.toBeInstanceOf(InvalidSavedContentIdError);
       expect(activateEditRecoveryAfterSave).not.toHaveBeenCalled();
+      expect(captureMacroDashboardEvent).not.toHaveBeenCalled();
     });
   });
 
@@ -98,6 +103,16 @@ describe('Persistence', function () {
       await saveToPlatform(diagram, mockApWrapper);
       expect(mockUpdate).toHaveBeenCalledWith('existing-id', diagram);
       expect(mockSave).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['existing-id', 'macro_save_succeeded'],
+      ['forked-id', 'macro_create_succeeded'],
+    ])('records the D1 event for the content ID that was actually saved (%s)', async (savedId, event) => {
+      mockUpdate.mockReturnValueOnce({ id: savedId });
+      await saveToPlatform({ ...NULL_DIAGRAM, id: 'existing-id', source: 'custom-content', diagramType: DiagramType.Sequence }, mockApWrapper);
+      expect(captureMacroDashboardEvent).toHaveBeenCalledExactlyOnceWith(event);
+      expect(trackAnalyticsEvent).toHaveBeenCalledWith('macro_save_succeeded', expect.any(Object));
     });
 
     it('creates via createCustomContentV2 for a new diagram (no id)', async () => {

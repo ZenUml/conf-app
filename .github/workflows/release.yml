@@ -277,6 +277,11 @@ jobs:
     if: ${{ needs.release.outputs.license != 'asyncapi' }}
     needs: release
     name: Smoke Test (Prod) — ${{ needs.release.outputs.license }}
+    # Takes turns with smoke-test.yml and a production spot check: one robot account.
+    concurrency:
+      group: conf-app-prod-robot
+      cancel-in-progress: false
+      queue: max
     uses: ./.github/workflows/e2e-test.yml
     with:
       app: ${{ needs.release.outputs.license == 'lite' && 'zenuml-lite@prod' || needs.release.outputs.license == 'full' && 'zenuml-full@prod' || 'diagramly@prod' }}
@@ -298,8 +303,9 @@ jobs:
     # Creds via `secrets:` (GitHub masks them as ***), not `with:` (echoed in logs).
     secrets:
       username: ${{ vars.ZENUML_PROD_USERNAME }}
-      password: ${{ vars.ZENUML_PROD_PASSWORD }}
-      otp: ${{ vars.ATLASSIAN_OTP }}
+      password: ${{ secrets.ZENUML_PROD_PASSWORD }}
+      otp: ${{ secrets.ATLASSIAN_OTP }}
+      artifact-key: ${{ secrets.E2E_ARTIFACT_KEY }}
 
   # Macro icon endpoint (functions/macro-icon/[name].ts). The Forge manifest points the macro icons
   # at it, so a release that breaks it breaks every customer's insert menu. The name starts with

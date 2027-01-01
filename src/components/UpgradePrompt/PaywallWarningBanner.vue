@@ -32,7 +32,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onBeforeUnmount } from 'vue'
+import { confirmLiteWarning } from '@/utils/paywall/confirmLiteWarning'
 import { useCustomerSuccessService } from '@/composables/useCustomerSuccessService'
 import { MACROS_LIMIT } from '@/utils/paywall/macrosLimit'
 import { trackUpgradeEvent, UpgradeEventName } from '@/utils/upgradeTracking'
@@ -57,7 +58,7 @@ import { isForgeSpaceContextStale } from '@/utils/ContextParameters/ContextParam
  * rather than re-derived here, so the route that admitted this banner is its
  * single source of truth.
  */
-const props = withDefaults(defineProps<{ isSpaceAdmin?: boolean }>(), { isSpaceAdmin: false })
+const props = withDefaults(defineProps<{ isSpaceAdmin?: boolean; confirmedSpaceKey?: string }>(), { isSpaceAdmin: false })
 
 // The page-banner iframe has NO live macro context — `macrosCreated` in the
 // composable is 0 here. Everything that describes the space (count, severity,
@@ -68,11 +69,8 @@ const customerSuccess = useCustomerSuccessService()
 
 const macrosLimit = MACROS_LIMIT
 
-// Evaluate the visibility gate SYNCHRONOUSLY in setup so the first render is
-// already correct — no false→true flash, and the gate result drives v-if from
-// frame one. Side effects (impression analytics, or view.close on a fail)
-// happen in onMounted. forgeIndex already gated cheaply before mounting us;
-// this re-check guards the standalone / raced case and fails closed.
+// Read the local candidate in setup. The banner starts hidden and records an
+// impression only after the host's confirmation or its own status request.
 let identity: WarningBannerIdentity = { clientDomain: 'unknown', spaceKey: 'unknown' }
 let severity: 'none' | 'warning' | 'critical' = 'warning'
 let passesGate = false
@@ -123,7 +121,9 @@ try {
 const audience: BannerAudience = bannerAudience(isSpaceAdmin)
 const spaceContextStale = isForgeSpaceContextStale()
 
-const visible = ref(passesGate)
+const visible = ref(false)
+let mounted = true
+onBeforeUnmount(() => { mounted = false })
 const macroCount = ref(macroCountValue)
 
 async function closeBannerView() {
@@ -131,16 +131,20 @@ async function closeBannerView() {
   await activeView.close()
 }
 
-onMounted(() => {
+onMounted(async () => {
   // Mirrors CsatBanner: any failure on the pageBanner path must end in
   // view.close() — never a stranded empty banner frame.
   try {
-    if (!passesGate) {
+    const confirmed = passesGate && (props.confirmedSpaceKey === identity.spaceKey
+      || await confirmLiteWarning(identity.spaceKey))
+    if (!mounted) return
+    if (!confirmed) {
       void closeBannerView()
       return
     }
     // Impression: bump the show counter, and emit the denominator event on
     // the first display of the UTC day.
+    visible.value = true
     recordBannerShown(identity)
     if (firstShowToday) {
       trackUpgradeEvent(UpgradeEventName.PAYWALL_BANNER_SHOWN, {

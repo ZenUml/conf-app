@@ -1,0 +1,67 @@
+{
+  "mcpServers": {
+    "board-tokens": {
+      "command": "${HOME}/.local/share/ink-board-cloud/venv/bin/python",
+      "args": [
+        "${INK_BOARD_CHECKOUT}/ink-display/board/mcp_servers/serve.py",
+        "tokens"
+      ]
+    },
+    "board-waiting": {
+      "command": "${HOME}/.local/share/ink-board-cloud/venv/bin/python",
+      "args": [
+        "${INK_BOARD_CHECKOUT}/ink-display/board/mcp_servers/serve.py",
+        "waiting"
+      ]
+    },
+    "board-figmamcp": {
+      "command": "${HOME}/.local/share/ink-board-cloud/venv/bin/python",
+      "args": [
+        "${INK_BOARD_CHECKOUT}/ink-display/board/mcp_servers/serve.py",
+        "figmamcp"
+      ]
+    },
+    "board-diagramly": {
+      "command": "${HOME}/.local/share/ink-board-cloud/venv/bin/python",
+      "args": [
+        "${INK_BOARD_CHECKOUT}/ink-display/board/mcp_servers/serve.py",
+        "diagramly"
+      ]
+    },
+    "board-sites": {
+      "command": "${HOME}/.local/share/ink-board-cloud/venv/bin/python",
+      "args": [
+        "${INK_BOARD_CHECKOUT}/ink-display/board/mcp_servers/serve.py",
+        "sites"
+      ]
+    },
+    "board-revenue": {
+      "command": "${HOME}/.local/share/ink-board-cloud/venv/bin/python",
+      "args": [
+        "${INK_BOARD_CHECKOUT}/ink-display/board/mcp_servers/serve.py",
+        "revenue"
+      ]
+    },
+    "board-aws": {
+      "command": "${HOME}/.local/share/ink-board-cloud/venv/bin/python",
+      "args": [
+        "${INK_BOARD_CHECKOUT}/ink-display/board/mcp_servers/serve.py",
+        "aws"
+      ]
+    },
+    "board-gcp": {
+      "command": "${HOME}/.local/share/ink-board-cloud/venv/bin/python",
+      "args": [
+        "${INK_BOARD_CHECKOUT}/ink-display/board/mcp_servers/serve.py",
+        "gcp"
+      ]
+    },
+    "board-mixpanel": {
+      "command": "${HOME}/.local/share/ink-board-cloud/venv/bin/python",
+      "args": [
+        "${INK_BOARD_CHECKOUT}/ink-display/board/mcp_servers/serve.py",
+        "mixpanel"
+      ]
+    }
+  }
+}

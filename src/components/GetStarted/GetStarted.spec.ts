@@ -1,13 +1,15 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 
+vi.mock('@/components/AppPage/BylineHiddenNotice.vue', () => ({ default: { name: 'BylineHiddenNotice', template: '<p data-testid="byline-hidden-notice" />' } }))
+const surface = vi.hoisted(() => ({ value: 'apps_page' }))
 vi.mock('@/utils/window', () => ({ trackEvent: vi.fn() }))
-vi.mock('@/model/globals/forgeGlobal', () => ({ openUrl: vi.fn() }))
+vi.mock('@/model/globals/forgeGlobal', () => ({ default: { forgeContext: { cloudId: 'cloud-a' } }, openUrl: vi.fn() }))
 const tracker = { setFacts: vi.fn(), viewed: vi.fn(), sectionShown: vi.fn(), actionClicked: vi.fn() }
 const observeAppPageSections = vi.fn((_root: HTMLElement, _cb: (s: string) => void) => () => {})
 vi.mock('@/utils/analytics/appPage', () => ({
   createAppPageTracker: vi.fn(() => tracker),
-  currentAppPageSurface: () => 'apps_page',
+  currentAppPageSurface: () => surface.value,
   trackAppPageViewed: vi.fn(async () => {}),
   observeAppPageSections: (root: HTMLElement, cb: (s: string) => void) => observeAppPageSections(root, cb),
 }))
@@ -15,6 +17,7 @@ import { trackEvent } from '@/utils/window'
 import { openUrl } from '@/model/globals/forgeGlobal'
 import { createAppPageTracker, trackAppPageViewed } from '@/utils/analytics/appPage'
 import GetStarted from './GetStarted.vue'
+import { appPageArm } from '@/utils/appPageArm'
 
 describe('GetStarted analytics', () => {
   beforeEach(() => vi.clearAllMocks())
@@ -46,10 +49,18 @@ describe('GetStarted analytics', () => {
     expect(openUrl).toHaveBeenCalledWith(url)
   })
 
+  it('ends with the hidden-links notice on the Apps page, and has none on the admin page', () => {
+    expect(mount(GetStarted).element.lastElementChild?.getAttribute('data-testid')).toBe('byline-hidden-notice')
+    surface.value = 'admin_get_started'
+    const admin = mount(GetStarted)
+    surface.value = 'apps_page'
+    expect(admin.find('[data-testid="byline-hidden-notice"]').exists()).toBe(false)
+  })
+
   it('keeps the legacy docs event, and the never-bound create methods are gone', async () => {
     const w = mount(GetStarted)
     await w.findAll('a').find((a) => a.text().includes('View Documentation'))!.trigger('click')
-    expect(trackEvent).toHaveBeenCalledWith('', 'get_started_view_docs', 'forge_get_started')
+    expect(trackEvent).toHaveBeenCalledWith('', 'get_started_view_docs', 'forge_get_started', { app_page_arm: appPageArm('cloud-a') })
     expect((w.vm as any).createSequenceDiagram).toBeUndefined()
     expect((w.vm as any).createFirstDiagram).toBeUndefined()
   })

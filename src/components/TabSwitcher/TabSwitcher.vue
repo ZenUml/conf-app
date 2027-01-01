@@ -1,21 +1,26 @@
 <template>
   <div class="tab-switcher" role="tablist">
     <button
-      v-for="option in options"
+      v-for="(option, index) in options"
       :key="option.value"
       role="tab"
       type="button"
-      :aria-label="option.label"
+      :aria-label="option.count == null ? option.label : option.label + ' ' + option.count"
       :title="option.value === 'markdown' ? 'Markdown with Mermaid diagrams' : option.label"
       :aria-selected="modelValue === option.value"
       :tabindex="modelValue === option.value ? '0' : '-1'"
       :class="getButtonClass(option.value)"
       @click="handleSelect(option.value)"
+      @keydown.left.prevent="focusOption(index - 1)"
+      @keydown.right.prevent="focusOption(index + 1)"
+      @keydown.home.prevent="focusOption(0)"
+      @keydown.end.prevent="focusOption(options.length - 1)"
     >
       <span :class="getDotClass(option.value)" aria-hidden="true" />
       <span :class="getTextClass()">
         {{ option.label }}
       </span>
+      <span v-if="option.count != null" class="ml-0.5 text-[13px] tabular-nums">{{ option.count }}</span>
     </button>
   </div>
 </template>
@@ -38,6 +43,11 @@ export default {
   },
   emits: ['update:modelValue'],
   methods: {
+    focusOption(index) {
+      const next = (index + this.options.length) % this.options.length
+      this.$el.querySelectorAll('[role="tab"]')[next].focus()
+      this.handleSelect(this.options[next].value)
+    },
     handleSelect(value) {
       if (value !== this.modelValue) {
         this.$emit('update:modelValue', value)

@@ -25,6 +25,8 @@ export interface Draft {
   buffers?: Record<string, string>;
   /** A title left over after a reviewer discarded just the source changes. */
   keepTitle?: boolean;
+  /** The draft includes edits made after the snapshot sent to Confluence. */
+  editedDuringPublish?: boolean;
   /**
    * Version number of the saved content this draft started from (ADR-0013
    * batch 1). A newer saved version means someone else published meanwhile:

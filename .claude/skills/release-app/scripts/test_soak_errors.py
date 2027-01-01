@@ -165,6 +165,101 @@ class TenantBurst(unittest.TestCase):
         self.assertTrue(soak_errors.decide(pairs(spec))[0])
 
 
+def page_events(tenant, page, diagrams, opens, start, sig_status=404, with_page=True):
+    """Every open of `page` reports each of its `diagrams` once, two people taking turns."""
+    out = []
+    for o in range(opens):
+        for d in range(diagrams):
+            p = {"time": start + o * 60 + 1, "distinct_id": f"{tenant}-u{o % 2}", "client_domain": f"{tenant}.example.net",
+                 "product_type": "lite", "http_status": sig_status, "macro_uuid": f"{tenant}-{page}-{d}", "event_label": "1234567",
+                 "$insert_id": f"{tenant}-{page}-{start}-{o}-{d}"}
+            if with_page:
+                p["page_id"] = page
+            out.append({"event": "load_custom_content_v2_missing", "properties": p})
+    return out
+
+
+class OnePageReopened(unittest.TestCase):
+    """2026-12-28 Full gate: two people opened one page with 32 missing diagrams 14 times.
+
+    That page gave 215 of 329 missing-content reports; without it nothing grew.
+    """
+    HERE, T, WEEK = os.path.dirname(os.path.abspath(__file__)), 1796500000, 604800
+
+    def decide(self, *groups):
+        import subprocess
+        events = [e for g in groups for e in g]
+        wins = [[(self.T - w * self.WEEK) * 1000, (self.T - w * self.WEEK + 28800) * 1000] for w in range(5)]
+        opts = json.dumps({"variant": "lite", "internal": [], "windows": wins, "noTenant": ["(none)"]})
+        out = subprocess.run(["node", os.path.join(self.HERE, "soak_aggregate.js"), opts], check=True,
+                             input="\n".join(json.dumps(e) for e in events).encode(), capture_output=True).stdout
+        return soak_errors.decide(json.loads(out))
+
+    def background(self, n=20):
+        # Eight sites, one page each, `n` missing diagrams a week on every one.
+        return [e for w in range(5) for s in range(8) for e in page_events(f"b{s}", "1", n, 1, self.T - w * self.WEEK)]
+
+    def seen_before(self, page="9", days=2, **kw):
+        # One earlier report of the same page, outside every compared window.
+        return page_events("busy", page, 1, 1, self.T - days * 86400, **kw)
+
+    def test_a_known_broken_page_opened_again_and_again_passes(self):
+        blocked, summary, findings = self.decide(self.background(), self.seen_before(), page_events("busy", "9", 32, 14, self.T))
+        self.assertFalse(blocked, findings)
+        self.assertIn("608 errors in the soak window", summary)
+        self.assertIn("counted once: 192 errors in the soak window, baseline median 160", summary)
+        self.assertNotIn("busy", summary)
+
+    def test_a_page_that_starts_to_fail_after_the_release_blocks(self):
+        blocked, _, findings = self.decide(self.background(), page_events("busy", "9", 32, 14, self.T))
+        self.assertTrue(blocked)
+        self.assertIn("all errors", findings[0])
+
+    def test_only_the_same_page_and_error_in_the_28_days_before_the_release_count_as_known(self):
+        busy = page_events("busy", "9", 32, 14, self.T)
+        for name, history in (("another page", self.seen_before(page="8")), ("another error", self.seen_before(sig_status=500)),
+                              ("29 days ago", self.seen_before(days=29)), ("another site", page_events("b0", "9", 1, 1, self.T - 86400))):
+            with self.subTest(name):
+                self.assertTrue(self.decide(self.background(), history, busy)[0])
+        self.assertFalse(self.decide(self.background(), self.seen_before(days=27), busy)[0])
+
+    def test_other_errors_on_a_known_page_are_never_set_aside(self):
+        # Known on that page before the release, but not missing content (404).
+        for status in (403, 500):
+            with self.subTest(status):
+                history = page_events("busy", "9", 1, 1, self.T - 2 * 86400, sig_status=status)
+                self.assertTrue(self.decide(self.background(), history, page_events("busy", "9", 32, 14, self.T, sig_status=status))[0])
+
+    def test_many_different_diagrams_on_one_page_still_block(self):
+        blocked, _, findings = self.decide(self.background(), self.seen_before(), page_events("busy", "9", 448, 1, self.T))
+        self.assertTrue(blocked)
+        self.assertIn("all errors", findings[0])
+
+    def test_two_pages_opened_again_and_again_still_block(self):
+        # Only one page is set aside: the same failure on several pages is a pattern.
+        blocked, _, _ = self.decide(self.background(), self.seen_before("8"), self.seen_before("9"), page_events("busy", "8", 32, 14, self.T), page_events("busy", "9", 32, 14, self.T))
+        self.assertTrue(blocked)
+
+    def test_a_spike_on_many_sites_still_blocks_beside_a_busy_page(self):
+        wide = [e for s in range(8) for e in page_events(f"b{s}", "2", 40, 1, self.T)]
+        blocked, _, findings = self.decide(self.background(), self.seen_before(), wide, page_events("busy", "9", 32, 14, self.T))
+        self.assertTrue(blocked)
+        self.assertIn("all errors", findings[0])
+
+    def test_a_new_error_on_three_sites_blocks_even_when_one_page_repeats_it(self):
+        new = [e for t, opens in (("busy", 20), ("n1", 1), ("n2", 1)) for e in page_events(t, "9", 2, opens, self.T, sig_status=500)]
+        blocked, _, findings = self.decide(self.background(), new)
+        self.assertTrue(blocked)
+        self.assertIn("new", findings[0])
+
+    def test_reports_without_a_page_or_a_real_site_are_never_set_aside(self):
+        self.assertTrue(self.decide(self.background(), self.seen_before(with_page=False), page_events("busy", "9", 32, 14, self.T, with_page=False))[0])
+        nameless = self.seen_before() + page_events("busy", "9", 32, 14, self.T)
+        for e in nameless:
+            del e["properties"]["client_domain"]
+        self.assertTrue(self.decide(self.background(), nameless)[0])
+
+
 def export_lines(events):
     return io.BytesIO("".join(json.dumps(e) + "\n" for e in events).encode())
 

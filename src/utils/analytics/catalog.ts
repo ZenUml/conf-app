@@ -1,6 +1,7 @@
 // src/utils/analytics/catalog.ts
 
 export type FeatureArea =
+  | "lite_welcome"
   | "diff_viewer"
   | "macro"
   | "macro_count"
@@ -29,6 +30,10 @@ export type FeatureArea =
   // modal, then one macro at the top of the page. Its own area because it runs
   // on pages that carry no diagram yet and measures first contact.
   | "title_draft"
+  // Diagram comments (#1047): page footer comments that link to one diagram,
+  // listed and posted from the viewer's Comment button. Its own area because it
+  // measures reader-to-author discussion, not a macro lifecycle step.
+  | "diagram_comments"
   // Full variant: the "no active license" watermark and upgrade strip in the
   // viewer. Its own area because it measures a licensing notice, not a macro
   // lifecycle step.
@@ -163,6 +168,8 @@ export type HighlightDismissStage = "question" | "reason";
 export type HighlightDismissCause = "close" | "timeout" | "turn_off";
 
 export type Surface =
+  | "welcome_dialog"
+  | "diagram_gallery"
   // conf-app#368: on macro_viewed, `viewer`-vs-`editor` comes from
   // ApWrapper2.isDisplayMode(). Builds before 2026-07-19 stamped the native
   // macro-config surface (insert / edit-params dialog) as `viewer`, so
@@ -491,7 +498,8 @@ export type InlineEditRejection =
 // `feedback_dialog` records the Feedback modal iframe itself, which starts at
 // 100% on init (the viewer's `feedback` source covers only the trigger click).
 // `license_notice` records the explicit start requested when the Full
-// "No active license" notice is shown (license_notice_shown).
+// "No active license" notice or the Lite site-policy notice is shown
+// (license_notice_shown): 5% of browser x site x UTC days, one per day at most.
 // `timeout` means the Forge flag download did not settle within
 // SESSION_REPLAY_CONFIG_TIMEOUT_MS (#707) so replay was forced off; `off` is
 // reserved for "the flag/policy said off".
@@ -514,13 +522,14 @@ export type SessionReplayEventSource =
 // asynchronously. `returned` records only that the call did not synchronously
 // throw; it is not proof that a replay was uploaded. `$mp_replay_id` on a later
 // event is the outcome evidence. `skipped_sampled` means the call was never
-// made for this event: authoring replay is sampled, and this event was outside
-// the current sample. It does not prove that a recorder is inactive (an earlier
-// event or an SDK-resumed recording may already have started one). Its share
-// of authoring events is the live measurement of the sampling rate.
+// made for this event: authoring replay and the license notice are sampled, and
+// this event was outside the current sample. It does not prove that a recorder
+// is inactive (an earlier event or an SDK-resumed recording may already have
+// started one). Its share of authoring events is the live measurement of the
+// authoring sampling rate.
 // `skipped_daily_cap` means a license notice did not force a recording because
-// this browser already had its one forced license-notice replay for the site
-// today (or cannot remember the day).
+// this browser already made its one license-notice replay decision for the site
+// today, whether that decision was to record or not (or cannot remember the day).
 export type SessionReplayStartCallOutcome =
   | "returned"
   | "threw"
@@ -921,6 +930,8 @@ export type AnalyticsEventName =
   | "ai_repair_requested"
   | "ai_repair_succeeded"
   | "ai_repair_failed"
+  // Explicitly closing a failed attempt is separate from declining a valid suggestion.
+  | "ai_repair_failure_dismissed"
   | "ai_repair_applied"
   | "ai_repair_dismissed"
   // Pasted-code repair funnel. Eligible is recorded once per qualifying real
@@ -930,6 +941,10 @@ export type AnalyticsEventName =
   // source hashes or backend job identifiers may be sent.
   | "ai_repair_paste_eligible"
   | "ai_repair_suggestion_shown"
+  // Compact reminder (automatic or reopened) and explicit full-size review.
+  | "ai_repair_preview_shown"
+  | "ai_repair_preview_closed"
+  | "ai_repair_preview_opened"
   | "ai_repair_cancelled"
   | "ai_repair_diff_opened"
   | "ai_repair_diff_navigated"
@@ -1038,6 +1053,8 @@ export type AnalyticsEventName =
   // `bundle_checkout_continued` (server): the page sent the buyer on to Stripe;
   //   `checkout_trigger` is auto (3 s countdown) or button, and
   //   `countdown_stopped` says whether Stop was used first.
+  //   `checkout_target` is session (server-created Checkout Session) or
+  //   payment_link (the fallback).
   // `bundle_checkout_open_result` (client): router.open did not open the page
   //   (`checkout_open_outcome: declined | error`). Opens are not sent; the
   //   server event counts them.
@@ -1079,6 +1096,11 @@ export type AnalyticsEventName =
   | "csat_displayed"
   | "csat_submitted"
   | "csat_dismissed"
+  // A team reply notice became visible (page banner), once per mount, at the
+  // moment the browser asks the server to count the showing. The two are
+  // separate evidence: this is sent even when the count request fails. Never
+  // add the reply text, the conversation reference or an email address.
+  | "csat_reply_displayed"
   // "Share it with your team" strip (page banner), Lite/Full, once per account
   // per site after a first diagram create on a site with at most 5 diagrams.
   // shown = committed to display; copied = a copy action completed; dismissed =
@@ -1118,6 +1140,16 @@ export type AnalyticsEventName =
   // 42,000-52,000 events a month (34,938 Lite person x site publishers in 30
   // days, x1.2-1.5), about 4-5% of the 1M plan. No forced session replay.
   | "page_editor_opened"
+  // Lite welcome and read-only gallery. A live, visible dialog counts once
+  // per participant. Gallery views and example choices are bounded client-side.
+  // Terminal Lite pilot exclusion. Properties: reason, welcome_experiment, welcome_arm.
+  | "welcome_skipped"
+  | "welcome_shown"
+  | "welcome_tab_changed"
+  | "welcome_gallery_clicked"
+  | "welcome_dismissed"
+  | "welcome_gallery_viewed"
+  | "welcome_example_opened"
   // Lite/Full targeted survey funnel. The server selects the recipient from a
   // verified Forge identity; events contain campaign metadata only, never the
   // target, selected answer, or free text.
@@ -1266,6 +1298,16 @@ export type AnalyticsEventName =
   // viewer_source_opened splits inline from Fullscreen opens (2026-11-18).
   | "viewer_source_opened"
   | "viewer_source_copied"
+  // Published macro Versions, from the inline viewer or fullscreen. Only
+  // successful loads count as opens/selections. Restore and Undo each have
+  // one write outcome, with restore_action distinguishing failed attempts.
+  | "version_history_opened"
+  | "version_history_selected"
+  | "version_history_mode_changed"
+  | "version_history_code_copied"
+  | "version_restore_succeeded"
+  | "version_restore_failed"
+  | "version_restore_undone"
   // Inline title rename from the viewer's top edge (no editor modal). Gated by
   // the same predicate as the Edit button plus the click-time same-page
   // duplicate guard (utils/guardEditClick.ts). started = the title entered
@@ -1385,6 +1427,9 @@ export type AnalyticsEventName =
   // "Add a diagram" clicked. Splits from byline_editor_deeplinked so an
   // intent-to-create that fails to route is still visible.
   | "byline_create_clicked"
+  // A type picked in the empty panel: it swaps the large example and does not
+  // open the editor. `macro_type` is the previewed type.
+  | "byline_example_previewed"
   // The modal routed the user to the page editor (router.navigate). Phase 1's
   // create path ends here: the macro itself is inserted with the editor's own
   // insert menu. North star = a first-ever macro_create_succeeded by an
@@ -1616,6 +1661,26 @@ export type AnalyticsEventName =
   // the round trip took; a value near the TTL is a page slow enough that the
   // next one would have missed it.
   | "diagram_revealed"
+  // Diagram comments (#1047, pins; feature_area "diagram_comments"; surface
+  // "viewer" in the macro, "modal" in the small-macro Forge modal).
+  // thread_opened: a pin or list row opened a thread. load_failed: the
+  // comments, the page property or the authors could not be read (http_status
+  // when Confluence answered); failure_reason "permissions" when the reader's
+  // operations read failed before anything else loaded. posted: comment_kind thread | reply; a thread
+  // also carries has_pin (false for list-only types), has_element_anchor
+  // (the pin follows a diagram element) and has_creator_mention;
+  // is_read_back is true when the post got a 5xx or no answer and the
+  // read-back found it. post_failed: comment_kind and failure_reason rejected
+  // (4xx, nothing saved), not_saved (uncertain answer, read-back did not find
+  // it), unconfirmed (the read-back itself failed). state_changed and
+  // state_change_failed: state_change resolved | reopened | pin_moved (the
+  // page property write). Never the comment text, an author or an account id.
+  | "diagram_comment_thread_opened"
+  | "diagram_comment_load_failed"
+  | "diagram_comment_posted"
+  | "diagram_comment_post_failed"
+  | "diagram_comment_state_changed"
+  | "diagram_comment_state_change_failed"
   // Two independent producers, disambiguated by `failure_stage` (reliability
   // audit 2026-08-06 §3/§4/§12 items 1-2, conf-app#149/#150):
   // - unset/'syntax': GenericViewer's `$store.state.error` watcher — client-
@@ -1706,6 +1771,12 @@ export type AnalyticsEventName =
   // denominator; every queued event should be followed by exactly one of
   // these. `failure_stage` splits WHERE the server-side write died
   // (read_check / upload / properties_put / handler_error).
+  // `_failed` with event_label `app_not_permitted` (was `http_403` before the
+  // release of this label): Confluence refused the app's own write with a
+  // PermissionException; `denied_operation` says create or update (only a
+  // refused update leaves an older PNG for exports). `_succeeded` with
+  // `recovered_from_state: 'upload_denied'` is a write that landed after such a
+  // refusal; `recovered_after_ms` is how long after.
   | "attachment_upload_async_succeeded"
   | "attachment_upload_async_failed"
   // The async counterpart of `attachment_upload_skipped`: the save-time write
@@ -1730,6 +1801,10 @@ export type AnalyticsEventName =
   // per-site cooldown. Properties: page_id, custom_content_id,
   // attachment_name, http_status, failed_request, retry_after_source,
   // retry_after_s, cooldown_ms.
+  // Also the JSON source snapshot, only when its lookup got the 429
+  // (attachment_name ends in .json; lookup_http_status 429). Those rows carry
+  // the snapshot_* properties instead of failed_request and the cooldown ones:
+  // the snapshot does not start a cooldown.
   | "attachment_upload_rate_limited"
   // A view-time backfill skipped without sending any request because this
   // site's rate-limit cooldown is still running. Properties: page_id,
@@ -2178,6 +2253,10 @@ export type AnalyticsEventName =
   // window, which every call extends, and otherwise starts one; and a call
   // from a new registration is named after the client the user last ran
   // under the same name.
+  // Since 2027-01 the other events this endpoint sends (diagram / page writes,
+  // `agent_link_app_view_requested` / `_failed`, `agent_link_identity_unresolved`,
+  // `agent_link_oauth_refresh_failed` / `_revoked`) carry `internal_probe` too,
+  // judged from that request alone: its key, session header or `_meta`.
   | "agent_link_mcp_tool_called"
   | "agent_link_mcp_initialized"
   // Once per headless MCP session whose `_initialized` named no site: sent
@@ -2198,8 +2277,10 @@ export type AnalyticsEventName =
   // limiter could not decide (D1 missing or failing) and let the call through,
   // `reason: 'rate_limit_unavailable'` rides the successful call. Our own smoke,
   // release-verification and E2E calls carry `internal_probe: true`: the
-  // server sets it only when the `x-zenuml-internal-probe` header equals its
-  // MCP_INTERNAL_PROBE_KEY secret, never from clientInfo or `?via=`. For a ZenUML source, `render_issues` lists
+  // server sets it when the `x-zenuml-internal-probe` header equals its
+  // MCP_INTERNAL_PROBE_KEY secret (`internal_probe_source: 'key'`), or, since
+  // 2027-01, when the client's name is exactly one of INTERNAL_CLIENT_NAMES
+  // (`'client_name'`; mcpAnalytics.ts), never from `?via=`. For a ZenUML source, `render_issues` lists
   // the recognised mistakes (AgentLinkRenderIssue; omitted when none) and
   // `render_warnings_returned` says whether lint warnings went back with a
   // source that parsed, so first-attempt pass rate and the mistake mix are
@@ -2215,7 +2296,7 @@ export type AnalyticsEventName =
   // `surface: 'mcp'` and the v1 session fields, and their distinct id is
   // `render:<mcp_session_id>` (before: unknown_user_account_id). A request
   // with no session id of ours sends nothing; it is counted per day in D1
-  // McpRenderUntracked instead.
+  // McpRenderUntracked instead, our own calls under `<event>:internal`.
   | "activation_nudge_clicked"
   | "activation_served"
   // Should be ~impossible by construction (the pipeline stamps the property only
@@ -2413,6 +2494,13 @@ export type AnalyticsEventName =
   // and later pastes in that editor session are no longer moved.
   | "diagram_paste_handled"
   | "diagram_paste_move_undone"
+  // A whole Mermaid or PlantUML diagram pasted into the untouched example of a
+  // new diagram replaces the example (`macro_type` says which). `diagram_example_replaced` fires once per such paste
+  // (`has_markdown_fence`, `paste_chars`; never the pasted text), and
+  // `diagram_example_restored` when the user clicks Undo on the toast that
+  // follows. Keyboard undo is not counted.
+  | "diagram_example_replaced"
+  | "diagram_example_restored"
   // Confluence Home page "Create a diagram" card (confluence:homepageFeed —
   // see manifest.yml). The only onboarding surface a non-admin end user
   // encounters without first inserting a macro; the pre-existing
@@ -2491,7 +2579,7 @@ export type AnalyticsEventName =
   // `app_page_layout`, `usage_state`, and when known `is_site_admin`,
   // `has_own_diagrams`, `over_limit_space_count`, `site_macro_count`
   // (src/utils/analytics/appPage.ts). The variant is `product_type`.
-  // `app_page_viewed` fires once per mount, after those facts load or 3 s.
+  // `app_page_viewed` fires once per mount, at mount (see below).
   // `app_page_section_shown` fires once per section per mount when the
   // section first scrolls into view (`app_page_section`).
   // `app_page_action_clicked` fires on every control (`app_page_action`,
@@ -2504,9 +2592,21 @@ export type AnalyticsEventName =
   // `entry_point_surface: apps_page` (paywall_bundle_cta_clicked,
   // plan_usage_viewed and request_full_guide_shown after its deep links) or
   // `mcp_button_placement: app_page` (agent_link_mcp_dialog_*).
+  // A/B test (2026-12-19): `app_page_arm` (the site's half, from its cloudId)
+  // is on every Lite/Full event; `is_app_page_experiment_on` on these events
+  // says whether the test ran on that load (utils/appPageExperiment.ts).
   | "app_page_viewed"
   | "app_page_section_shown"
-  | "app_page_action_clicked";
+  | "app_page_action_clicked"
+  // From 2026-12-20 app_page_viewed is sent at mount, without the facts above
+  // (it used to wait up to 3 s for them and lost visitors who left first).
+  // `app_page_context_loaded` follows once per mount when the facts load or
+  // 3 s pass, carrying them; section and click events carry them once known.
+  | "app_page_context_loaded"
+  // Lite Apps page, once per mount: the line that says we hid both links under
+  // page titles on this site (components/AppPage/BylineHiddenNotice.vue).
+  // Separate from app_page_*, whose sections the A/B test compares.
+  | "byline_hidden_notice_shown";
 
 /**
  * How one Diagram-locations batch resolved. `ok` listed at least one row;
@@ -2792,7 +2892,7 @@ export type AgentLinkRenderTypeSource = "given" | "detected";
 // On every `mcp_mode: 'render'` backend event. `none` = no `via` (existing
 // installs, a bare URL); `other` = a value outside this list (the raw value is
 // client-controlled text and is never recorded). `internal` is our own
-// connectors; it does not set `internal_probe`, which needs the probe key.
+// connectors; it does not set `internal_probe`.
 export type AgentLinkMcpChannel =
   | "docs"
   | "plugin-claude"
@@ -2803,6 +2903,11 @@ export type AgentLinkMcpChannel =
   | "internal"
   | "other"
   | "none";
+
+// How an MCP call was recognised as ours (`internal_probe_source`, sent only
+// with `internal_probe: true`): the secret probe key, or only the client name,
+// which anyone could send.
+export type AgentLinkInternalProbeSource = "key" | "client_name";
 
 // What render_diagram recognised in a ZenUML ("sequence") source
 // (agent_link_mcp_tool_called, `render_issues`). Lint warnings on a source

@@ -1,4 +1,4 @@
-import { isAppPageWorkspaceEnabled } from '@/apis/aiTitleFeatureFlag'
+import { resolveAppPageAssignment } from '@/utils/appPageExperiment'
 import type { PageBannerChoice } from '@/routes/pageBanner'
 
 // The app's own page in the Apps menu: /wiki/apps/<appId>/<envId>/zenuml-dashboard.
@@ -15,8 +15,8 @@ export function isAppDashboardLocation(location: unknown): boolean {
 }
 
 /**
- * The paywall warning strip yields on the app's own page when the redesigned
- * page is on: its usage block already shows the over-limit spaces with their
+ * The paywall warning strip yields on the app's own page when this site is
+ * shown the redesigned page: its usage block already shows the over-limit spaces with their
  * purchase buttons, and the strip's "this space" names a space the app page is
  * not in (the banner iframe keeps the space of the last page visited). Other
  * banners are unaffected. On every other page this returns false without a
@@ -25,5 +25,6 @@ export function isAppDashboardLocation(location: unknown): boolean {
 export async function paywallYieldsToAppPage(choice: PageBannerChoice, location: unknown): Promise<boolean> {
   if (choice !== 'paywall' && choice !== 'paywall-admin') return false
   if (!isAppDashboardLocation(location)) return false
-  return isAppPageWorkspaceEnabled().catch(() => false)
+  // Only where this site is shown the new page (its half, while the test runs).
+  return (await resolveAppPageAssignment().catch(() => null))?.showWorkspace === true
 }

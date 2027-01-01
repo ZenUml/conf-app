@@ -4,7 +4,6 @@ import {
   normalizeForgeInstallAnalyticsEvent,
   normalizeFrontendAnalyticsEvent,
   normalizeMappedAnalyticsEvent,
-  normalizeUninstallAnalyticsEvent,
 } from '../../functions/utils/analytics';
 import { buildEventQuery, buildExploreQuery } from '../../functions/utils/analyticsQueries';
 
@@ -85,18 +84,6 @@ describe('analytics normalization', () => {
 
     expect(event.event).toBe('installed');
     expect(event.cloudId).toBe('cloud-123');
-    expect(event.isLite).toBe(1);
-  });
-
-  it('normalizes uninstall lifecycle events into canonical analytics facts', () => {
-    const event = normalizeUninstallAnalyticsEvent({
-      key: 'com.zenuml.confluence-addon-lite',
-      clientKey: 'client-1',
-      baseUrl: 'https://whimet4.atlassian.net',
-    });
-
-    expect(event.event).toBe('uninstalled');
-    expect(event.clientDomain).toBe('whimet4.atlassian.net');
     expect(event.isLite).toBe(1);
   });
 });

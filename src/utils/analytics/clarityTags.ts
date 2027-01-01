@@ -27,6 +27,7 @@ export type ClarityMode =
   | "editor"
   | "fullscreen"
   | "dialog"
+  | "welcome"
   | "dashboard"
   | "space_dashboard"
   | "plan_usage"
@@ -78,12 +79,13 @@ function isMacroModule(moduleKey: string | undefined): boolean {
 /**
  * The surface an iframe shows. A modal opened by any module is told apart by
  * `extension.modal.macroMode`: the macro editor, fullscreen and the modal
- * viewer keep their names, and every other modal (feedback, title draft,
- * placement picker) is a `dialog`.
+ * viewer keep their names, the Lite welcome modal is `welcome`, and every
+ * other modal (feedback, title draft, placement picker) is a `dialog`.
  */
 export function clarityMode(context: ClarityTagContext | undefined): ClarityMode {
   const macroMode = context?.extension?.modal?.macroMode;
   if (macroMode === "editor" || macroMode === "fullscreen" || macroMode === "viewer") return macroMode;
+  if (macroMode === "lite-welcome") return "welcome";
   if (macroMode) return "dialog";
   const moduleKey = context?.moduleKey;
   if (isMacroModule(moduleKey)) return context?.extension?.macro?.isConfiguring ? "editor" : "viewer";

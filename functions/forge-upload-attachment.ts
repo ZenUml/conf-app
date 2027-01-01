@@ -1,3 +1,5 @@
+import { currentMermaidBackup } from '../src/lib/mermaidBackup';
+import { confirmPageBackup, isCurrentPublisher, readBackupSource } from '../src/lib/pageBackupRule';
 import { toClientDomain } from "../src/lib/clientDomain";
 import { isConfluenceId } from "./utils/ids";
 import { OkResponse } from "./OkResponse";
@@ -6,7 +8,7 @@ import { requireForgeUserToken } from "./utils/forgeUserToken";
 import { mixpanelTrack } from "./service/mixpanelService";
 import { getAtlassianInstanceClientDomain } from "./utils/dbUtils";
 import type { D1Database } from "@cloudflare/workers-types";
-import { describePngStateFailure, writePngState } from "../src/lib/pngExportState.js";
+import { describePngStateFailure, pngStateDenial, writePngState } from "../src/lib/pngExportState.js";
 import { decideDecemberEmergencySample } from "../src/lib/decemberEmergencySampling.js";
 
 // ---------------------------------------------------------------------------
@@ -47,18 +49,25 @@ import { decideDecemberEmergencySample } from "../src/lib/decemberEmergencySampl
 //    writing as the app we confirm the *calling user* can read the target page
 //    (GET as `x-forge-oauth-user`). This stops a user using the app's elevated
 //    scope to write to pages they can't even see (confused-deputy).
-// 3. attachmentName is constrained to our own `zenuml-<id>.{png,json}`
+// 3. The attachment name carries the diagram's id. When that diagram lives on
+//    another page, the write follows the same rule as the browser
+//    (src/lib/pageBackupRule.ts), checked here again with the calling user's
+//    token: the user can edit the target page, and the diagram's own page and
+//    the pages above it are open to view. Anything unknown means no write.
+// 4. attachmentName is constrained to our own `zenuml-<id>.{png,json}`
 //    namespace, and the extension must agree with the declared contentType.
 //    A PNG payload is additionally size- and magic-byte-checked. We only ever
 //    write our own artifacts.
 //
 // Wire contract (frontend → here)
 //   { pageId: string, attachmentId?: string, attachmentName: string,
-//     hash: string, versionNumber?: number,
+//     contentId?: string, hash: string, versionNumber?: number,
 //     pngBase64?: string, dataBase64?: string, contentType?: string,
 //     async?: boolean }
 //   attachmentId present  → new version of an existing attachment
 //   attachmentId absent   → brand-new attachment
+//   contentId             → the copy on this page that stands in for a deleted
+//                            diagram the attachment is named after
 //   async: true           → save-time fire-and-forget (see below)
 //   contentType           → one of ALLOWED_CONTENT_TYPES; defaults to
 //                            'image/png' when absent (legacy callers). Must
@@ -72,9 +81,9 @@ import { decideDecemberEmergencySample } from "../src/lib/decemberEmergencySampl
 //                            `contentType: 'application/json'`.
 //
 // Response (always HTTP 200 so callRemote doesn't throw on logical failures)
-//   success: { ok: true,  attachmentId: string, versionNumber: number }
+//   success: { ok: true,  attachmentId: string, versionNumber: number, lookupStatus?: number }
 //   queued:  { ok: true,  queued: true }              (async mode)
-//   failure: { ok: false, status: number, body: string }
+//   failure: { ok: false, status: number, body: string, lookupStatus?: number }
 // The frontend wraps `{ ok:false }` in AttachmentUploadHttpError so the existing
 // `http_<status>` analytics labels stay path-agnostic.
 //
@@ -115,11 +124,14 @@ const ALLOWED_CONTENT_TYPES: Record<string, string> = {
 // Which leg of the write died. Async mode reports this as `failure_stage` —
 // without it a server-side failure is a single opaque bucket, and the async
 // path carries ~34% of all upload attempts (#392).
-type UploadStage = 'read_check' | 'upload' | 'properties_put' | 'handler_error';
+type UploadStage = 'read_check' | 'backup_rule' | 'upload' | 'properties_put' | 'handler_error';
 
-type UploadResult =
+// `lookupStatus`: HTTP status of the same-name lookup, set only when one ran
+// and Confluence answered it.
+type UploadResult = (
   | { ok: true; attachmentId: string; versionNumber: number }
-  | { ok: false; status: number; body: string; stage: UploadStage; pageStatus?: string };
+  | { ok: false; status: number; body: string; stage: UploadStage; pageStatus?: string }
+) & { lookupStatus?: number };
 
 interface Env {
   MIXPANEL_TOKEN?: string;
@@ -155,6 +167,22 @@ function extractConfluenceMessage(body: string): string {
 }
 
 /**
+ * Confluence refused the app's own attachment write with a PermissionException:
+ * the app account lacks attachment permission in that space or behind a page
+ * restriction. Which write it refused, from the message: a new attachment
+ * ("User not permitted to create attachments for content: …") or a new
+ * version ("You do not have permission to update this Attachment"). Only a
+ * refused update leaves an older PNG in place for exports to show.
+ */
+export function appPermissionDenial(result: UploadResult): 'create' | 'update' | 'unknown' | null {
+  if (result.ok || result.status !== 403 || result.stage !== 'upload') return null;
+  if (!/PermissionException/.test(result.body)) return null;
+  if (/not permitted to create attachment/i.test(result.body)) return 'create';
+  if (/permission to update/i.test(result.body)) return 'update';
+  return 'unknown';
+}
+
+/**
  * Pick the event name and label for an async outcome.
  *
  * The interesting case is a 404 from the upload leg. The sync path already
@@ -181,6 +209,9 @@ function classifyAsyncOutcome(
   result: UploadResult,
 ): { event: 'attachment_upload_async_succeeded' | 'attachment_upload_async_failed' | 'attachment_upload_async_skipped'; label: string } {
   if (result.ok) return { event: 'attachment_upload_async_succeeded', label: 'succeeded' };
+  // Still a failure (no PNG was written), but a permission gap on the
+  // customer's side, not a fault in the write. Was `http_403` before.
+  if (appPermissionDenial(result)) return { event: 'attachment_upload_async_failed', label: 'app_not_permitted' };
   if (result.status === 404 && result.stage === 'upload') {
     if (result.pageStatus && result.pageStatus !== 'current') {
       return { event: 'attachment_upload_async_skipped', label: 'page_not_published' };
@@ -211,6 +242,8 @@ async function reportAsyncOutcome(
   forgeContext: ForgeRequestData['forgeContext'],
   params: { pageId: string; attachmentName: string; contentType: string },
   result: UploadResult,
+  // The 401/403 the PNG state remembered before this write (pngStateDenial).
+  previousDenial: ReturnType<typeof pngStateDenial> = null,
 ): Promise<void> {
   const token = env?.MIXPANEL_TOKEN;
   if (!token) return; // not configured (local dev / tests) — nothing to report to
@@ -227,6 +260,7 @@ async function reportAsyncOutcome(
     }
 
     const outcome = classifyAsyncOutcome(result);
+    const deniedOperation = appPermissionDenial(result);
 
     await mixpanelTrack(
       {
@@ -244,9 +278,18 @@ async function reportAsyncOutcome(
         cloud_id: forgeContext?.cloudId,
         client_domain: clientDomain,
         from_save: true,
+        lookup_http_status: result.lookupStatus,
         ...(result.ok
-          ? { attachment_id: result.attachmentId, version_number: result.versionNumber }
+          ? {
+              attachment_id: result.attachmentId, version_number: result.versionNumber,
+              ...(previousDenial ? {
+                recovered_from_state: 'upload_denied',
+                recovered_after_ms: Math.max(0, Date.now() - previousDenial.deniedAt),
+                denied_operation: previousDenial.deniedKind ?? 'unknown',
+              } : {}),
+            }
           : {
+              ...(deniedOperation ? { denied_operation: deniedOperation } : {}),
               http_status: result.status,
               failure_stage: result.stage,
               // The Confluence `message`, not the envelope that used to eat the
@@ -277,6 +320,9 @@ async function doUpload(
     pageId: string;
     attachmentId?: string;
     attachmentName: string;
+    contentId?: string;
+    editing: boolean;
+    accountId?: string;
     hash: string;
     versionNumber?: number;
     bytes: Uint8Array;
@@ -299,7 +345,9 @@ async function doUpload(
   });
   if (!readResp.ok) {
     console.warn(`forge-upload-attachment: user read check failed (${readResp.status}) for page ${p.pageId}`);
-    return { ok: false, status: 403, body: `caller cannot access page ${p.pageId} (read check ${readResp.status})`, stage: 'read_check' };
+    // No answer is not a refusal: the browser remembers a 403 for a week.
+    const status = readResp.status === 429 ? 429 : readResp.status >= 500 ? 502 : 403;
+    return { ok: false, status, body: `caller cannot access page ${p.pageId} (read check ${readResp.status})`, stage: 'read_check' };
   }
 
   // The read-check response already carries the page's status — keep it. It is
@@ -310,13 +358,60 @@ async function doUpload(
   // Never fatal: an unreadable body leaves the status unknown, which the
   // reporter treats as a failure rather than silently assuming benign.
   let pageStatus: string | undefined;
+  let publisher = false;
   try {
-    pageStatus = (JSON.parse(await readResp.text()) as { status?: string })?.status;
+    const page = JSON.parse(await readResp.text());
+    pageStatus = page?.status;
+    publisher = isCurrentPublisher(page, p.accountId);
   } catch {
     pageStatus = undefined;
   }
 
+  // ---- page backup rule ---------------------------------------------------
+  let rateLimited = false;
+  let editLookupFailed = false;
+  const readAsUser = async (path: string) => {
+    const response = await fetch(apiBaseUrl + path, { method: 'GET', headers: { Accept: 'application/json', Authorization: `Bearer ${userToken}` } });
+    rateLimited ||= response.status === 429;
+    return response;
+  };
+  const source = await readBackupSource(p.attachmentName, p.contentId, readAsUser);
+  const refusal = source ? await confirmPageBackup({
+    hostPageId: p.pageId,
+    contentId: source.id,
+    home: source.home,
+    // The page editor is not visible from here; permission to edit the page is.
+    editing: async () => {
+      if (!p.editing && !publisher) return false;
+      const response = await readAsUser(`/api/v2/pages/${p.pageId}/operations`).catch(() => undefined);
+      editLookupFailed = !response?.ok;
+      const permitted = response?.ok ? (await response.json().catch(() => undefined) as any)?.operations : undefined;
+      return Array.isArray(permitted) && permitted.some((o: any) => o?.operation === 'update' && o?.targetType === 'page');
+    },
+    read: readAsUser,
+  }) : 'home_unknown';
+  if (refusal) {
+    const refused = refusal === 'source_restricted' || refusal === 'other_space' || (refusal === 'not_editing' && !editLookupFailed);
+    // Nothing is written either way, but a lookup without an answer is not a
+    // refusal: the browser remembers a 403 for a week.
+    if (!refused) {
+      return { ok: false, status: rateLimited ? 429 : 502, body: `page backup not written: ${refusal}`, stage: 'backup_rule', pageStatus };
+    }
+    // The status is for app versions without the rule, which ask on every view.
+    // On a 403 they stop the snapshots of this page for a week, but also stop
+    // the page's other image backups, so an image answers 409.
+    return { ok: false, status: p.contentType === 'image/png' ? 409 : 403, body: `page backup not written: ${refusal}`, stage: 'backup_rule', pageStatus };
+  }
+
   // ---- upload the attachment data as the app -----------------------------
+  // The editor has already closed by the time a queued upload runs. Only
+  // the source still saved in Confluence can replace this macro's PNG.
+  const mermaidId = p.contentType === 'image/png' && p.hash.endsWith('|mermaid|itxt:v1')
+    && /^zenuml-(\d+)\.png$/.exec(p.attachmentName)?.[1];
+  if (mermaidId && !await currentMermaidBackup(mermaidId, p.hash.split('|')[0], async () => Response.json(source!.content))) {
+    return { ok: false, status: 409, stage: 'upload', body: 'Mermaid source superseded' };
+  }
+
   const blob = new Blob([p.bytes], { type: p.contentType });
   const form = new FormData();
   form.append('minorEdit', 'true');
@@ -352,15 +447,24 @@ async function doUpload(
     return response.status;
   };
   let uploadStatus = statusOf(uploadResp, uploadText);
+  let lookupStatus: number | undefined;
   if (!attachmentId && uploadStatus === 400 && /Cannot add a new attachment with same file name/i.test(uploadText)) {
-    // The v2 existence gate can miss a name already visible to v1, including a
-    // competing upload. Re-read as the app and retry at most one data POST.
-    // The caller's page read check above still applies to every write.
+    // The caller's existence check can miss a name Confluence already holds,
+    // including a competing upload. Look it up as the app and retry at most one
+    // data POST. The caller's page read check above still applies to every
+    // write. v2 only: the v1 attachment list answers 410 to the app.
     let existing: any;
     try {
-      const lookup = await fetch(`${attachmentBase}?filename=${encodeURIComponent(p.attachmentName)}&expand=version,metadata`, {
+      const lookup = await fetch(`${apiBaseUrl}/api/v2/pages/${p.pageId}/attachments?filename=${encodeURIComponent(p.attachmentName)}`, {
         headers: { Accept: 'application/json', Authorization: `Bearer ${systemToken}` },
       });
+      lookupStatus = lookup.status;
+      if (!lookup.ok) console.warn(`forge-upload-attachment: same-name lookup ${lookup.status} page=${p.pageId} name=${p.attachmentName}`);
+      // Rate-limited: write nothing more, as the browser's own lookup does. A
+      // later view writes the attachment.
+      if (lookup.status === 429) {
+        return { ok: false, status: 429, body: 'same-name lookup rate-limited', stage: 'upload', pageStatus, lookupStatus };
+      }
       if (lookup.ok) {
         const results = JSON.parse(await lookup.text())?.results;
         if (Array.isArray(results)) existing = results
@@ -371,8 +475,8 @@ async function doUpload(
     if (existing) {
       attachmentId = String(existing.id);
       finalVersion = existing.version.number;
-      if (existing.metadata?.comment === p.hash) {
-        return { ok: true, attachmentId, versionNumber: finalVersion };
+      if (existing.comment === p.hash) {
+        return { ok: true, attachmentId, versionNumber: finalVersion, lookupStatus };
       }
       finalVersion += 1;
       uploadResp = await postData(`${attachmentBase}/${encodeURIComponent(attachmentId)}/data`);
@@ -408,7 +512,7 @@ async function doUpload(
   }
   if (uploadStatus >= 400 || !uploadResp.ok) {
     console.warn(`forge-upload-attachment: upload ${uploadStatus} page=${p.pageId} name=${p.attachmentName}: ${uploadText.slice(0, 200)}`);
-    return { ok: false, status: uploadStatus, body: uploadText.slice(0, 500), stage: 'upload', pageStatus };
+    return { ok: false, status: uploadStatus, body: uploadText.slice(0, 500), stage: 'upload', pageStatus, lookupStatus };
   }
 
   // New-attachment path: pull the id out of the v1 results envelope. For a
@@ -421,7 +525,7 @@ async function doUpload(
     // Non-JSON body — keep whatever id we already have.
   }
   if (!resolvedAttachmentId) {
-    return { ok: false, status: 502, body: `upload succeeded but response had no attachment id: ${uploadText.slice(0, 200)}`, stage: 'upload' };
+    return { ok: false, status: 502, body: `upload succeeded but response had no attachment id: ${uploadText.slice(0, 200)}`, stage: 'upload', lookupStatus };
   }
 
   // ---- mirror updateAttachmentProperties: stamp the comment as the app ----
@@ -446,10 +550,10 @@ async function doUpload(
   if (!putResp.ok) {
     const putText = await putResp.text();
     console.warn(`forge-upload-attachment: properties PUT ${putResp.status} attachment=${resolvedAttachmentId}: ${putText.slice(0, 200)}`);
-    return { ok: false, status: putResp.status, body: putText.slice(0, 500), stage: 'properties_put' };
+    return { ok: false, status: putResp.status, body: putText.slice(0, 500), stage: 'properties_put', lookupStatus };
   }
 
-  return { ok: true, attachmentId: String(resolvedAttachmentId), versionNumber: finalVersion };
+  return { ok: true, attachmentId: String(resolvedAttachmentId), versionNumber: finalVersion, lookupStatus };
 }
 
 export const onRequest = async ({
@@ -483,7 +587,7 @@ export const onRequest = async ({
 
     const body: any = await request.json();
     const {
-      pageId, attachmentId, attachmentName, hash, versionNumber,
+      pageId, attachmentId, attachmentName, contentId, hash, versionNumber,
       pngBase64, dataBase64, contentType: rawContentType, async: asyncMode, pngAttemptId,
     } = body ?? {};
 
@@ -541,6 +645,8 @@ export const onRequest = async ({
 
     const params = {
       pageId: String(pageId), attachmentId, attachmentName: String(attachmentName),
+      ...(contentId ? { contentId: String(contentId) } : {}),
+      editing: body.editing === true, accountId: data.forgeContext?.accountId,
       hash: String(hash), versionNumber, bytes, contentType,
     };
 
@@ -555,11 +661,12 @@ export const onRequest = async ({
         attachmentName: params.attachmentName,
         contentType,
       };
+      let previousDenial: ReturnType<typeof pngStateDenial> = null;
       const recordTerminalState = async (r: UploadResult) => {
         if (contentType !== 'image/png' || typeof pngAttemptId !== 'string' || !/^[\w-]{8,80}$/.test(pngAttemptId)) return;
         // A failed user read-check never authorizes an app-token page write.
         // A thrown handler has unknown authorization progress, so skip too.
-        if (!r.ok && (r.stage === 'read_check' || r.stage === 'handler_error')) return;
+        if (!r.ok && (r.stage === 'read_check' || r.stage === 'backup_rule' || r.stage === 'handler_error')) return;
         const customContentId = /^zenuml-(\d+)\.png$/.exec(String(attachmentName))?.[1];
         if (!customContentId) return;
         const state = r.ok ? 'ready'
@@ -577,6 +684,8 @@ export const onRequest = async ({
             pageId: String(pageId), customContentId, state, attemptId: pngAttemptId,
             startedAt: Date.now(), contentHash: String(hash),
             ...(r.ok ? { attachmentId: r.attachmentId } : {}),
+            deniedKind: appPermissionDenial(r) ?? undefined,
+            onPrevious: (value: unknown) => { previousDenial = pngStateDenial(value); },
           }, (operation: string, error: unknown) => {
             console.warn(`forge-upload-attachment: PNG state ${operation} failed`, error);
             propertyFailures.push({ operation, error });
@@ -616,7 +725,7 @@ export const onRequest = async ({
           // The client is gone by now, so this is the ONLY place the outcome
           // can be recorded (#392).
           await recordTerminalState(r);
-          await reportAsyncOutcome(env, data.forgeContext, reportParams, r);
+          await reportAsyncOutcome(env, data.forgeContext, reportParams, r, previousDenial);
         })
         .catch(async (e) => {
           console.error('forge-upload-attachment[async]: handler error', e);
@@ -646,8 +755,8 @@ export const onRequest = async ({
     // the result, so run the write and surface it.
     const r = await doUpload(apiBaseUrl, systemToken, userToken, params);
     return r.ok
-      ? OkResponse({ ok: true, attachmentId: r.attachmentId, versionNumber: r.versionNumber })
-      : OkResponse({ ok: false, status: r.status, body: r.body });
+      ? OkResponse({ ok: true, attachmentId: r.attachmentId, versionNumber: r.versionNumber, lookupStatus: r.lookupStatus })
+      : OkResponse({ ok: false, status: r.status, body: r.body, lookupStatus: r.lookupStatus });
   } catch (e: any) {
     console.error('forge-upload-attachment: handler error', e);
     return OkResponse({ ok: false, status: 0, body: `resolver error: ${e?.name ?? 'Error'}: ${String(e?.message ?? e).slice(0, 200)}` });

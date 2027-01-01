@@ -195,6 +195,9 @@ export function paywallGateEvaluatedSampleRate(p: PaywallGateEvaluatedSampleInpu
 // set; it records the decision for eventVolumeClassification.spec.ts, which
 // requires every AnalyticsEventName to have one.
 export const PER_OCCURRENCE_SAMPLED_EVENTS = new Set<string>([
+  // Lite only. This visit must verify a pilot assignment. Immediate and buffered
+  // reasons share the per-browser/site/account/experiment cap. No forced replay.
+  "welcome_skipped",
   "macro_viewed", // macroViewOfDay.ts: repeats at MACRO_VIEWED_REPEAT_SAMPLE_RATE
   "title_draft_requested", // titleDraft/offer.ts: misses at TITLE_DRAFT_LOOKUP_MISS_SAMPLE_RATE
   "license_notice_shown", // licenseNotice/noticeOccurrence.ts: once per user x site x day
@@ -240,6 +243,20 @@ export const OCTOBER_STOP_EVENTS = new Set<string>([
 // The reviewed core/error list is explicit so an expanded success/info
 // allowlist cannot silently reduce a protected event during this budget.
 export const OCTOBER_RETAINED_EVENTS = new Set<string>([
+  // A team reply notice shown in the page banner (2026-12-29), rate 1. Replies
+  // are written by hand and the server offers each one three times, so three
+  // events per reply, plus a few when pages open together or a count request
+  // fails. Expected well under 100 a month.
+  "csat_reply_displayed",
+  // A Mermaid diagram pasted over the untouched example of a new diagram, and
+  // the Undo on its toast. Only while the example is untouched, so at most a
+  // few per new diagram.
+  "diagram_example_replaced",
+  "diagram_example_restored",
+  // A type previewed in the empty byline panel. Panel opens by new users run
+  // about 105 a week and each preview is one click: a few thousand a month at
+  // most. It is the only record of looking without opening the editor.
+  "byline_example_previewed",
   // Lite licence-inactive macro notice (item 236), rate 1. A click on "Copy
   // message for admin": at most a handful per site, and the notice runs only on
   // the ~25 Lite sites the uninstall-risk patrol lists. Under 100 a month.
@@ -298,6 +315,14 @@ export const OCTOBER_RETAINED_EVENTS = new Set<string>([
   // December 2026: only the stable 10% user cohort sends it
   // (src/lib/decemberEmergencySampling.js, applied in pageEditorOpened.ts).
   "page_editor_opened",
+  ...(import.meta.env.PRODUCT_TYPE === "lite" ? [
+    "welcome_shown",
+    "welcome_tab_changed",
+    "welcome_gallery_clicked",
+    "welcome_dismissed",
+    "welcome_gallery_viewed",
+    "welcome_example_opened",
+  ] : []),
   // Macro-icon beacon (2026-11-30), backend-only, sent at full rate. The cap is
   // MIXPANEL_MAX_PER_DAY (1,000 a day, ~30,000 a month = 3% of the 1M cap) in
   // functions/macro-icon/[name].ts; no sampling happens here. December 2026:
@@ -363,6 +388,14 @@ export const OCTOBER_RETAINED_EVENTS = new Set<string>([
   // Rare, and the only read on whether the placement picker earns its extra
   // step: at 10% a typical week would leave only a handful of events.
   "diagram_added_to_page",
+  // Diagram comments (#1047): one event per thread opened, post or resolve,
+  // behind diagram-comments-enabled (internal sites first); tens a month.
+  "diagram_comment_thread_opened",
+  "diagram_comment_load_failed",
+  "diagram_comment_posted",
+  "diagram_comment_post_failed",
+  "diagram_comment_state_changed",
+  "diagram_comment_state_change_failed",
   "placement_picker_opened",
   "placement_picker_dismissed",
   "diagram_audience_registration_failed",
@@ -442,6 +475,8 @@ export const OCTOBER_RETAINED_EVENTS = new Set<string>([
   "ai_repair_requested",
   "ai_repair_succeeded",
   "ai_repair_failed",
+  // At most one explicit dismissal per failed attempt, a subset of ai_repair_failed.
+  "ai_repair_failure_dismissed",
   "ai_repair_applied",
   "ai_repair_dismissed",
   // Editor only. One eligibility event per large paste, at most one preview
@@ -450,9 +485,22 @@ export const OCTOBER_RETAINED_EVENTS = new Set<string>([
   // every render. Keep these counts comparable with the repair lifecycle.
   "ai_repair_paste_eligible",
   "ai_repair_suggestion_shown",
+  "ai_repair_preview_shown",
+  "ai_repair_preview_closed",
+  "ai_repair_preview_opened",
   "ai_repair_cancelled",
   "ai_repair_diff_opened",
   "ai_repair_diff_navigated",
+  // Opt-in macro Versions funnel, full rate. One open per loaded dialog,
+  // one event per completed selection, explicit mode change or successful
+  // copy, and one outcome per write. No events per macro render or list row.
+  "version_history_opened",
+  "version_history_selected",
+  "version_history_mode_changed",
+  "version_history_code_copied",
+  "version_restore_succeeded",
+  "version_restore_failed",
+  "version_restore_undone",
   // Opt-in review: one open/close pair, one navigation event per deliberate
   // step, 2–3 events per discard dialog, and one event per successful or failed
   // single-change restore. No separate click, scroll, hover or typing event.
@@ -509,6 +557,11 @@ export const OCTOBER_RETAINED_EVENTS = new Set<string>([
   "app_page_viewed",
   "app_page_section_shown",
   "app_page_action_clicked",
+  // At most one per app_page_viewed (2026-12-20): the same volume as the view.
+  "app_page_context_loaded",
+  // At most one per Apps page view, on the few sites on the list
+  // (docs/ops/byline-links.md). Under 100 a month.
+  "byline_hidden_notice_shown",
   "byline_create_clicked",
   "byline_diagram_created",
   "byline_create_cancelled",
@@ -730,6 +783,19 @@ function baseSampleRateFor(name: string, now: number): number {
   return currentRate;
 }
 
+/**
+ * Occurrences of a sampled name that are sent at full rate, decided by their
+ * properties. `attachment_upload_succeeded` is 1% in the budget window, which
+ * would leave a handful of the uploads that land after an earlier 401/403
+ * (`recovered_from_state`). Those are bounded by the refusals that precede
+ * them: about 100 to 200 a week in December 2026 (save-time and view-time
+ * upload_denied together), so under 1,000 events a month.
+ */
+export function sampleRateOverrideFor(name: string, props?: Record<string, unknown>): number | undefined {
+  if (name === "attachment_upload_succeeded" && props?.recovered_from_state) return 1;
+  return undefined;
+}
+
 export interface SampleDecision {
   /** Whether to emit this occurrence. */
   keep: boolean;
@@ -745,8 +811,9 @@ export function decideSample(
   name: string,
   rng: () => number = Math.random,
   now = Date.now(),
+  props?: Record<string, unknown>,
 ): SampleDecision {
-  const rate = sampleRateFor(name, now);
+  const rate = sampleRateOverrideFor(name, props) ?? sampleRateFor(name, now);
   if (rate >= 1) return { keep: true, rate: 1 };
   if (rate <= 0) return { keep: false, rate: 0 };
   return { keep: rng() < rate, rate };

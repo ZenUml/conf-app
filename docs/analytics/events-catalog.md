@@ -25,6 +25,24 @@ All events are enriched automatically by `trackAnalyticsEvent.ts`. Call sites on
 | `app_commit` | string | Auto: build-time `VITE_APP_COMMIT` env var |
 | `is_demo_page` | boolean | Auto on `macro_*` events: Confluence page property `diagramly-demo-page` lookup (cached per page) |
 
+## Published macro version history
+
+These events run at full rate after a user opens **More → Version history** or follows a version link. The existing sampled `click` with `event_label=show_content_versions` measures entry clicks. Use `version_history_opened` as the denominator for actions inside the dialog.
+
+| Event | When it fires |
+|---|---|
+| `version_history_opened` | Once per dialog when the current revision and first list page have loaded. Reloads after a successful open do not count again. |
+| `version_history_selected` | A user-selected revision becomes the active preview, including a return to the current revision. Failed and superseded reads are excluded. |
+| `version_history_mode_changed` | A user switches previews, toggles View changes or compares two selected revisions. `previous_version_history_mode` and `version_history_mode` show the transition. Automatic fallback to Code when no earlier revision exists is excluded. |
+| `version_history_code_copied` | Copy code succeeds for the active preview. |
+| `version_restore_succeeded` | Confluence confirms the new revision for Restore. |
+| `version_restore_failed` | Restore or Undo fails. `failure_reason` is `changed`, `denied` or `unknown`. |
+| `version_restore_undone` | Confluence confirms the new revision for Undo. |
+
+`feature_area=macro`. The originating `surface` is `viewer` for the inline entry and `fullscreen` for the fullscreen entry. Both include `macro_type`, `custom_content_id`, the selected or target `version_number`, the latest saved `latest_version_number` and `is_historical`. The preview mode is `diagram`, `code` or `diff` and is omitted for Undo. In a code comparison, `comparison_from_version` is the earlier revision, `version_number` the later revision, and `version_comparison_type` is `previous` for View changes or `custom` for Compare versions. No diagram text, titles, restore comments, revision author details or exception messages are included in these properties.
+
+For restore success rate, filter write outcomes to `restore_action=restore` and divide successes by successes plus failures. Use `restore_action=undo` for Undo outcomes. Successful writes carry `saved_version_number`. A subsequent viewer refresh failure does not change the write outcome.
+
 ## Document diff single-change restore
 
 ### `diff_change_undone` / `diff_change_reapplied` / `diff_change_restore_failed`
@@ -67,12 +85,12 @@ Each rate multiplies the rate the event already had. Every kept event carries it
 
 **Rules for reports and scripts that span the boundary:**
 
-- Totals: weight each event by `1 / sample_rate` (JQL: `mixpanel.reducer.sum(function(e){var r=Number(e.properties.sample_rate);return r>0&&r<=1?1/r:1;})`; helper `sampling_boundary.py`). Raw row counts drop about 10x (or 100x for the 0.01 rows) at the boundary.
+- Totals: weight each event by `1 / sample_rate` (helper `sampling_boundary.weight()`). Raw row counts drop about 10x (or 100x for the 0.01 rows) at the boundary.
 - Exact user counts and per-macro coverage after the boundary are **not comparable** with before. For `macro_viewed` and `page_editor_opened` only 10% of users report, so distinct users, distinct macros viewed, "first view" dates and per-site activity are lower bounds; a small site can show zero viewers. Multiply cohort user counts by 10 only as an estimate.
 - Experiment arms (insert hint): both arms use the same cohort, so they share one denominator. Restrict any unsampled event joined with `page_editor_opened` or `macro_viewed` (for example `insert_hint_*`, `macro_create_succeeded`) to cohort users with `user_cohort.in_cohort(user_account_id)`.
 - Tell new data from old by date plus `sample_rate` and `app_version`; `license_notice_shown` also carries `dedupe_version: 2`.
 
-Scripts updated for this boundary: `client-health/health_score.py` (weighted volumes), `client-health/editor_share.py`, `paywall/paywall_queries.py` (`ab-metrics`), `detect-bypassers`, `macro-count` (boundary notes), `customer-timeline/timeline.py` (cohort flag). `mixpanel/mp_quota.py` already weights by `sample_rate`.
+Scripts updated for this boundary: `client-health/health_score.py` (weighted volumes), `client-health/editor_share.py`, `paywall/paywall_queries.py` (`ab-metrics`), `detect-bypassers`, `macro-count` (boundary notes), `customer-timeline/timeline.py` (cohort flag). `mixpanel/mp_quota.py` counts received events (what is billed) and shows count / `sample_rate` only for `--event`.
 
 ---
 
@@ -89,7 +107,7 @@ Scripts updated for this boundary: `client-health/health_score.py` (weighted vol
 
 Measured before the change: `searchDiagramsForge` 333 info and 4 error in the 24 h to 2026-12-08. `paywall_gate_evaluated` averaged about 500 rows a day over 2026-11-23..12-07 (Export API, deduplicated on `$insert_id`), 70% routine; expected after: about 185 a day.
 
-**Reports:** count `paywall_gate_evaluated` by `Sum of event_weight` (custom property, `1 / sample_rate`) or the JQL weight above, never by Total Events. Ratios such as "read-failed share of css-on unpaid decisions" also need weighted numerator and denominator. Unique-user counts and per-user funnels anchored on this event cannot be corrected; anchor them on `macro_create_started` / `macro_edit_started` instead. `client-health` (paywall friction) and `detect-bypassers` never read a routine row, so their per-tenant results do not change.
+**Reports:** count `paywall_gate_evaluated` by `Sum of event_weight` (custom property, `1 / sample_rate`) or the weight above, never by Total Events. Ratios such as "read-failed share of css-on unpaid decisions" also need weighted numerator and denominator. Unique-user counts and per-user funnels anchored on this event cannot be corrected; anchor them on `macro_create_started` / `macro_edit_started` instead. `client-health` (paywall friction) and `detect-bypassers` never read a routine row, so their per-tenant results do not change.
 
 ---
 
@@ -276,6 +294,7 @@ The frontend's `attachment_upload_queued` is the denominator: every queued uploa
 | `_succeeded` | write landed |
 | `_skipped` (`page_not_published`) | 404 on the upload leg **and** the page is not `current` — benign, the async twin of `attachment_upload_skipped`; v1 has no published content to attach to yet and the view-time backfill is the net |
 | `_failed` (`app_no_access`) | 404 **and** the page IS `current` — the app cannot see the page at all (#211) |
+| `_failed` (`app_not_permitted`) | 403 on the upload leg with a Confluence `PermissionException`: the app account may not add or update attachments there (space permission or page restriction). `denied_operation` is `create` or `update` (`unknown` if the message names neither). Was `http_403` before the release that added this label (first Lite and Full release after 2026-12-31), so `http_403` drops by the same amount; sum the two to compare across it |
 | `_failed` (`http_<status>`) | everything else, including a 404 with unknown page status (never assume benign without evidence) and any 401/403, which stays a failure because the caller is the page editor at save time |
 
 | Property | Notes |
@@ -288,8 +307,12 @@ The frontend's `attachment_upload_queued` is the denominator: every queued uploa
 | `page_id`, `cloud_id`, `client_domain` | tenant/page attribution (`client_domain` resolved from D1 when available) |
 | `content_type` | `image/png` (backup) or `application/json` (diagram-source snapshot) |
 | `surface` | always `backend` |
+| `denied_operation` | `_failed` `app_not_permitted` only: `create` \| `update` \| `unknown` |
+| `recovered_from_state`, `recovered_after_ms`, `denied_operation` | `_succeeded` only, when the PNG state remembered an earlier 401/403 for this PNG: `upload_denied`, milliseconds since that refusal, and which write it refused (`unknown` for a refusal recorded before the field) |
 
 **Sampling:** unsampled. Volume tracks saves, not views.
+
+**Recovery after a refusal (both paths).** The PNG state page property (`src/lib/pngExportState.js`) keeps `lastDeniedAt` / `lastDeniedKind` from a 401/403 until a write lands. The write that lands reports it: `attachment_upload_async_succeeded` (save time, unsampled) or browser `attachment_upload_succeeded` (view time). The browser event is 1% in the budget window, but an occurrence carrying `recovered_from_state` is sent at rate 1 (`sampleRateOverrideFor` in `eventSampling.ts`), under 1,000 extra events a month at December 2026 volumes. Refusals recorded before the release count as `upload_denied` state with its `updatedAt` as the refusal time.
 
 ## Architecture Tokens (removed 2026-12-09)
 
@@ -562,7 +585,7 @@ Same properties as `paywall_continue_used` with `remaining_attempts: 0`.
 
 ### `license_notice_shown`
 
-**Trigger:** the "No active license" strip (Full) or the Lite site-policy strip and watermark mounts in a macro viewer. Fired by `LicenseNoticeStrip.vue` `onMounted`. Starts a forced session replay (at most one per browser x site x UTC day).
+**Trigger:** the "No active license" strip (Full) or the Lite site-policy strip and watermark mounts in a macro viewer. Fired by `LicenseNoticeStrip.vue` `onMounted`. Starts a forced session replay for 5% of browser x site x UTC days (`LICENSE_NOTICE_REPLAY_RATE`, at most one per day; builds before late December 2026 recorded every such day). The first notice of the day decides: `session_replay_start_call_outcome` is `returned` when it records and `skipped_sampled` when it does not; any later notice that day has `skipped_daily_cap`. The Lite licence-inactive notice (`license_notice_basis: "lite_licence_inactive"`) never starts one.
 
 **Metric change, effective with the release of PR #1401 (2026-12):** the event is sent **once per user x site x UTC calendar day** (`licenseNoticeShownOfDay`, `src/features/licenseNotice/noticeOccurrence.ts`), carrying `dedupe_version: 2` and `view_of_day: "first"`. The notice still renders on every diagram; only the event is deduplicated. Count it as user-days or distinct users, **not** as times shown.
 
@@ -626,8 +649,9 @@ Shared properties on every `app_page_*` event:
 
 | Event | When | Extra properties |
 |---|---|---|
-| `app_page_viewed` | once per mount, after the facts above load or 3 s pass | none |
-| `app_page_section_shown` | once per section per mount, the first time half of it (or its first 240 px) is on screen; a section seen before `app_page_viewed` is sent right after it | `app_page_section`: `hero`, `features`, `tutorial`, `resources` |
+| `app_page_viewed` | once per mount, **at mount** (from 2026-12-20; before that it waited up to 3 s for the facts and lost visitors who left first). Carries no facts | none |
+| `app_page_context_loaded` | once per mount, when the facts above load or 3 s pass; carries them (`usage_state` and, when known, the others). Its absence after a view means the visitor left within those seconds | none |
+| `app_page_section_shown` | once per section per mount, the first time half of it (or its first 240 px) is on screen; sent at once (facts included once known) | `app_page_section`: `hero`, `features`, `tutorial`, `resources` |
 | `app_page_action_clicked` | every control | `app_page_action`: `docs`, `video`, `community`, `report_issue`; `app_page_section` the control sits in |
 
 **Redesigned page (`app_page_layout: workspace`).** Shown on the Apps-menu page of Lite and Full when the Forge flag `app-page-workspace-enabled` is on (off by default; the admin Get Started page never switches). Component `src/components/AppPage/AppPage.vue`.
@@ -638,6 +662,18 @@ Shared properties on every `app_page_*` event:
 | `app_page_action_clicked` | `app_page_action`: `create` (the "Create a diagram" button), `create_type` and `example` (carry `macro_type`), `create_dialog_tab`, `copy_example` (`macro_type`, `outcome`), `watch_video`, `create_dialog_closed` (`create_dialog_close_source`: `done`, `close_button`, `escape`, `overlay`), `recent_diagram` (`recent_tab`: `mine` / `site`, `macro_type`), `recent_tab`, `view_locations`, `open_plan_usage`, `unlock_space`, `request_full`, `marketplace`, `compare_plans`, `connect_ai`, `getting_started_toggle` / `help_toggle` (`is_expanded`), `docs`, `video`, `community`, `report_issue` |
 
 Downstream events keep their own names: `paywall_bundle_cta_clicked` from the usage block carries `entry_point_surface: apps_page` (checkout surface stays `plan_usage`, same price); Request Full and "View all diagram locations" open Plan and usage, whose `plan_usage_viewed` (and `request_full_guide_shown`) then carry `entry_point_surface: apps_page`; "Use with AI" sends `agent_link_mcp_dialog_opened` / `_copied` / `_closed` with `mcp_button_placement: app_page`.
+
+**A/B test (from 2026-12-19, owner decision).** Half of the sites see the redesigned page and half keep the old one, at the same time. Code: `src/utils/appPageExperiment.ts`, `src/utils/appPageArm.ts`.
+
+- **Halves:** FNV-1a hash of `app-page-workspace-ab-v1:<cloudId>`, even = `new_page`, odd = `old_page`. A site is always in the same half, for every user, in Lite and in Full. Changing the salt reshuffles everyone; only for a new experiment.
+- **Switch:** the Forge flag `app-page-workspace-enabled` (Lite and Full each have their own) only decides whether the test runs for a site. Off or absent: everyone sees the old page. Sites that take no experimental features are kept out by a rule on that flag that serves `false` to them (their names stay in the Developer Console, not in this public repo).
+- **Properties:** `app_page_arm` (`new_page` / `old_page`) is stamped on **every** Lite and Full event that goes through `trackAnalyticsEvent`, and on `get_started_route_accessed`, `get_started_page_view` and `get_started_view_docs`, so downstream conversions (Bundle checkout, Plan and usage, MCP dialog, macro creates) split by half too. It is the assignment, present even while the test is off. `is_app_page_experiment_on` on the Apps-page `app_page_*` events says whether the test ran on that load (flag on for the site and no dev override). The page actually shown is `app_page_layout`.
+- **Comparing:** filter `is_app_page_experiment_on = true` on the page events, then break down by `app_page_arm`. For conversions elsewhere, break down by `app_page_arm` and limit to sites that viewed the Apps page while the test ran (or to the test's date range), excluding the sites on the flag's exclusion rule by `client_domain`.
+- **Denominator:** count visits with `get_started_route_accessed` (`entry_point_surface = apps_page`), broken down by `app_page_arm`. It is sent immediately in the route, before the page is chosen, by the same code in both halves. Before 2026-12-20 `app_page_viewed` waited up to 3 s for the facts (longer to load in `new_page`), so it missed visitors who left quickly, more of them in `new_page`; do not use it as the denominator for that period.
+- **Delivery:** analytics on the Apps and Get Started pages waits at most 500 ms for the session-replay flag (`APP_PAGE_REPLAY_CONFIG_TIMEOUT_MS`; 3 s elsewhere), and the queued Mixpanel batch is sent with sendBeacon on every `pagehide` and when the iframe turns hidden (`trackAnalyticsEvent.ts`), so a Forge iframe that Confluence removes still sends its last events.
+- **All back to the old page:** turn the flag off in the Developer Console (each app). No deploy needed.
+
+**Title links hidden (Lite).** `byline_hidden_notice_shown` fires once per Apps page mount, in both designs, when the last line of the page says that "Diagrams Lite" and "View as diagram" are hidden on this site. It is not an `app_page_section`, so the A/B comparison is unchanged. Full rate, under 100 a month: only the sites [on our list](../ops/byline-links.md) can send it. On such a site `byline_opened`, `byline_create_clicked` and the other byline events drop to zero. That is the list, not a defect.
 
 Older events on the same page: `get_started_route_accessed` (full rate; since 2026-12-18 also carries `entry_point_surface`, earlier rows cannot tell the two entries apart), `get_started_page_view` (reduced, duplicates the former), `get_started_view_docs` (sampled; the same click now also sends `app_page_action_clicked` with `app_page_action: docs`). The six `get_started_create_*` names were never sent (their methods had no binding) and were removed on 2026-12-18.
 
@@ -666,14 +702,13 @@ Fired by `functions/forge-user-behavior.ts` from the `avi:confluence:updated:pag
 
 ### `csat_submitted`
 
-**Trigger:** User clicks "Send" in the CSAT banner (either after selecting a score, or with a comment only). Fired in `CsatBanner.vue::submit`.
+**Trigger:** User clicks "Send" in the CSAT banner after selecting a score. With a comment, or a score of 2 or less, it fires only once the save succeeded. Fired in `CsatBanner.vue::submit`. The comment and email are never event properties; they are in D1 only.
 
 | Property | Notes |
 |---|---|
 | `feature_area` | `"feedback"` |
 | `surface` | `"editor"` |
 | `feedback_score` | 1–5 face rating (undefined if the user submitted a comment without selecting a face) |
-| `feedback_text` | Optional free-text comment |
 
 ---
 
@@ -686,6 +721,25 @@ Fired by `functions/forge-user-behavior.ts` from the `avi:confluence:updated:pag
 | `feature_area` | `"feedback"` |
 | `surface` | `"editor"` |
 | `feedback_score` | Set if the user selected a face before dismissing; undefined if they dismissed outright |
+
+---
+
+### `csat_reply_displayed`
+
+**Trigger:** The notice "The … team replied to your feedback" is mounted and the browser tab is visible. Sent once per mount. A notice that mounts in a background tab sends it when the tab becomes visible. Fired in `CsatBanner.vue::recordReplyShown`.
+
+| Property | Notes |
+|---|---|
+| `feature_area` | `"feedback"` |
+| `surface` | `"page_banner"` |
+| `csat_reply_late` | `true` when the notice mounted more than 1.5 s after the lookup started |
+| `csat_reply_wait_ms` | Milliseconds from the start of the lookup to the mounted notice. Time in a background tab after the mount is not included |
+
+The event has no reply text, conversation reference or email address.
+
+**Compare with `showCount`:** the same moment also asks the server to add 1 to `CsatConversation.showCount` in D1. They are two independent records. The event is sent even when that request fails, and the server stops counting at 3 per reply, so the event total can be higher.
+
+**Volume:** about three per team reply; not sampled.
 
 ---
 
@@ -769,7 +823,24 @@ The release-notes strip in the shared `confluence:pageBanner` host (`src/compone
 | `feature_area` | `"macro"` |
 | `surface` | `"viewer"` |
 | `macro_type` | Diagram type that failed to render |
-| `failure_reason` | Error message string |
+| `failure_reason` | Error message string. For a failed Mermaid module: a fixed text plus the module file name (see below) |
+| `failure_stage` | `"render_crash"` when the renderer itself threw (`trackViewerRenderCrash`); absent for the store watcher |
+
+**Failed Mermaid modules** (`utils/mermaid/moduleFailure.ts`). `failure_reason` is one of four fixed texts, then `: <file>` or `: unidentified`:
+`Mermaid requested module lacks an export`, `Mermaid dynamically imported module failed to load`, `Mermaid module has no initialize()`, `Mermaid layout module has no render()`. The full URL and the browser's message are not sent. `last-hours-watch/scripts/check.py` groups by these texts.
+
+| Property | Notes |
+|---|---|
+| `mermaid_module_file` | File name of the reported module. The message names it, except for `has no render()` and some Chromium load failures, where it is inferred from the timings. Without timings, a Chromium load failure can name the module that imported the broken one. Absent when `not_identified` |
+| `mermaid_module_timing` | `not_identified`: no module could be named. `no_entry`: no timing entry for it (also possible when the browser's 250-entry buffer is full). `unreadable`: an entry exists, but its size is unsupported or hidden, for example after a redirect. `zero`: the decoded size is really 0. `nonzero`: something arrived |
+| `mermaid_module_entry_count` | Timing entries for that file. The fields below describe the failed download, not the last one |
+| `mermaid_module_latest_timing` | Only when the count is above 1: how the last download ended |
+| `mermaid_module_protocol` | `http/1.0`, `http/1.1`, `h2`, `h3` or `other`; absent when the browser gives none |
+| `mermaid_module_decoded_bytes` | Decoded size. Firefox gives the received bytes when a compressed file is cut off before anything is decompressed, so 1 to 99 also means incomplete |
+| `mermaid_module_transfer_bytes` | Bytes on the network, headers included; 0 for a cached file |
+| `mermaid_module_http_status` | HTTP status; absent when the browser gives none |
+
+These fields show whether the module was empty, not why. A download cut off before its body and a file that is really empty give the same values, on HTTP/1.1 and on HTTP/2. `not_identified` with a layout module can also mean that something emptied the file after the download: the browser then records its full size.
 
 ---
 

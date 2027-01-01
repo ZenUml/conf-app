@@ -25,7 +25,7 @@ import { markerKey } from '@/utils/storage/markerKey'
  * Single-writer-per-key avoids the read-modify-write clobber two iframes would
  * otherwise hit on a shared key. Visibility uses targeting and activity only;
  * the impression marker supports analytics and never suppresses the banner.
- * No backend call is needed, the same fast-exit discipline as CSAT.
+ * This module finds local candidates. The banner confirms them on the server.
  *
  * Scope deviation from the design doc (2026-06-02): keys are scoped by
  * `domain:space` only, NOT `domain:space:accountId`. The page-banner (read)

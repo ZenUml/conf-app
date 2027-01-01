@@ -267,6 +267,19 @@ describe('/authorize for a returning user', () => {
     expect(imported[0].properties.oauth_route).toBe('consent');
     expect(imported[0].properties.user_account_id).toBe(ACCOUNT);
   });
+
+  it('sends nothing to Mixpanel from a test backend with MIXPANEL_DISABLED', async () => {
+    const e = makeEnv();
+    await seedClient(e.store);
+    await seedGrant(e.store, Date.now() + 3_600_000);
+    const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await authorizeGet(ctx(await authorizeRequest(await cookieHeader()), {
+      ...e.env, MIXPANEL_TOKEN: 'mp', MIXPANEL_DISABLED: 'true', EXPECTED_FORGE_ENVIRONMENT_TYPE: 'STAGING',
+    }));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 });
 
 describe('routeReturningUser when the access token has expired', () => {

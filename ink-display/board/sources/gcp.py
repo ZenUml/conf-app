@@ -3,15 +3,17 @@
 Servers: `gcloud compute instances list`; name without the `diagramly-` prefix; status `up 3h` or
 `off 11m` (`, spot` for SPOT); up first, then most recently stopped; max 5.
 Spend: BigQuery billing export, cost before credits, all projects on the account, days in Australia/Sydney.
-Credit: ~/.local/share/kindle-quota/gcp_cost.json (credit_left, credit_total), written by the Kindle job.
-Raises on failure of gcloud or bq. A missing credit file shows "--".
+Credit left (an estimate): the console figure in ~/.local/share/kindle-quota/gcp_cost.json (credit_left,
+credit_total, read_at; written by the Kindle job) less the PROMOTION credits the export gained after read_at.
+The console figure alone is never shown. A new or an expired grant is not seen until the next console read.
+Raises on failure of bq. A failed or skipped (gcloud=None) server listing leaves the list empty. A missing credit file shows "--".
 """
 from __future__ import annotations
 
 import json
 import shutil
 import subprocess
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -96,12 +98,20 @@ def spend_sql(today) -> str:
             f"GROUP BY day, invoice_month")
 
 
+def applied_sql(read_at: datetime) -> str:
+    # By export time, not usage time: the console figure holds what billing had processed when it was read.
+    return (f"SELECT IFNULL(SUM(c.amount), 0) AS applied FROM `{TABLE}`, UNNEST(credits) AS c "
+            f"WHERE c.type = 'PROMOTION' AND export_time > TIMESTAMP '{read_at.astimezone(timezone.utc).isoformat(' ')}'")
+
+
 def read_credit(path: Path) -> tuple:
+    """(credit_left, credit_total, read_at) of the console read; None for what is absent or unusable."""
     try:
         data = json.loads(path.read_text())
-        return data.get("credit_left"), data.get("credit_total")
-    except (OSError, ValueError, TypeError):
-        return None, None
+        read_at = datetime.fromisoformat(data["read_at"])
+        return data.get("credit_left"), data.get("credit_total"), read_at if read_at.tzinfo else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None, None, None
 
 
 def fetch(gcloud=run_gcloud, bq=run_bq, cost_file: Path = COST_FILE, now: datetime | None = None,
@@ -115,22 +125,27 @@ def fetch(gcloud=run_gcloud, bq=run_bq, cost_file: Path = COST_FILE, now: dateti
         by_day[row["day"]] = by_day.get(row["day"], 0.0) + cost
         by_invoice[row["invoice_month"]] = by_invoice.get(row["invoice_month"], 0.0) + cost
     days = [today - timedelta(days=DAYS - 1 - i) for i in range(DAYS)]
-    credit_left, credit_total = read_credit(cost_file)
-    try:
-        credit_data = json.loads(cost_file.read_text())
-        observed = datetime.fromisoformat(credit_data["read_at"]).astimezone(SYDNEY)
-        credit_stamp = observed.strftime("%d %b %H:%M")
-        credit_stale = (now - observed).total_seconds() > 86400
-    except (OSError, ValueError, KeyError, TypeError):
-        credit_stamp, credit_stale = "—", True
+    console_left, credit_total, read_at = read_credit(cost_file)
+    credit_left, credit_stamp = None, "—"
+    if read_at:
+        credit_stamp = read_at.astimezone(SYDNEY).strftime("%d %b %H:%M")
+        if console_left is not None:  # a failed query raises: the store keeps the last section and marks it stale
+            left = console_left + float(json.loads(bq(applied_sql(read_at)))[0]["applied"])  # credits are negative
+            credit_left = left if left >= 0 else None  # below zero: a grant the console read does not hold
     try:
         prices = json.loads(price_file.read_text())
         checked = datetime.fromisoformat(prices["checked_at"])
         rates = prices["rates"] if checked.tzinfo and 0 <= (now - checked).total_seconds() <= 86400 else {}
     except (OSError, ValueError, KeyError, TypeError):
         rates = {}
-    raw_servers = gcloud()
-    rows = servers(raw_servers, now, rates)
+    rows, listed = [], "VMs not read"
+    if gcloud:  # the board draws no server list, so a refused or failed listing must not empty the section
+        try:
+            raw_servers = gcloud()
+            rows = servers(raw_servers, now, rates)
+            listed = f"VMs {now:%d %b %H:%M} / {len(rows)} of {len(json.loads(raw_servers))}"
+        except (subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError):
+            pass
     usage = max((r.get("usage_at", "") for r in billing), default="")
     usage_label = usage[:16] + " UTC" if usage else "—"
     return {
@@ -139,9 +154,9 @@ def fetch(gcloud=run_gcloud, bq=run_bq, cost_file: Path = COST_FILE, now: dateti
         "month_label": now.strftime("%b").upper(),
         "month": money(by_invoice.get(now.strftime("%Y%m"))),
         "credit": money(credit_left),
-        "credit_label": "CREDIT STALE" if credit_stale else "CREDIT LEFT",
+        "credit_label": "EST CREDIT STALE" if credit_left is None else "EST CREDIT LEFT",
         "credit_total": money_total(credit_total),
         "daily": [{"day": f"{d.day}", "cost": round(by_day[d.isoformat()], 2) if d.isoformat() in by_day else None} for d in days] if billing else [],
         "servers": rows,
-        "footer": f"VMs {now:%d %b %H:%M} / usage {usage_label} / credit {credit_stamp} / {len(rows)} of {len(json.loads(raw_servers))} / USD before credits",
+        "footer": f"{listed} / usage {usage_label} / credit {credit_stamp} less applied / USD before credits",
     }

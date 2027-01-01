@@ -189,6 +189,9 @@ export class DiagramTestHelper {
     await expect(errorContainer).toBeVisible({ timeout: TIMEOUTS.FRAME_LOAD });
     await expect(frame.getByTestId('feedback-trigger')).toBeHidden();
     
+    const summary = errorContainer.getByTestId('error-summary');
+    await expect(summary).toContainText('Syntax error');
+    if (await summary.getAttribute('aria-expanded') === 'false') await summary.click();
     const errorText = frame.locator('output[name="diagram-error"]');
     await expect(errorText).toBeVisible();
     

@@ -1,14 +1,4 @@
-// viewer-actions:0..11 — Toolbar actions on the rendered macro tile of a
-// published page. Twelve cases = 4 actions × 3 macro types.
-//
-// Actions per macro:
-//   - Fullscreen: opens the read-only fullscreen viewer modal
-//     ([data-testid="custom-ui-fullscreen-modal-dialog"])
-//   - Export:     opens an export UI (Vue ExportModal for sequence/openapi,
-//                 DrawIO sidebar for graph)
-//   - Copy Code:  copies the source to the clipboard
-//   - Versions:   logs version metadata to console (Forge UX is intentionally
-//                 console-only — see ViewerActionsHelper)
+// Viewer toolbar actions on published macro tiles and in the fullscreen viewer.
 
 import { test, expect } from '../../fixtures/mixpanel-test.js';
 import { testConfig } from '../../config/test-config.js';
@@ -17,9 +7,10 @@ import {
   openFullscreenViewer,
   openExport,
   clickCopyCodeAndRead,
-  clickVersionsAndCaptureLogs,
+  openVersionHistory,
+  viewerFrame,
 } from '../../helpers/ViewerActionsHelper.js';
-import { expectFullscreenLayout } from '../../helpers/FullscreenModalHelper.js';
+import { expectFullscreenLayout, expectModalClosed, expectSingleHeaderClose, modalContentFrame } from '../../helpers/FullscreenModalHelper.js';
 
 // Each test builds its own page, so the planner may place tests of this
 // file on different shards (scripts/test-selection/plan.mjs splits a
@@ -29,7 +20,7 @@ test.describe.configure({ mode: 'parallel' });
 test.describe('Viewer toolbar actions', { tag: ['@test:viewer-actions', '@variant:lite', '@variant:full', '@variant:diagramly', '@viewer', '@fullscreen', '@sequence', '@export', '@feature:fullscreen-navigation', '@interface:inline-viewer', '@scenario:fullscreen-navigation:inline-viewer', '@feature:export-image', '@scenario:export-image:inline-viewer'] }, () => {
   test.skip(!testConfig.isForge && !testConfig.isLite, 'Forge-only chrome');
 
-  // Sequence (0..3)
+  // Sequence (0..2)
   test.describe('Sequence', () => {
     test.skip(!testConfig.macros.includes('sequence'), 'sequence not in profile');
 
@@ -56,16 +47,9 @@ test.describe('Viewer toolbar actions', { tag: ['@test:viewer-actions', '@varian
       expect(text.length).toBeGreaterThan(0);
       expect(text).not.toMatch(/^__clipboard_error__/);
     });
-
-    test('viewer-actions:3 — Sequence Versions logs version metadata', async ({ page }) => {
-      await insertAndPublishMacro(page, 'sequence', { title: `seq-vr-${Date.now()}` });
-      const logs = await clickVersionsAndCaptureLogs(page, 'sequence');
-      // Manual run captured "Getting versions for content ID: …" → "Found 1 versions".
-      expect(logs.some(l => /Getting versions for content ID/i.test(l))).toBe(true);
-    });
   });
 
-  // Graph (4..7)
+  // Graph (4..5)
   test.describe('Graph', () => {
     test.skip(!testConfig.macros.includes('graph'), 'graph not in profile');
 
@@ -84,15 +68,9 @@ test.describe('Viewer toolbar actions', { tag: ['@test:viewer-actions', '@varian
       const result = await openExport(page, 'graph');
       expect(result.kind).toBe('export-modal');
     });
-
-    test('viewer-actions:7 — Graph Versions logs version metadata', async ({ page }) => {
-      await insertAndPublishMacro(page, 'graph', { title: `gr-vr-${Date.now()}` });
-      const logs = await clickVersionsAndCaptureLogs(page, 'graph');
-      expect(logs.some(l => /Getting versions for content ID/i.test(l))).toBe(true);
-    });
   });
 
-  // OpenAPI (8..11)
+  // OpenAPI (8..9)
   test.describe('OpenAPI', () => {
     test.skip(!testConfig.macros.includes('openapi'), 'openapi not in profile');
 
@@ -107,11 +85,73 @@ test.describe('Viewer toolbar actions', { tag: ['@test:viewer-actions', '@varian
       const result = await openExport(page, 'openapi');
       expect(result.kind).toBe('export-modal');
     });
+  });
+});
 
-    test('viewer-actions:11 — OpenAPI Versions logs version metadata', async ({ page }) => {
-      await insertAndPublishMacro(page, 'openapi', { title: `oa-vr-${Date.now()}` });
-      const logs = await clickVersionsAndCaptureLogs(page, 'openapi');
-      expect(logs.some(l => /Getting versions for content ID/i.test(l))).toBe(true);
-    });
+test.describe('Versions from the inline viewer', { tag: ['@test:viewer-actions', '@variant:lite', '@variant:full', '@variant:diagramly', '@viewer', '@sequence', '@graph', '@openapi', '@feature:macro-version-history', '@interface:inline-viewer', '@scenario:macro-version-history:inline-viewer'] }, () => {
+  test.skip(!testConfig.isForge && !testConfig.isLite, 'Forge-only chrome');
+
+  test('viewer-actions:3 — Sequence history offers Code and starts with View changes off', async ({ page }) => {
+    test.skip(!testConfig.macros.includes('sequence'), 'sequence not in profile');
+    await insertAndPublishMacro(page, 'sequence', { title: `seq-vr-${Date.now()}` });
+    const history = await openVersionHistory(page, viewerFrame(page, 'sequence'));
+    await expect(history.getByTestId('version-mode-code')).toBeVisible();
+    await expect(history.getByTestId('version-view-changes')).toBeVisible();
+    await expect(history.getByTestId('version-view-changes')).toHaveAttribute('aria-checked', 'false');
+    await history.getByRole('button', { name: 'Collapse version history' }).click();
+    await expect(history.getByTestId('version-list')).toHaveCount(0);
+    await history.getByRole('button', { name: 'Expand version history' }).click();
+    await expect(history.getByTestId('version-list')).toBeVisible();
+    await expect(history.getByTestId('version-close')).toHaveCount(0);
+    const close = await expectSingleHeaderClose(page, 'fullscreen-viewer');
+    await close.click();
+    await expectModalClosed(page, 'fullscreen-viewer');
+  });
+
+  test('viewer-actions:7 — Graph Versions offers only Diagram', async ({ page }) => {
+    test.skip(!testConfig.macros.includes('graph'), 'graph not in profile');
+    await insertAndPublishMacro(page, 'graph', { title: `gr-vr-${Date.now()}` });
+    const history = await openVersionHistory(page, viewerFrame(page, 'graph'));
+    await expect(history.getByTestId('version-mode-diagram')).toBeVisible();
+    await expect(history.getByTestId('version-mode-code')).toHaveCount(0);
+    await expect(history.getByTestId('version-view-changes')).toHaveCount(0);
+    await expect(history.getByTestId('version-close')).toHaveCount(0);
+    const close = await expectSingleHeaderClose(page, 'fullscreen-viewer');
+    await close.click();
+    await expectModalClosed(page, 'fullscreen-viewer');
+  });
+
+  test('viewer-actions:11 — OpenAPI history offers Code and starts with View changes off', async ({ page }) => {
+    test.skip(!testConfig.macros.includes('openapi'), 'openapi not in profile');
+    await insertAndPublishMacro(page, 'openapi', { title: `oa-vr-${Date.now()}` });
+    const history = await openVersionHistory(page, viewerFrame(page, 'openapi'));
+    await expect(history.getByTestId('version-mode-code')).toBeVisible();
+    await expect(history.getByTestId('version-view-changes')).toBeVisible();
+    await expect(history.getByTestId('version-view-changes')).toHaveAttribute('aria-checked', 'false');
+    await history.getByTestId('version-mode-code').click();
+    await expect(history.getByRole('region', { name: 'OpenAPI source code' })).toBeVisible();
+    await history.getByRole('button', { name: 'Collapse version history' }).click();
+    await expect(history.getByTestId('version-list')).toHaveCount(0);
+    await history.getByRole('button', { name: 'Expand version history' }).click();
+    await expect(history.getByTestId('version-list')).toBeVisible();
+    await expect(history.getByTestId('version-close')).toHaveCount(0);
+    const close = await expectSingleHeaderClose(page, 'fullscreen-viewer');
+    await close.click();
+    await expectModalClosed(page, 'fullscreen-viewer');
+  });
+});
+
+test.describe('Versions from the fullscreen viewer', { tag: ['@test:viewer-actions', '@variant:lite', '@variant:full', '@variant:diagramly', '@viewer', '@fullscreen', '@sequence', '@feature:macro-version-history', '@interface:fullscreen-viewer', '@scenario:macro-version-history:fullscreen-viewer'] }, () => {
+  test.skip(!testConfig.isForge && !testConfig.isLite, 'Forge-only chrome');
+  test.skip(!testConfig.macros.includes('sequence'), 'sequence not in profile');
+
+  test('viewer-actions:12 — closing Versions returns to the same fullscreen viewer', async ({ page }) => {
+    await insertAndPublishMacro(page, 'sequence', { title: `seq-fs-vr-${Date.now()}` });
+    await openFullscreenViewer(page, 'sequence');
+    const viewer = modalContentFrame(page, 'fullscreen-viewer');
+    const history = await openVersionHistory(page, viewer);
+    await history.getByRole('button', { name: 'Back to content' }).click();
+    await expect(history).toBeHidden();
+    await expect(viewer.getByRole('button', { name: 'More', exact: true })).toBeVisible();
   });
 });

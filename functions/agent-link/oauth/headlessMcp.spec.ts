@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { handleHeadlessRpc, looksLikeRelayToken, clientDeclaresUi, macroTypeOf, clientDomainOf, embeddedDiagramCountOf, outcomeOfToolError } from './headlessMcp';
 import { HeadlessToolError } from './headlessTools';
 import { clearSiteFactsCache } from './siteFacts';
-import { MCP_TOOL_OUTCOMES, hashSessionId } from '../mcpAnalytics';
+import { MCP_TOOL_OUTCOMES, hashSessionId, mintSessionId } from '../mcpAnalytics';
 import { authenticateHeadless, challengeFor } from './headlessAuth';
 import { issueAccessToken, saveClient, type GrantStoreLike } from './asStore';
 import { loadGrant, saveGrant } from './tokenStore';
@@ -907,6 +907,19 @@ describe('MCP tracking v1 (headless)', () => {
   beforeEach(() => clearSiteFactsCache());
   afterEach(() => vi.unstubAllGlobals());
 
+  it('sends nothing to Mixpanel from a test backend with MIXPANEL_DISABLED', async () => {
+    const events = captureEvents();
+    const env = await trackedEnv();
+    Object.assign(env.env, { MIXPANEL_DISABLED: 'true', EXPECTED_FORGE_ENVIRONMENT_TYPE: 'STAGING' });
+    const token = await tokenFor(env.store);
+    // Covers every headless emit: initialized, view read, tool call and, because
+    // this initialize cannot name a site, the later session_site_resolved.
+    await send(env, token, 'initialize', { clientInfo: { name: 'claude-code', version: '2.1.3' } });
+    await send(env, token, 'resources/read', { uri: 'ui://zenuml/diagram' });
+    await send(env, token, 'tools/call', { name: 'read_diagram', arguments: { cloudId: 'cloud-1', contentId: 'cc-1' } });
+    expect(events).toEqual([]);
+  });
+
   it('opens a session on initialize and sends agent_link_mcp_initialized once for it', async () => {
     const events = captureEvents();
     const env = await trackedEnv();
@@ -1223,24 +1236,47 @@ describe('MCP tracking v1 (headless)', () => {
   describe('internal_probe', () => {
     const KEY = 'k'.repeat(40);
     // initialize then tools/call, as a release-verify client would send them.
-    async function probe(serverKey: string | undefined, headers: Record<string, string> = {}) {
+    async function probe(serverKey: string | undefined, headers: Record<string, string> = {}, name = 'claude-code') {
       const events = captureEvents();
       const env = await trackedEnv();
       if (serverKey) (env.env as Record<string, unknown>).MCP_INTERNAL_PROBE_KEY = serverKey;
       const token = await tokenFor(env.store);
-      const init = await send(env, token, 'initialize', { clientInfo: { name: 'release-verify', version: '1' } }, headers);
+      const init = await send(env, token, 'initialize', { clientInfo: { name, version: '1' } }, headers);
       const session = init.headers.get('Mcp-Session-Id') ?? '';
       await send(env, token, 'tools/call', { name: 'list_sites', arguments: {} }, { ...headers, 'Mcp-Session-Id': session });
       expect(events.map((e) => e.event)).toEqual(['agent_link_mcp_initialized', 'agent_link_mcp_tool_called']);
-      return events.map((e) => e.properties.internal_probe);
+      return events.map((e) => e.properties.internal_probe_source ?? e.properties.internal_probe);
     }
 
-    it('is true only when the probe header carries the server key', async () => {
-      expect(await probe(KEY, { 'x-zenuml-internal-probe': KEY })).toEqual([true, true]);
+    it('is true, by key, when the probe header carries the server key', async () => {
+      expect(await probe(KEY, { 'x-zenuml-internal-probe': KEY })).toEqual(['key', 'key']);
     });
 
-    it('is false for a release-verify client without the key', async () => {
+    it('is true, by name, for our own client without the key', async () => {
+      expect(await probe(KEY, {}, 'release-verify')).toEqual(['client_name', 'client_name']);
+    });
+
+    it('is false for any other client', async () => {
       expect(await probe(KEY)).toEqual([false, false]);
+      expect(await probe(KEY, {}, 'release-verify-2')).toEqual([false, false]);
+    });
+
+    it('marks the write event and the call of our own client, from the session or _meta', async () => {
+      const args = { cloudId: SITE, contentId: 'cc-1', dsl: 'A->B: hi' };
+      const _meta = { 'io.modelcontextprotocol/clientInfo': { name: 'release-verify', version: '1' } };
+      const session = mintSessionId({ name: 'release-verify', version: '1' });
+      for (const [params, headers, expected] of [
+        [{}, {}, false],
+        [{ _meta }, {}, 'client_name'],
+        [{}, { 'Mcp-Session-Id': session }, 'client_name'],
+      ] as const) {
+        const events = captureEvents();
+        const env = await trackedEnv({ clientDomain: 'acme', appIds: LITE_APP });
+        await send(env, await tokenFor(env.store), 'tools/call', { name: 'update_diagram', arguments: args, ...params }, headers);
+        const seen = events.filter((e) => ['agent_link_diagram_updated', 'agent_link_mcp_tool_called'].includes(e.event));
+        expect(seen).toHaveLength(2);
+        expect(seen.map((e) => e.properties.internal_probe_source ?? e.properties.internal_probe)).toEqual([expected, expected]);
+      }
     });
 
     it('is false for a wrong key', async () => {

@@ -1,12 +1,11 @@
 /**
  * Lite licence inactive notice on the macro (item 236).
  *
- * The uninstall-risk patrol (.claude/skills/uninstall-risk/scripts/
- * lite_licence_inactive_kv.py) writes one KV_FEATURE_FLAGS key per Lite site
- * (by cloudId) whose free subscription was cancelled while the app is still
- * installed; GET /api/space-status, which every Lite macro render already
- * calls, returns it as `liteLicenceInactive`. The patrol deletes the key when
- * the site reactivates or uninstalls.
+ * The conf-first-touch worker (workers/first-touch/liteNotice.ts) writes one
+ * KV_FEATURE_FLAGS key per Lite site (by cloudId) whose free subscription was
+ * cancelled while the app is still installed, and deletes it when the site
+ * reactivates or uninstalls; GET /api/space-status, which every Lite macro
+ * render already calls, returns it as `liteLicenceInactive`.
  *
  * Value: {"predictedUninstall":"YYYY-MM-DD"} — the day Atlassian is expected
  * to remove the app.
@@ -18,7 +17,7 @@ export interface LiteLicenceInactiveRecord {
   predictedUninstall: string;
 }
 
-/** KV key for a site, by its Atlassian cloudId (lowercase, as the uninstall-risk script writes it). */
+/** KV key for a site, by its Atlassian cloudId (lowercase, as both writers store it). */
 export function liteLicenceInactiveKey(cloudId: string): string {
   return LITE_LICENCE_INACTIVE_PREFIX + cloudId.trim().toLowerCase();
 }

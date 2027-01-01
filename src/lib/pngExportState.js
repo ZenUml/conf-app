@@ -74,6 +74,35 @@ async function bounded(operation, deadline) {
   } finally { clearTimeout(timer); }
 }
 
+// Telemetry only (nothing reads these to decide a write): when the PNG was last
+// refused (401/403) and whether that refusal was a new attachment or a new
+// version. A denial survives later attempts until a write lands, so the write
+// that finally succeeds can report how long the backup was missing or stale.
+const DENIED_KINDS = new Set(['create', 'update']);
+
+function carryDenial(value, current) {
+  if (value.state === 'upload_denied' || value.state === 'ready') return;
+  delete value.lastDeniedAt;
+  delete value.lastDeniedKind;
+  if (current.kind !== 'ok' && current.kind !== 'stale') return;
+  const denial = pngStateDenial(current.value);
+  if (!denial) return;
+  value.lastDeniedAt = denial.deniedAt;
+  if (denial.deniedKind) value.lastDeniedKind = denial.deniedKind;
+}
+
+/**
+ * The refusal a stored record remembers, or null. A record written before the
+ * lastDenied* fields existed still says `upload_denied` with its updatedAt.
+ */
+export function pngStateDenial(value) {
+  if (!value || typeof value !== 'object') return null;
+  const deniedAt = Number.isFinite(value.lastDeniedAt) ? value.lastDeniedAt
+    : value.state === 'upload_denied' && Number.isFinite(value.updatedAt) ? value.updatedAt : null;
+  if (deniedAt === null) return null;
+  return { deniedAt, ...(DENIED_KINDS.has(value.lastDeniedKind) ? { deniedKind: value.lastDeniedKind } : {}) };
+}
+
 /** A 200 with results:[] is absent; any failed GET remains unknown. */
 export async function readPngState(request, pageId, customContentId, onFailure = () => {}, now = Date.now(), deadline = Date.now() + REQUEST_TIMEOUT_MS) {
   try {
@@ -101,7 +130,7 @@ export async function readPngState(request, pageId, customContentId, onFailure =
  * with the other writer's record winning by these rules is not a failure.
  */
 export async function writePngState(request, input, onFailure = () => {}, now = Date.now()) {
-  const { pageId, customContentId, state, attemptId, startedAt, contentHash, attachmentId, expectedVersion } = input;
+  const { pageId, customContentId, state, attemptId, startedAt, contentHash, attachmentId, expectedVersion, deniedKind, onPrevious } = input;
   if (!pageId || !customContentId || !STATES.has(state) || !attemptId) return false;
   const isStart = input.startAttempt === true;
   if (isStart && !['generating', 'waiting_for_publish', 'missing'].includes(state)) return false;
@@ -111,11 +140,18 @@ export async function writePngState(request, input, onFailure = () => {}, now = 
     schemaVersion: PNG_STATE_SCHEMA, pageId: String(pageId), customContentId: String(customContentId),
     state, attemptId, startedAt, updatedAt: now,
     ...(contentHash ? { contentHash } : {}), ...(attachmentId ? { attachmentId } : {}),
+    ...(state === 'upload_denied' ? { lastDeniedAt: now, ...(DENIED_KINDS.has(deniedKind) ? { lastDeniedKind: deniedKind } : {}) } : {}),
   };
   for (let round = 0; round < MAX_WRITE_ROUNDS; round++) {
     const current = await readPngState(request, pageId, customContentId, onFailure, now, deadline);
     if (current.kind === 'error') return false;
-    if (state === 'missing' && expectedVersion !== undefined) {
+    if (round === 0 && (current.kind === 'ok' || current.kind === 'stale') && typeof onPrevious === 'function') {
+      try { onPrevious(current.value); } catch { /* telemetry only */ }
+    }
+    carryDenial(value, current);
+    // A viewer that inspected the attachment can claim only the property
+    // revision it observed before that read, including on a 409 re-read.
+    if (expectedVersion !== undefined && (state === 'missing' || isStart)) {
       if (expectedVersion === null ? current.kind !== 'absent'
         : current.kind === 'absent' || current.version !== expectedVersion) return false;
     }

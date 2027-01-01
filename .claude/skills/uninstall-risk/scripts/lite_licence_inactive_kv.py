@@ -6,9 +6,9 @@ shows on every Lite macro of a site while KV_FEATURE_FLAGS holds
 
     lite-licence-inactive:<cloudId>  =  {"predictedUninstall":"YYYY-MM-DD"}
 
-(functions/service/liteLicenceInactive.ts; read by GET /api/space-status). The daily uninstall-risk patrol
-puts the key for every at-risk site with its predicted uninstall date, and
-deletes it when the site is back to active or uninstalled.
+(functions/service/liteLicenceInactive.ts; read by GET /api/space-status). The conf-first-touch worker
+keeps these keys (workers/first-touch/liteNotice.ts). Use put / delete only as a fallback or an exception,
+as SKILL.md describes; never as a second writer beside the worker.
 
 Usage:
     lite_licence_inactive_kv.py put    --env staging|production --cloud-id ID --date YYYY-MM-DD [--apply]

@@ -1,82 +1,7 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { onRequest, parseClientReference } from '../../functions/api/stripe-webhook'
-
-// Inline the activation logic to test it independently of the PagesFunction wrapper
-async function activateLicense(
-  kv: { put: (k: string, v: string) => Promise<void>; get: (k: string) => Promise<string | null> },
-  cloudId: string,
-  spaceKey: string,
-  stripeSessionId: string,
-  activatedBy: string
-) {
-  const key = `license:${cloudId}:${spaceKey}`
-  const now = new Date().toISOString()
-  const expiresAt = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString()
-  const existing = await kv.get(key)
-  let record: Record<string, unknown>
-  if (existing) {
-    const parsed = JSON.parse(existing)
-    record = { ...parsed, status: 'active', activatedBy, expiresAt, paymentReference: stripeSessionId, updatedAt: now }
-  } else {
-    record = { cloudId, spaceKey, status: 'active', activatedBy, paymentReference: stripeSessionId, expiresAt, createdAt: now, updatedAt: now }
-  }
-  await kv.put(key, JSON.stringify(record))
-
-  // Update index
-  const indexRaw = await kv.get('license-index')
-  const index: Array<{ cloudId: string; spaceKey: string }> = indexRaw ? JSON.parse(indexRaw) : []
-  if (!index.some((e) => e.cloudId === cloudId && e.spaceKey === spaceKey)) {
-    index.push({ cloudId, spaceKey })
-    await kv.put('license-index', JSON.stringify(index))
-  }
-  return record
-}
-
-describe('stripe-webhook activateLicense', () => {
-  let store: Record<string, string>
-  let kv: { put: (k: string, v: string) => Promise<void>; get: (k: string) => Promise<string | null> }
-
-  beforeEach(() => {
-    store = {}
-    kv = {
-      put: vi.fn(async (k, v) => { store[k] = v }),
-      get: vi.fn(async (k) => store[k] ?? null),
-    }
-  })
-
-  it('writes an active license record to KV with correct key format', async () => {
-    const record = await activateLicense(kv, 'cloud-abc', 'MYSPACE', 'cs_test_123', 'buyer@example.com')
-    expect(record['status']).toBe('active')
-    expect(record['cloudId']).toBe('cloud-abc')
-    expect(record['spaceKey']).toBe('MYSPACE')
-    expect(record['paymentReference']).toBe('cs_test_123')
-    expect(kv.put).toHaveBeenCalledWith('license:cloud-abc:MYSPACE', expect.stringContaining('"status":"active"'))
-  })
-
-  it('sets expiresAt roughly 1 year in the future', async () => {
-    const before = Date.now()
-    const record = await activateLicense(kv, 'c', 's', 'id', 'e@x.com')
-    const expires = new Date(record['expiresAt'] as string).getTime()
-    const oneYear = 365 * 24 * 60 * 60 * 1000
-    expect(expires).toBeGreaterThan(before + oneYear - 10000)
-    expect(expires).toBeLessThan(before + oneYear + 10000)
-  })
-
-  it('adds entry to license-index', async () => {
-    await activateLicense(kv, 'cloud-abc', 'MYSPACE', 'cs_test_123', 'buyer@example.com')
-    const indexJson = store['license-index']
-    const index = JSON.parse(indexJson)
-    expect(index).toContainEqual({ cloudId: 'cloud-abc', spaceKey: 'MYSPACE' })
-  })
-
-  it('does not duplicate license-index entries on re-activation', async () => {
-    await activateLicense(kv, 'cloud-abc', 'MYSPACE', 'cs_test_123', 'buyer@example.com')
-    await activateLicense(kv, 'cloud-abc', 'MYSPACE', 'cs_test_456', 'buyer@example.com')
-    const index = JSON.parse(store['license-index'])
-    const matches = index.filter((e: any) => e.cloudId === 'cloud-abc' && e.spaceKey === 'MYSPACE')
-    expect(matches).toHaveLength(1)
-  })
-})
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import { onRequest, parseClientReference, realSpaceKey } from '../../functions/api/stripe-webhook'
+import { licenseKey } from '../../functions/api/space-license'
+import { enterpriseBundleCheckout } from '../../src/utils/paywall/enterpriseBundleCheckout'
 
 // The Payment Link purchase surface (useCustomerSuccessService.enterpriseBundleUrl)
 // stamps client_reference_id="<domain>__<spaceKey>" because Payment Links cannot
@@ -205,6 +130,53 @@ describe('onRequest — client_reference_id activation fallback (flow)', () => {
     expect(JSON.parse(kv.store['license:cloud-resolved:ENG'])).toMatchObject({ status: 'active' })
   })
 
+  it('activates a personal space under the key /api/space-status reads', async () => {
+    global.fetch = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ cloudId: 'cloud-resolved' }), { status: 200 })
+    ) as unknown as typeof fetch
+
+    const kv = makeKV()
+    const { clientReferenceId } = enterpriseBundleCheckout('example-tenant', '~712020abc', { surface: 'plan_usage' })
+    const request = await makeRequest({
+      id: 'cs_test_personal',
+      customer_email: 'buyer@example.com',
+      metadata: {},
+      client_reference_id: clientReferenceId,
+    })
+
+    const response = await onRequest({
+      request,
+      env: { STRIPE_WEBHOOK_SECRET: SECRET, SPACE_LICENSE_KV: kv as unknown as KVNamespace },
+    } as any)
+
+    expect(response.status).toBe(200)
+    expect(Object.keys(kv.store)).toContain(licenseKey('cloud-resolved', '~712020abc'))
+  })
+
+  it('activates a personal space with "." and "@" in its key from a server-created session', async () => {
+    global.fetch = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ cloudId: 'cloud-resolved' }), { status: 200 })
+    ) as unknown as typeof fetch
+
+    const kv = makeKV()
+    const spaceKey = '~first.last@example.com'
+    const { clientReferenceId } = enterpriseBundleCheckout('example-tenant', spaceKey, { surface: 'plan_usage' })
+    const request = await makeRequest({
+      id: 'cs_test_personal_session',
+      customer_email: 'buyer@example.com',
+      metadata: { clientDomain: 'example-tenant', bundleSpaceKey: spaceKey, source: 'bundle_checkout_session' },
+      client_reference_id: clientReferenceId,
+    })
+
+    const response = await onRequest({
+      request,
+      env: { STRIPE_WEBHOOK_SECRET: SECRET, SPACE_LICENSE_KV: kv as unknown as KVNamespace },
+    } as any)
+
+    expect(response.status).toBe(200)
+    expect(Object.keys(kv.store)).toContain(licenseKey('cloud-resolved', spaceKey))
+  })
+
   it('returns 500 (not 400) when tenant_info resolution fails, so Stripe retries the event', async () => {
     global.fetch = vi.fn().mockResolvedValue(new Response('not found', { status: 404 })) as unknown as typeof fetch
 
@@ -265,5 +237,27 @@ describe('onRequest — client_reference_id activation fallback (flow)', () => {
     const body = await response.json() as Record<string, unknown>
     expect(body.cloudId).toBe('cloud-from-metadata')
     expect(global.fetch).not.toHaveBeenCalled()
+  })
+})
+
+describe('realSpaceKey (server-created Checkout Session)', () => {
+  // The first argument is what parseClientReference returns.
+  const refKey = (spaceKey: string) =>
+    parseClientReference(enterpriseBundleCheckout('example-tenant', spaceKey, { surface: 'plan_usage' }).clientReferenceId)!.spaceKey
+
+  it.each(['~abc123', '~first.last@example.com', 'ENG'])('uses the real key %s when it matches the ref', (key) => {
+    expect(realSpaceKey(refKey(key), key)).toBe(key)
+  })
+
+  it('reads a leading "_" as "~" when the session has only the sanitised key', () => {
+    expect(realSpaceKey(refKey('~abc123'), '_abc123')).toBe('~abc123')
+  })
+
+  it('keeps the ref key when metadata is absent', () => {
+    expect(realSpaceKey('ENG', undefined)).toBe('ENG')
+  })
+
+  it('ignores metadata that does not match the ref', () => {
+    expect(realSpaceKey('ENG', 'OTHER')).toBe('ENG')
   })
 })

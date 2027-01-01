@@ -39,14 +39,17 @@ import { clientDeclaresUi, negotiateProtocolVersion, withTimeout } from '../mcpP
 import {
   MCP_SERVER_VERSION,
   SESSION_HEADER,
+  clientInfoFromMeta,
   clientInfoFromSessionId,
   clientInfoOf,
   countryOf,
   hashSessionId,
-  isInternalProbe,
+  internalProbeProps,
   isTimeout,
   sessionIdOf,
   type InternalProbeEnv,
+  type InternalProbeProps,
+  type McpClientInfo,
   type McpToolOutcome,
 } from '../mcpAnalytics';
 import { lastViewedSiteOf, siteFactsFor } from './siteFacts';
@@ -160,6 +163,7 @@ async function trackWrite(
   value: unknown,
   clientDomain: string | undefined,
   macroType: string | undefined,
+  probe: InternalProbeProps,
   guard: GuardrailDetail = {},
   quota?: WriteQuotaSnapshot,
 ): Promise<void> {
@@ -175,6 +179,7 @@ async function trackWrite(
         feature_area: 'agent_link',
         surface: 'backend',
         product_type: HEADLESS_PRODUCT_TYPE,
+        ...probe,
         cloud_id: cloudId,
         client_domain: clientDomain,
         macro_type: macroType,
@@ -293,13 +298,14 @@ async function trackInitialize(
         mcp_client_version: info.version,
         mcp_session_id: await hashSessionId(sessionId),
         server_version: MCP_SERVER_VERSION,
-        internal_probe: isInternalProbe(request, env),
+        ...internalProbeProps(request, env, info),
         country: countryOf(request),
         // The key the view events carry too, so a handshake and the view fetch
         // it led to (or did not) can be joined per host.
         oauth_client_id: clientId,
       },
       env.MIXPANEL_TOKEN,
+      env,
     ));
   } catch {
     // never fail a handshake for a metric
@@ -332,6 +338,7 @@ async function trackViewRead(
   store: GrantStore,
   token: McpTokenRecord,
   outcome: { ok: true } | { ok: false; reason: string; detail?: string },
+  probe: InternalProbeProps,
 ): Promise<void> {
   if (!env.MIXPANEL_TOKEN) return;
   try {
@@ -342,6 +349,7 @@ async function trackViewRead(
         feature_area: 'agent_link',
         surface: 'backend',
         product_type: HEADLESS_PRODUCT_TYPE,
+        ...probe,
         // Which host asked. Without it the 2026-09-29 failures could only be
         // attributed by lining their hour up against git history.
         oauth_client_id: token.clientId,
@@ -357,6 +365,7 @@ async function trackViewRead(
             }),
       },
       env.MIXPANEL_TOKEN,
+      env,
     ));
   } catch {
     // never fail a view for a metric
@@ -368,7 +377,7 @@ async function trackViewRead(
  * authorization can die (90 days idle, revoked at Atlassian, a rejected
  * rotation) and the only trace is their agent failing.
  */
-async function trackGrantEvent(env: HeadlessEnv, userId: string, event: GrantEvent): Promise<void> {
+async function trackGrantEvent(env: HeadlessEnv, userId: string, event: GrantEvent, probe: InternalProbeProps): Promise<void> {
   if (!env.MIXPANEL_TOKEN) return;
   await withTimeout(mixpanelTrack(
     {
@@ -377,6 +386,7 @@ async function trackGrantEvent(env: HeadlessEnv, userId: string, event: GrantEve
       feature_area: 'agent_link',
       surface: 'backend',
       product_type: HEADLESS_PRODUCT_TYPE,
+      ...probe,
       // Closed vocabularies only: the GrantFailure code, or the revoke reason.
       reason: event.type === 'revoked' ? event.reason : event.failure,
     },
@@ -397,6 +407,7 @@ async function trackWriteRefusal(
   failure: HeadlessToolError,
   clientDomain: string | undefined,
   args: unknown,
+  probe: InternalProbeProps,
 ): Promise<void> {
   if (!env.MIXPANEL_TOKEN) return;
   const event = WRITE_EVENT_BY_TOOL[tool];
@@ -410,6 +421,7 @@ async function trackWriteRefusal(
         feature_area: 'agent_link',
         surface: 'backend',
         product_type: HEADLESS_PRODUCT_TYPE,
+        ...probe,
         cloud_id: cloudId,
         client_domain: clientDomain,
         // The closed-vocabulary refusal code only — never the message, which
@@ -547,6 +559,7 @@ async function trackIdentityUnresolved(
   cloudId: string | undefined,
   clientDomain: string | undefined,
   identityFailure: string,
+  probe: InternalProbeProps,
 ): Promise<void> {
   if (!env.MIXPANEL_TOKEN) return;
   try {
@@ -558,6 +571,7 @@ async function trackIdentityUnresolved(
         surface: 'backend',
         product_type: HEADLESS_PRODUCT_TYPE,
         mcp_mode: 'headless',
+        ...probe,
         mcp_tool: tool,
         cloud_id: cloudId,
         client_domain: clientDomain,
@@ -652,6 +666,8 @@ async function trackToolCall(
     failureStep?: string;
     upstreamStatus?: number;
     identityFailure?: string;
+    /** The client this request named itself, for a call whose session names none. */
+    metaClient?: McpClientInfo;
     /** When the call arrived; the session clock. */
     atMs: number;
   },
@@ -667,6 +683,7 @@ async function trackToolCall(
   );
   if (sessionId && call.cloudId) await noteSite(env.DB as never, token.userId, sessionId, call.cloudId, nowMs);
   const client = clientInfoFromSessionId(sessionId);
+  const probe = internalProbeProps(request, env, client, call.metaClient);
   const hashedSession = sessionId ? await hashSessionId(sessionId) : undefined;
   const siteResolved = sessionId && call.cloudId ? claimSiteReport(env.DB as never, token.userId, sessionId) : Promise.resolve(false);
   await withTimeout(mixpanelTrack(
@@ -692,7 +709,7 @@ async function trackToolCall(
       mcp_session_source: source,
       environment_type: environmentOf(env),
       server_version: MCP_SERVER_VERSION,
-      internal_probe: isInternalProbe(request, env),
+      ...probe,
       country: countryOf(request),
       mcp_tool_outcome: call.outcome,
       error_code: call.errorCode,
@@ -714,6 +731,7 @@ async function trackToolCall(
       embedded_diagram_count: call.embeddedDiagramCount,
     },
     env.MIXPANEL_TOKEN,
+    env,
   ));
   // The session's site, once, when its initialize could not name one: the
   // tenant of a session is its _initialized's, else this event's.
@@ -736,11 +754,12 @@ async function trackToolCall(
         mcp_tool: call.tool,
         oauth_client_id: token.clientId,
         server_version: MCP_SERVER_VERSION,
-        internal_probe: isInternalProbe(request, env),
+        ...probe,
         environment_type: environmentOf(env),
         country: countryOf(request),
       },
       env.MIXPANEL_TOKEN,
+      env,
     ));
   }
 }
@@ -854,6 +873,10 @@ export async function handleHeadlessRpc(
     return new Response(null, { status: 202, headers: CORS });
   }
 
+  // View and write events name the client from the request alone; a tool call
+  // also has its stored session (trackToolCall). A label only, never a gate.
+  const metaClient = clientInfoFromMeta(body.params);
+  const probe = internalProbeProps(request, env, clientInfoFromSessionId(sessionIdOf(request)), metaClient);
   let reachableSites: readonly { cloudId: string; url: string }[] = [];
   const ctx: HeadlessContext = {
     store,
@@ -866,7 +889,7 @@ export async function handleHeadlessRpc(
     // through rather than the two namespaces keeps create_diagram's check in
     // one place (headlessGate.ts) instead of spread across the endpoint.
     gateEnv: env,
-    onGrantEvent: (event) => trackGrantEvent(env, auth.token.userId, event),
+    onGrantEvent: (event) => trackGrantEvent(env, auth.token.userId, event, probe),
     onSitesListed: (sites) => {
       reachableSites = sites;
     },
@@ -913,6 +936,7 @@ export async function handleHeadlessRpc(
         store,
         auth.token,
         read.ok ? { ok: true } : { ok: false, reason: read.reason, detail: read.detail },
+        probe,
       );
       if (!read.ok) {
         // 'unknown_uri' is the client's mistake; 'fetch_failed' is ours, and
@@ -966,11 +990,12 @@ export async function handleHeadlessRpc(
           clientDomain: clientDomainOf(reachableSites, params.arguments),
           ...extra,
           durationMs: Math.max(0, now() - startedMs),
+          metaClient,
           atMs: startedMs,
         }));
       if (!HEADLESS_TOOLS.some((t) => t.name === tool)) {
         // Never the client's string: an unknown name is free text.
-        await defer(trackToolCall(env, request, store, auth.token, { tool: 'unknown', outcome: 'unknown_tool', errorCode: 'unknown_tool', durationMs: 0, atMs: now() }));
+        await defer(trackToolCall(env, request, store, auth.token, { tool: 'unknown', outcome: 'unknown_tool', errorCode: 'unknown_tool', durationMs: 0, metaClient, atMs: now() }));
         return error(200, id, RPC_METHOD_NOT_FOUND, `Unknown tool: ${tool}`);
       }
       // Reads need diagram.read; the two write tools need diagram.write. A
@@ -1003,7 +1028,7 @@ export async function handleHeadlessRpc(
         if (needsWrite) await defer(
           recordWrite(env, tool, cloudId, value, now())
             .catch(() => undefined)
-            .then((quota) => trackWrite(env, tool, auth.token.userId, cloudId, value, clientDomain, macroType, guardrail, quota)),
+            .then((quota) => trackWrite(env, tool, auth.token.userId, cloudId, value, clientDomain, macroType, probe, guardrail, quota)),
         );
         await trackCall('success', undefined, undefined, {
           macroType,
@@ -1026,6 +1051,7 @@ export async function handleHeadlessRpc(
             e,
             clientDomainOf(reachableSites, params.arguments),
             params.arguments,
+            probe,
           );
           const upstream = upstreamFailureOf(e);
           if (upstream.identityFailure) {
@@ -1036,6 +1062,7 @@ export async function handleHeadlessRpc(
               cloudId,
               clientDomainOf(reachableSites, params.arguments),
               upstream.identityFailure,
+              probe,
             ));
           }
           await trackCall(outcomeOfToolError(e), e.code, e.code, {

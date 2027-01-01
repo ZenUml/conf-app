@@ -23,6 +23,8 @@ export const NotSyncedCreate: Story = { args: { status: { state: 'not_synced', o
 export const NotSyncedEdit: Story = { args: { status: { state: 'not_synced', operation: 'update' } } };
 export const Syncing: Story = { args: { status: { state: 'syncing', operation: 'create' } } };
 export const FailedNoPermission: Story = { args: { status: { state: 'failed', operation: 'create' } } };
+/** A Failed edit: others still see the last synced version, so no "only you". */
+export const FailedNoPermissionEdit: Story = { args: { status: { state: 'failed', operation: 'update' } } };
 export const Synced: Story = { args: { status: { state: null, operation: null } } };
 /** #1604: the page edit check answered "cannot update"; the kept copy stays, a click copies its source. */
 export const NoEditPermission: Story = { args: { status: { state: 'no_edit_permission', operation: 'update', source: 'Alice->Bob: hello' } } };

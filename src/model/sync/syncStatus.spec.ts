@@ -5,13 +5,18 @@ import { syncTooltip } from './syncStatus';
 describe('syncTooltip', () => {
   it.each([
     [{ state: 'syncing', operation: 'create' }, { icon: 'syncing', title: 'Syncing…' }],
-    [{ state: 'not_synced', operation: 'create' }, { icon: 'not-synced', title: 'Not synced yet', body: 'This diagram is saved in this browser. Will retry later.' }],
+    [{ state: 'not_synced', operation: 'create' }, { icon: 'not-synced', title: 'Not synced yet', body: 'Only you can see this diagram. It is saved in this browser. Will retry later.' }],
     [{ state: 'not_synced', operation: 'update' }, { icon: 'not-synced', title: 'Not synced yet', body: 'Your latest changes are saved in this browser. Will retry later.' }],
     // Review item 3: its own state, not "Will retry later" (only the author can resolve it).
     // Copy: Figma 03.09 C1 (owner decision 2026-12-06).
     [{ state: 'conflict', operation: 'update' }, { icon: 'not-synced', title: 'Newer version on Confluence', body: 'Someone published this diagram after your change. Open it to keep yours or theirs.' }],
     [{ state: 'conflict', operation: 'create' }, { icon: 'not-synced', title: 'Newer version on Confluence', body: 'Someone published this diagram after your change. Open it to keep yours or theirs.' }],
-    [{ state: 'failed', operation: 'create' }, { icon: 'not-synced', title: 'Not synced', body: 'You don\'t have the "Add attachments" permission in this space. Ask a space admin.' }],
+    [{ state: 'failed', operation: 'create' }, { icon: 'not-synced', title: 'Not synced', body: 'Only you can see this diagram. Ask a space admin for the "Add attachments" permission, then open this page again in this browser.' }],
+    // An edit that Failed: others still see the last synced version, so never "only you".
+    [{ state: 'failed', operation: 'update' }, { icon: 'not-synced', title: 'Not synced', body: 'You don\'t have the "Add attachments" permission in this space. Ask a space admin.' }],
+    // Unknown operation: do not claim "only you".
+    [{ state: 'failed', operation: null }, { icon: 'not-synced', title: 'Not synced', body: 'You don\'t have the "Add attachments" permission in this space. Ask a space admin.' }],
+    [{ state: 'not_synced', operation: null }, { icon: 'not-synced', title: 'Not synced yet', body: 'Your latest changes are saved in this browser. Will retry later.' }],
     [{ state: null, operation: null }, null],
     [{ state: 'synced', operation: 'create' }, null],
   ] as const)('%j', (status, expected) => {

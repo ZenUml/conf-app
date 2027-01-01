@@ -1,7 +1,8 @@
 // The author-visible sync state of the macro in this iframe (ADR-0013 5.6,
 // GLOSSARY "Sync state"). Set only from the author's own local copy, so other
 // viewers never see anyone's unsynced state (P4). Tooltips state the status
-// only; Failed (E1) alone names a cause and who can fix it.
+// and, for a new diagram, that only the author can see it; Failed (E1) alone
+// names a cause and who can fix it.
 import { reactive } from 'vue';
 import type { SyncState } from './backgroundSync';
 import type { LocalCopyOperation } from './localCopy';
@@ -37,9 +38,13 @@ export function localCopySource(body: Record<string, any> | null | undefined): s
 export const SYNC_COPY = {
   syncing: 'Syncing…',
   notSyncedTitle: 'Not synced yet',
-  notSyncedCreate: 'This diagram is saved in this browser. Will retry later.',
+  // A new diagram that is not on Confluence shows nothing to other people
+  // (ADR-0013 5.4), so the author is told. Only for operation `create`: after a
+  // failed edit they still see the last synced version.
+  notSyncedCreate: 'Only you can see this diagram. It is saved in this browser. Will retry later.',
   notSyncedEdit: 'Your latest changes are saved in this browser. Will retry later.',
   failedTitle: 'Not synced',
+  failedNoPermissionCreate: 'Only you can see this diagram. Ask a space admin for the "Add attachments" permission, then open this page again in this browser.',
   failedNoPermission: 'You don\'t have the "Add attachments" permission in this space. Ask a space admin.',
   // Figma 03.09 C1 and R2 (owner decision 2026-12-06).
   conflictTitle: 'Newer version on Confluence',
@@ -75,10 +80,14 @@ export function syncTooltip(status: SyncStatus): SyncTooltip | null {
       return {
         icon: 'not-synced',
         title: SYNC_COPY.notSyncedTitle,
-        body: status.operation === 'update' ? SYNC_COPY.notSyncedEdit : SYNC_COPY.notSyncedCreate,
+        body: status.operation === 'create' ? SYNC_COPY.notSyncedCreate : SYNC_COPY.notSyncedEdit,
       };
     case 'failed':
-      return { icon: 'not-synced', title: SYNC_COPY.failedTitle, body: SYNC_COPY.failedNoPermission };
+      return {
+        icon: 'not-synced',
+        title: SYNC_COPY.failedTitle,
+        body: status.operation === 'create' ? SYNC_COPY.failedNoPermissionCreate : SYNC_COPY.failedNoPermission,
+      };
     case 'no_edit_permission':
       return { icon: 'not-synced', title: SYNC_COPY.noEditPermissionTitle, body: SYNC_COPY.noEditPermission, action: 'copy-source' };
     default:

@@ -98,13 +98,15 @@ so launchd does not end it with the sync job:
 
 | When | Record |
 |---|---|
-| Every reading | one line in `readings-DAY.jsonl`: used bytes of each APFS volume, swap, local snapshot count. `writers.json` is replaced with the bytes each process has written so far |
+| Every reading | one line in `readings-DAY.jsonl`: used bytes of each APFS volume, swap, local snapshot count, and the two capacities of the Data volume that macOS reports as available (important usage, opportunistic usage), and the cumulative CPU seconds of the `mds` and `mds_stores` processes, summed by name (a sum can fall when a process restarts). Each is `null` when not read. `writers.json` is replaced with the bytes each process has written so far |
 | Every hour | light: the big databases, `/private/tmp`, `/private/var/folders` |
 | Every 6 hours | full: light plus each folder in `~/Library/Caches` (protected ones not read, under 50 MB merged), agent folders, the system diagnostics logs, Application Support and Orca worktrees (recently changed first) |
 | Two readings in a row differ by 1 GB or more | scene at once (volume free space, swap, local snapshot count, process names as the kernel holds them, the 20 processes that wrote most since the reading before, deleted files of 50 MB or more still held open, database sizes), then light, then full unless a full record for a change was made in the last 30 minutes |
 
-The scene is noted even while another record is being made. A process that starts and ends between two
-readings is not seen. Processes of other users are counted, not read (no sudo). Records hold paths, sizes, times, volume names and process names only, stay on the Mac in
+The scene is noted even while another record is being made. The top-writers ranking only includes processes
+still running at the reading: a program that wrote and then exited during a drop is absent, even if it
+started long before. Processes of other users are counted, not read (no sudo). Records hold paths, sizes,
+times, volume names and process names only, stay on the Mac in
 `~/.local/share/remarkable-board/disk-records/` and are removed after 7 days. Anything it could not read
 completely is `incomplete`, never 0. The sync script itself lives
 only on the Mac.

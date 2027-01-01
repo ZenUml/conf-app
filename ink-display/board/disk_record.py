@@ -5,13 +5,15 @@ The Mac sync starts it after each reading has been sent: `disk_record.py --free 
 It writes a light record every hour (the big databases, /private/tmp, /private/var/folders) and a full one
 (also caches, agent folders, Application Support, Orca worktrees, recently changed ones first) every 6 hours.
 Every reading also adds one line to readings-DAY.jsonl (used bytes of each APFS volume, swap, local snapshot
-count) and replaces writers.json (bytes each readable process has written so far, numbers only). When two
-readings in a row differ by 1 GB or more it notes the scene at once (the same figures, volume free space,
-process names, the 20 processes that wrote most since the reading before, deleted files still held open,
-database sizes), then writes a light record and, unless one was made for a change in the last 30
-minutes, the full one. A process that starts and ends between two readings is not seen, and processes of other
-users are only counted. It reads only and cleans nothing but its own files older than 7 days. A record holds paths, sizes, times, volume names and process
-names: never arguments, file contents or environment values. Records stay on the Mac.
+count, the bytes of the data volume macOS says are available for important and for opportunistic use, and
+the CPU time the mds and mds_stores processes have used so far) and replaces writers.json (bytes each
+readable process has written so far, numbers only). When two readings in a row differ by 1 GB or more it notes the scene at once (the same figures, volume free space, process names, the
+20 processes that wrote most since the reading before, deleted files still held open, database sizes), then
+writes a light record and, unless one was made for a change in the last 30 minutes, the full one. The writers
+are ranked from the processes still running at the reading, so one that exited before it is not seen, however
+long before the change it started. Processes of other users are only counted. It reads only and cleans nothing
+but its own files older than 7 days. A record holds paths, sizes, times, volume names and process names: never
+arguments, file contents or environment values. Records stay on the Mac.
 
 A size that could not be read completely is "incomplete" with a lower bound where there is one, never 0.
 Sizes are allocated blocks, so APFS clones count more than once: they are not what deleting would free.
@@ -49,6 +51,10 @@ TARGET_SECONDS = 120  # one folder
 TOTAL_SECONDS = 900  # one record
 ITEM_SECONDS = 6  # one item of a reading or a scene; a subprocess inside it has 5
 COLLECT_SECONDS = 4  # one pass over all processes
+CAPACITY_SECONDS = 1  # one capacity of the data volume; 5 to 16 ms when measured
+DATA_VOLUME = "/System/Volumes/Data"
+CAPACITY_KEYS = {"data_available_important_bytes": "kCFURLVolumeAvailableCapacityForImportantUsageKey",
+                 "data_available_opportunistic_bytes": "kCFURLVolumeAvailableCapacityForOpportunisticUsageKey"}
 RANK_SECONDS = 30  # finding which worktrees changed last
 TOP_WRITERS = 20
 OPEN_MIN = 50_000_000  # a deleted file still open is listed from this size
@@ -401,7 +407,54 @@ def snapshot_count():
     return None if text is None else sum(line.startswith("com.apple.") for line in text.splitlines())
 
 
-def bounded(function):
+def volume_capacity(constant, volume=DATA_VOLUME):
+    """Bytes macOS says it could make available on the volume for the use the CoreFoundation key names, or None.
+    Asks for a property of the volume only: no sudo and no permission prompt."""
+    core = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+    pointer = ctypes.c_void_p
+    core.CFURLCreateFromFileSystemRepresentation.restype = pointer
+    core.CFURLCreateFromFileSystemRepresentation.argtypes = (pointer, ctypes.c_char_p, ctypes.c_long, ctypes.c_ubyte)
+    core.CFURLCopyResourcePropertyForKey.restype = ctypes.c_ubyte
+    core.CFURLCopyResourcePropertyForKey.argtypes = (pointer, pointer, ctypes.POINTER(pointer), pointer)
+    core.CFNumberGetValue.restype = ctypes.c_ubyte
+    core.CFNumberGetValue.argtypes = (pointer, ctypes.c_long, ctypes.POINTER(ctypes.c_int64))
+    core.CFRelease.restype = None
+    core.CFRelease.argtypes = (pointer,)
+    path = os.fsencode(volume)
+    url = core.CFURLCreateFromFileSystemRepresentation(None, path, len(path), 1)
+    if not url:
+        return None
+    value, number = pointer(), ctypes.c_int64()
+    try:
+        key = pointer.in_dll(core, constant)
+        if not core.CFURLCopyResourcePropertyForKey(url, key, ctypes.byref(value), None) or not value:
+            return None
+        # 4 is kCFNumberSInt64Type
+        return number.value if core.CFNumberGetValue(value, 4, ctypes.byref(number)) else None
+    finally:
+        if value:
+            core.CFRelease(value)
+        core.CFRelease(url)
+
+
+def mds_cpu_seconds():
+    """CPU time used so far by the Spotlight processes, summed by name, or None. /bin/ps also shows it for
+    processes of root; no argument is asked for."""
+    text = output("/bin/ps", "-A", "-o", "time=,ucomm=")
+    if text is None:
+        return None
+    found = {}
+    for line in text.splitlines():
+        fields = line.split(None, 1)
+        if len(fields) == 2 and fields[1].strip() in ("mds", "mds_stores"):
+            seconds = 0.0
+            for part in fields[0].split(":"):  # minutes:seconds
+                seconds = seconds * 60 + float(part)
+            found[fields[1].strip()] = round(found.get(fields[1].strip(), 0) + seconds, 2)
+    return found
+
+
+def bounded(function, seconds=None):
     """function(), or None when it fails or does not return in time. A call that hangs is left behind on its
     thread, which ends with the process."""
     found = []
@@ -414,14 +467,17 @@ def bounded(function):
 
     thread = threading.Thread(target=call, daemon=True)
     thread.start()
-    thread.join(ITEM_SECONDS)
+    thread.join(ITEM_SECONDS if seconds is None else seconds)
     return found[0] if found else None
 
 
 def baseline_facts():
     """What is kept for every reading, so that a later change has something to be compared with."""
-    return {"apfs_volumes": bounded(apfs_volumes), "swap_bytes": bounded(swap_usage),
-            "local_snapshots": bounded(snapshot_count)}
+    capacities = {name: bounded(lambda constant=constant: volume_capacity(constant), CAPACITY_SECONDS)
+                  for name, constant in CAPACITY_KEYS.items()}
+    spotlight = bounded(mds_cpu_seconds) or {}
+    return dict(capacities, mds_cpu_seconds=spotlight.get("mds"), mds_stores_cpu_seconds=spotlight.get("mds_stores"), apfs_volumes=bounded(apfs_volumes), swap_bytes=bounded(swap_usage),
+                local_snapshots=bounded(snapshot_count))
 
 
 def libproc():

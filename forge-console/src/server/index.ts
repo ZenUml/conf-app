@@ -4,8 +4,9 @@ import { execSync } from 'child_process'
 import { configRoutes } from './routes/config.routes.js'
 import { forgeRoutes } from './routes/forge.routes.js'
 import { tunnelRoutes } from './routes/tunnel.routes.js'
+import { LISTEN_OPTIONS } from './listen.js'
 
-const PORT = 3456
+const PORT = LISTEN_OPTIONS.port
 
 // Kill any process using our port
 function killProcessOnPort(port: number): void {
@@ -45,7 +46,7 @@ fastify.get('/api/health', async () => {
 // Start server
 const start = async () => {
   try {
-    await fastify.listen({ port: PORT, host: '0.0.0.0' })
+    await fastify.listen(LISTEN_OPTIONS)
     console.log('\n')
     console.log('='.repeat(50))
     console.log('  Forge Console Server')

@@ -561,6 +561,7 @@ describe('ApWrapper2', () => {
       expect(trackEvent).toHaveBeenCalledWith('77', 'load_custom_content_v2_missing', 'warning', {
         load_status: 'not_found',
         error_class: 'structured',
+        instance_nonce: expect.any(String),
         http_status: 404,
         error_code: 'NOT_FOUND',
       });
@@ -582,6 +583,7 @@ describe('ApWrapper2', () => {
         expect(trackEvent).toHaveBeenCalledWith('80', 'load_custom_content_v2_missing', 'warning', {
           load_status: 'not_found',
           error_class: 'structured',
+          instance_nonce: expect.any(String),
           http_status: 404,
           error_code: 'NOT_FOUND',
           page_id: '4242',
@@ -615,6 +617,7 @@ describe('ApWrapper2', () => {
       expect(trackEvent).toHaveBeenCalledWith('78', 'load_custom_content_v2_missing', 'warning', {
         load_status: 'other_error',
         error_class: 'structured',
+        instance_nonce: expect.any(String),
         http_status: 403,
         error_code: 'PERMISSION_DENIED',
       });
@@ -628,6 +631,7 @@ describe('ApWrapper2', () => {
       expect(trackEvent).toHaveBeenCalledWith('79', 'load_custom_content_v2_missing', 'warning', {
         load_status: 'other_error',
         error_class: 'malformed',
+        instance_nonce: expect.any(String),
       });
     });
   });
@@ -812,6 +816,23 @@ describe('ApWrapper2', () => {
         body: { raw: { value: JSON.stringify({ code: 'B.method', diagramType: 'sequence' }) } },
       };
     }
+
+    // 404 investigation: a 404 that does not persist. The page has no sibling, so
+    // "no candidate" is remembered, but the next load must still ask by id.
+    it('serves the diagram on the next load when a 404 did not persist', async () => {
+      vi.mocked(forgeRequest)
+        .mockResolvedValueOnce({ errors: [{ status: 404, code: 'NOT_FOUND' }] })
+        .mockResolvedValueOnce({ results: [] })
+        .mockResolvedValueOnce({ results: [] })
+        .mockResolvedValueOnce(happyCustomContent('123'));
+
+      const first = await wrapper.loadCustomContentWithOrphanRecovery(pageId, '123');
+      const second = await wrapper.loadCustomContentWithOrphanRecovery(pageId, '123');
+
+      expect(first.customContent).toBeUndefined();
+      expect(first.directFetchStatus).toBe('not_found');
+      expect(second.customContent?.id).toBe('123');
+    });
 
     it('returns the requested CC directly on happy path (no recovery)', async () => {
       vi.mocked(forgeRequest).mockResolvedValueOnce(happyCustomContent('123'));

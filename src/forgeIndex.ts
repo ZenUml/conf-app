@@ -993,7 +993,13 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
   // read, for any reason, leaves the load where it was.
   if (!doc && customContentId && recoveryPageId) {
     const { fetchSnapshot, snapshotToDiagram } = await import('@/model/SnapshotAttachment');
-    const snapshot = await fetchSnapshot(String(recoveryPageId), String(customContentId)).catch(() => undefined);
+    let snapshotReadFailed = false;
+    const snapshot = await fetchSnapshot(String(recoveryPageId), String(customContentId)).catch(() => {
+      snapshotReadFailed = true;
+      return undefined;
+    });
+    // For load_failed_shown; dropped below if a recovery restores the diagram.
+    if (ccLoadError) ccLoadError.snapshotLookup = snapshotReadFailed ? 'read_failed' : 'none';
     if (snapshot) {
       const restored = snapshotToDiagram(snapshot);
       if (restored.diagramType !== DiagramType.Unknown) {

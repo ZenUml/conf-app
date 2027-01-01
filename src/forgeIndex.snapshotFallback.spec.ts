@@ -102,6 +102,10 @@ async function openPage(lookup: () => unknown, download?: unknown) {
   return h.mountRoot.mock.calls[0][0];
 }
 
+// The mounted doc's load error also names the snapshot result, for analytics.
+const withoutSnapshotLookup = ({ loadError: { snapshotLookup, ...loadError }, ...doc }: any) =>
+  ({ doc: { ...doc, loadError }, snapshotLookup });
+
 describe('viewer: the saved diagram cannot be read', { timeout: 30_000 }, () => {
   beforeEach(() => {
     localStorage.clear();
@@ -130,13 +134,17 @@ describe('viewer: the saved diagram cannot be read', { timeout: 30_000 }, () => 
     ['500 html', () => answer(500, '<html></html>', 'text/html')],
     ['a network error', () => { throw new Error('Failed to fetch'); }],
   ])('still mounts, as with no snapshot, when the lookup gives %s', async (_name, lookup) => {
-    const none = await openPage(() => answer(200, '{"results":[]}'));
-    expect(await openPage(lookup)).toEqual(none);
+    const none = withoutSnapshotLookup(await openPage(() => answer(200, '{"results":[]}')));
+    const failed = withoutSnapshotLookup(await openPage(lookup));
+    expect(failed.doc).toEqual(none.doc);
+    expect([none.snapshotLookup, failed.snapshotLookup]).toEqual(['none', 'read_failed']);
   });
 
   it.each([429, 500])('still mounts, as with no snapshot, when the download gives %s', async (status) => {
-    const none = await openPage(() => answer(200, '{"results":[]}'));
+    const none = withoutSnapshotLookup(await openPage(() => answer(200, '{"results":[]}')));
     const found = () => answer(200, '{"results":[{"id":"att-1","downloadLink":"/download/1"}]}');
-    expect(await openPage(found, answer(status, '{}'))).toEqual(none);
+    const failed = withoutSnapshotLookup(await openPage(found, answer(status, '{}')));
+    expect(failed.doc).toEqual(none.doc);
+    expect([none.snapshotLookup, failed.snapshotLookup]).toEqual(['none', 'read_failed']);
   });
 });

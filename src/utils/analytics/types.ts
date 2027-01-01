@@ -2032,6 +2032,10 @@ export type AnalyticsProperties = {
   // Viewer (src/components/Viewer/GenericViewer.vue).
   /** load_failed_shown: the failed load had a custom content id or not. */
   state?: 'with_id' | 'no_id';
+  /** load_failed_shown: values in docs/analytics/events-catalog.md. */
+  snapshot_lookup?: 'none' | 'read_failed' | 'not_applicable';
+  probe_outcome?: 'not_run' | 'no_sibling' | 'lookup_failed' | 'lookup_truncated' | 'multiple_siblings' | 'sibling_unreadable';
+  had_cached_copy?: boolean;
   /**
    * Diagnostic bundle and PNG attachment upload: same value as `macro_type`,
    * sent beside it during the dual-write window.

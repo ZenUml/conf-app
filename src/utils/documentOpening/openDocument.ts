@@ -13,6 +13,7 @@ export async function openDocument(opts: OpenDocumentOptions): Promise<OpenOutco
   let recoveredFromOrphan = false;
   let directFetchStatus: 'ok' | 'not_found' | 'other_error' | undefined;
   let attribution = null;
+  let probeResult;
 
   if (resolved?.contentId) {
     const { contentId } = resolved;
@@ -23,6 +24,7 @@ export async function openDocument(opts: OpenDocumentOptions): Promise<OpenOutco
     doc = loaded.customContent?.value;
     attribution = attributionFromCustomContent(loaded.customContent);
     directFetchStatus = loaded.directFetchStatus;
+    probeResult = loaded.probeResult;
 
     if (loaded.recoveredFromOrphanId && doc) {
       doc.recoveredFromOrphan = true;
@@ -68,6 +70,7 @@ export async function openDocument(opts: OpenDocumentOptions): Promise<OpenOutco
         kind: 'not_found',
         customContentId: resolved?.contentId,
         indeterminate: directFetchStatus === 'other_error',
+        ...(probeResult && { probeResult }),
       },
     };
   }

@@ -1,4 +1,5 @@
 import {trackEvent, addonKey, connectKeyOverride} from '@/utils/window';
+import { getRenderIdentity } from '@/utils/analytics/renderIdentity';
 import { ERROR_MESSAGE_MAX, errorMessage } from '@/lib/errors.js';
 import { httpStatusProp } from '@/utils/analytics/legacyErrorProps';
 import time from '@/utils/timer';
@@ -811,7 +812,7 @@ export default class ApWrapper2 {
         error_class: 'structured',
         http_status: httpStatus,
         error_code: errorCode,
-        ...this.hostPageTelemetry(),
+        ...this.missingContentTelemetry(),
       });
       return {
         customContent: undefined,
@@ -827,7 +828,7 @@ export default class ApWrapper2 {
       trackEvent(String(id), 'load_custom_content_v2_missing', 'warning', {
         load_status: 'other_error',
         error_class: 'malformed',
-        ...this.hostPageTelemetry(),
+        ...this.missingContentTelemetry(),
       });
       return {
         customContent: undefined,
@@ -844,12 +845,14 @@ export default class ApWrapper2 {
     };
   }
 
-  // The page the macro is rendered on, for load_custom_content_v2_missing.
+  // For load_custom_content_v2_missing: the iframe that asked, so the event
+  // joins its load_failed_shown, and the page the macro is rendered on.
   // Read synchronously from the Forge context (no extra request on a failure
   // path); omitted when the context has no usable page id (e.g. a draft).
-  private hostPageTelemetry(): { page_id?: string } {
+  private missingContentTelemetry(): { instance_nonce: string; page_id?: string } {
     const pageId = forgeGlobal.forgeContext?.extension?.content?.id ?? this.currentPageId;
-    return isUsablePageId(pageId) ? { page_id: String(pageId) } : {};
+    const { instance_nonce } = getRenderIdentity();
+    return isUsablePageId(pageId) ? { instance_nonce, page_id: String(pageId) } : { instance_nonce };
   }
 
   private async parseCustomContentByIdV2Response(id: string, customContent: any, opts?: LoadCustomContentOpts): Promise<ICustomContentV2 | undefined> {
@@ -870,7 +873,7 @@ export default class ApWrapper2 {
         load_status: status,
         error_class: structured ? 'structured' : 'malformed',
         ...(structured ? { http_status: httpStatus, error_code: errorCode } : {}),
-        ...this.hostPageTelemetry(),
+        ...this.missingContentTelemetry(),
       });
       return undefined;
     }

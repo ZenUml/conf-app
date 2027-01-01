@@ -1,3 +1,5 @@
+import { getRenderIdentity } from '@/utils/analytics/renderIdentity'
+import { putCachedContent, _resetForTesting as clearContentCache } from '@/utils/renderCache/contentCacheStore'
 import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { computed, h, markRaw, reactive, ref } from 'vue'
 import { headerComments } from '@/features/diagramComments/headerEntry'
@@ -3211,18 +3213,109 @@ describe('GenericViewer (chrome-less)', () => {
       }
     }
 
+    // #1786 offered no retry on a 404. Production showed the same reader, page
+    // and diagram served, then 404, then served again (2027-01-01), so a 404
+    // now has a secondary "Try again". The words are unchanged.
     it.each([
       ['signed-in reader', 'reader-1', 'Ask the author of this page to check it.'],
       ['anonymous reader', undefined, 'Log in to Confluence, then open this page again.'],
-    ])('tells a %s where the diagram may be, with no retry, on a 404', async (_who, accountId, action) => {
+    ])('tells a %s where the diagram may be, with a secondary retry, on a 404', async (_who, accountId, action) => {
       store.state.viewerLoadState = 'failed_with_source'
       store.state.loadError = { directFetchStatus: 'not_found', httpStatus: 404 }
       const wrapper = await mountSignedIn(accountId)
       expect(wrapper.text()).toContain('This diagram may be stored on another page or site.')
       expect(wrapper.text()).toContain(action)
       expect(wrapper.text()).not.toContain('permission')
+      const buttons = wrapper.findAll('.viewer-lf-actions button')
+      expect(buttons.map(b => [b.text(), b.classes()[0]])).toEqual([
+        ['Contact support', 'viewer-lf-btn-primary'],
+        ['Try again', 'viewer-lf-btn-secondary'],
+      ])
+    })
+
+    // The 2027-01-01 reproduction: the reader can ask again, and asking reloads.
+    it('still lets a signed-in reader ask again after a 404', async () => {
+      vi.mocked(reloadViewer).mockClear()
+      store.state.viewerLoadState = 'failed_with_source'
+      store.state.loadError = { directFetchStatus: 'not_found', httpStatus: 404 }
+      const wrapper = await mountSignedIn('reader-1')
+      await wrapper.find('[data-testid="load-failed-retry"]').trigger('click')
+      await flushPromises()
+      expect(reloadViewer).toHaveBeenCalledOnce()
+    })
+
+    it('offers no retry on a 403', async () => {
+      store.state.viewerLoadState = 'failed_with_source'
+      store.state.loadError = { directFetchStatus: 'other_error', httpStatus: 403 }
+      const wrapper = await mountSignedIn('reader-1')
       expect(wrapper.find('[data-testid="load-failed-retry"]').exists()).toBe(false)
-      expect(wrapper.find('[data-testid="load-failed-support-link"]').exists()).toBe(true)
+    })
+
+    it('does not retry a 404 by itself', async () => {
+      store.state.viewerLoadState = 'failed_with_source'
+      store.state.loadError = { directFetchStatus: 'not_found', httpStatus: 404 }
+      vi.mocked(reloadViewer).mockClear()
+      await mountSignedIn('reader-1')
+      expect(reloadViewer).not.toHaveBeenCalled()
+    })
+
+    describe('load_failed_shown context', () => {
+      async function shownProps() {
+        const windowMod = await import('@/utils/window')
+        const trackSpy = vi.spyOn(windowMod, 'trackEvent')
+        trackSpy.mockClear()
+        store.state.viewerLoadState = 'failed_with_source'
+        const wrapper = mountViewer()
+        await flushPromises()
+        const calls = trackSpy.mock.calls.filter(c => c[0] === 'load_failed_shown')
+        wrapper.unmount()
+        expect(calls).toHaveLength(1)
+        return calls[0][3] as Record<string, unknown>
+      }
+
+      it('says where it showed, what the fallbacks found, and which iframe it was', async () => {
+        store.state.loadError = { httpStatus: 404, snapshotLookup: 'read_failed', probeOutcome: 'multiple_siblings' }
+        expect(await shownProps()).toEqual(expect.objectContaining({
+          surface: 'viewer',
+          snapshot_lookup: 'read_failed',
+          probe_outcome: 'multiple_siblings',
+          had_cached_copy: false,
+          instance_nonce: getRenderIdentity().instance_nonce,
+        }))
+      })
+
+      it('says when no fallback ran and when this browser held a copy', async () => {
+        putCachedContent('content-123', '{"code":"A->B: hi"}')
+        try {
+          store.state.loadError = null
+          expect(await shownProps()).toEqual(expect.objectContaining({
+            snapshot_lookup: 'not_applicable',
+            probe_outcome: 'not_run',
+            had_cached_copy: true,
+          }))
+        } finally {
+          clearContentCache()
+        }
+      })
+
+      it.each([
+        ['fullscreen', 'zenuml-sequence-macro-lite', 'fullscreen'],
+        ['modal', 'zenuml-byline-diagrams', 'fullscreen'],
+        ['modal', 'zenuml-sequence-macro-lite', 'viewer'],
+      ])('reports surface %s for %s opened as %s', async (surface, moduleKey, macroMode) => {
+        const previous = forgeRuntime.forgeContext
+        forgeRuntime.forgeContext = {
+          ...window.forgeGlobal!.forgeContext, moduleKey, extension: { modal: { macroMode } },
+        } as any
+        const previousWindow = window.forgeGlobal!.forgeContext
+        window.forgeGlobal!.forgeContext = forgeRuntime.forgeContext as any
+        try {
+          expect((await shownProps()).surface).toBe(surface)
+        } finally {
+          forgeRuntime.forgeContext = previous
+          window.forgeGlobal!.forgeContext = previousWindow
+        }
+      })
     })
 
     it('keeps Try again when the reader is rate limited', async () => {

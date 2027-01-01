@@ -897,9 +897,26 @@ The terminal outcome is one of: `macro_viewed` with `layout_wait_ms` (the layout
 
 ---
 
+### `load_failed_shown`
+
+**Trigger:** The load-failed recovery panel appears. Fired once per viewer in `GenericViewer.vue`'s `viewerLoadState` watcher. Unsampled; `event_label` is `load_failed_generic`.
+
+| Property | Notes |
+|---|---|
+| `state` | `"with_id"` or `"no_id"` |
+| `content_id` | Custom content ID the viewer could not load |
+| `surface` | `"viewer"` (on the page), `"fullscreen"`, or `"modal"` (a dialog, including the byline one) |
+| `snapshot_lookup` | Page snapshot fallback: `"none"` (no usable snapshot), `"read_failed"`, or `"not_applicable"` (no fallback ran: Graph, OpenAPI, Embed, no content or page id) |
+| `probe_outcome` | Same-page sibling lookup after a 404: `"no_sibling"` (also a remembered miss), `"lookup_failed"`, `"lookup_truncated"`, `"multiple_siblings"`, `"sibling_unreadable"`, or `"not_run"` |
+| `had_cached_copy` | This browser held a cached copy of the content ID when the panel appeared |
+| `instance_nonce` | Random per-iframe ID, also on `load_custom_content_v2_missing` and `macro_viewed`; join on it |
+| `direct_fetch_status`, `error_class`, `http_status`, `error_name`, `error_message` | The load error, when there is one |
+
+---
+
 ### `load_failed_retry_clicked`
 
-**Trigger:** User clicks "Try again" on the load-failed recovery panel. Fired in `GenericViewer.vue::retry`, before the reload it triggers.
+**Trigger:** User clicks "Try again" on the load-failed recovery panel (primary on a temporary failure, secondary on a 404). Fired in `GenericViewer.vue::retry`, before the reload it triggers.
 
 **Transport:** `sendBeacon`, via `trackAnalyticsEventBeforeUnload`. The retry is a `location.reload()`, which aborts an in-flight XHR — production recorded 1 `load_failed_retry_resolved` and **0** of this event on 2026-08-23 with the default transport. The reload also waits for the send, because the enrichment step is itself async.
 

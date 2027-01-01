@@ -35,9 +35,13 @@ class Recording(unittest.TestCase):
         self.tmp, self.var = self.root / "tmp", self.root / "var"
         self.tmp.mkdir()
         self.var.mkdir()
+        self.diagnostics = self.root / "diagnostics"
+        self.diagnostics.mkdir()
+        (self.diagnostics / "log").write_bytes(b"x" * 8192)
         patches = (mock.patch.object(disk_record, "TMP", self.tmp), mock.patch.object(disk_record, "VAR_FOLDERS", self.var),
-                   mock.patch.object(disk_record, "folders", lambda home: [(home / ".codex", False)]),
-                   mock.patch.object(disk_record, "machine", lambda: MACHINE))
+                   mock.patch.object(disk_record, "folders", lambda home: [home / ".codex", self.diagnostics]),
+                   mock.patch.object(disk_record, "machine", lambda: MACHINE),
+                   mock.patch.object(disk_record, "DIAGNOSTICS", self.diagnostics))
         for patch in patches:
             patch.start()
             self.addCleanup(patch.stop)
@@ -271,7 +275,7 @@ class Recording(unittest.TestCase):
         (self.home / "orca/workspaces").mkdir(parents=True)
         (self.home / "orca/workspaces/demo-repo").symlink_to(outside)
         (self.home / ".claude").symlink_to(outside)
-        with mock.patch.object(disk_record, "folders", lambda home: [(home / ".claude", False)]):
+        with mock.patch.object(disk_record, "folders", lambda home: [home / ".claude"]):
             (made,) = self.run_reading(80, 1000)
         link = {"status": "incomplete", "reasons": ["symlink"]}
         self.assertEqual(made["folders"][str(self.home / ".claude")], link)
@@ -300,9 +304,55 @@ class Recording(unittest.TestCase):
                 path = home / link
                 path.parent.mkdir(parents=True)
                 path.symlink_to(target)
-                self.assertEqual(dict(disk_record.application_support(home, time.monotonic() + 60)),
+                self.assertEqual(dict(disk_record.named_children(home / "Library/Application Support", time.monotonic() + 60)),
                                  {str(home / "Library/Application Support"):
                                   {"status": "incomplete", "reasons": ["symlink"]}})
+
+    def test_a_full_record_lists_each_cache(self):
+        caches = self.home / "Library/Caches"
+        for name in ("demo-big", "demo-small", "demo-tiny", "com.apple.demo", "CloudKit"):
+            (caches / name).mkdir(parents=True)
+        (caches / "demo-big/data").write_bytes(b"x" * 262144)
+        with mock.patch.object(disk_record, "SMALL", 65536):
+            (made,) = self.run_reading(80, 1000)
+        skipped = {"status": "incomplete", "reasons": ["protected-not-read"]}
+        listed = made["caches_children"]
+        self.assertEqual(sorted(listed), sorted([disk_record.SMALL_NAME, str(caches / "demo-big"),
+                                                 str(caches / "com.apple.demo"), str(caches / "CloudKit")]))
+        self.assertEqual((listed[str(caches / "com.apple.demo")], listed[str(caches / "CloudKit")]),
+                         (skipped, skipped))
+        self.assertEqual(listed[disk_record.SMALL_NAME]["entries"], 2)
+        total = made["folders"][str(caches)]
+        self.assertEqual((total["status"], total["reasons"]), ("incomplete", ["protected-not-read"]))
+        self.assertGreaterEqual(total["at_least_bytes"], 262144)
+
+    def test_missing_or_symlinked_caches_are_not_sized_as_zero(self):
+        caches = self.home / "Library/Caches"
+        (made,) = self.run_reading(80, 1000)
+        self.assertEqual((made["folders"][str(caches)], made["caches_children"]), ({"status": "missing"}, {}))
+        outside = self.root / "outside"
+        (outside / "demo").mkdir(parents=True)
+        caches.symlink_to(outside)
+        self.out = self.root / "out-linked"
+        (made,) = self.run_reading(80, 1000)
+        self.assertEqual((made["folders"][str(caches)], made["caches_children"]),
+                         ({"status": "incomplete", "reasons": ["symlink"]}, {}))
+
+    def test_a_full_record_holds_the_size_of_the_diagnostics_logs(self):
+        (made,) = self.run_reading(80, 1000)
+        found = made["folders"][str(self.diagnostics)]
+        self.assertEqual(found["status"], "ok")
+        self.assertGreaterEqual(found["bytes"], 8192)
+
+    @unittest.skipIf(os.geteuid() == 0, "root reads everything")
+    def test_unreadable_diagnostics_logs_are_incomplete_never_zero(self):
+        self.diagnostics.chmod(0)
+        self.addCleanup(self.diagnostics.chmod, 0o700)
+        (made,) = self.run_reading(80, 1000)
+        found = made["folders"][str(self.diagnostics)]
+        self.assertEqual((found["status"], found["reasons"]), ("incomplete", ["permission"]))
+        self.assertNotIn("bytes", found)
+        self.assertNotEqual(found.get("at_least_bytes"), 0)
 
     def test_timeout_is_incomplete_never_zero(self):
         walk = disk_record.Walk(time.monotonic() - 1)
@@ -349,6 +399,11 @@ class Recording(unittest.TestCase):
         (self.out / name(10)).mkdir()
         disk_record.clean(self.out, now)
         self.assertEqual(sorted(os.listdir(self.out)), sorted(kept + [name(10)]))
+
+
+class Folders(unittest.TestCase):
+    def test_the_diagnostics_logs_are_among_the_folders_of_a_full_record(self):
+        self.assertIn(Path("/private/var/db/diagnostics"), disk_record.folders(Path("/nonexistent")))
 
 
 class Machine(unittest.TestCase):

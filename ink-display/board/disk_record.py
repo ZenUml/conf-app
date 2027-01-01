@@ -42,6 +42,7 @@ TARGET_SECONDS = 120  # one folder
 TOTAL_SECONDS = 900  # one record
 TMP = Path("/private/tmp")
 VAR_FOLDERS = Path("/private/var/folders")
+DIAGNOSTICS = Path("/private/var/db/diagnostics")  # the unified log
 OUT = Path.home() / ".local/share/remarkable-board/disk-records"
 RECORD_NAME = re.compile(r"^diskrec-(\d{8}T\d{6})Z-(hourly|drop|rise)(-\d+)?\.json(\.tmp)?$")
 
@@ -61,8 +62,8 @@ def databases(home):
 
 
 def folders(home):
-    """(path, skip protected first-level names)"""
-    return [(home / "Library/Caches", True), (home / ".codex", False), (home / ".claude", False)]
+    """Folders a full record sizes as a whole."""
+    return [home / ".codex", home / ".claude", DIAGNOSTICS]
 
 
 class Walk:
@@ -85,7 +86,7 @@ class Walk:
         elif not isinstance(error, FileNotFoundError):  # a file removed while walking is not a gap
             self.failed += 1
 
-    def tree(self, path, skip_protected=False):
+    def tree(self, path):
         try:
             top = os.lstat(path)
         except OSError as error:
@@ -94,21 +95,18 @@ class Walk:
         self.add(top)
         if not stat.S_ISDIR(top.st_mode):
             return
-        stack = [(str(path), skip_protected)]
+        stack = [str(path)]
         while stack:
             if time.monotonic() >= self.deadline:
                 self.timed_out = True
                 return
-            folder, skip = stack.pop()
+            folder = stack.pop()
             try:
                 with os.scandir(folder) as entries:
                     for count, entry in enumerate(entries):
                         if count % 256 == 255 and time.monotonic() >= self.deadline:
                             self.timed_out = True
                             return
-                        if skip and protected(entry.name):
-                            self.denied += 1
-                            continue
                         try:
                             info = entry.stat(follow_symlinks=False)
                         except OSError as error:
@@ -116,7 +114,7 @@ class Walk:
                             continue
                         self.add(info)
                         if stat.S_ISDIR(info.st_mode) and info.st_dev == top.st_dev:
-                            stack.append((entry.path, False))
+                            stack.append(entry.path)
             except OSError as error:
                 self.error(error)
 
@@ -132,7 +130,7 @@ def result(walk):
     return found
 
 
-def measure(path, end, skip_protected=False, links=None):
+def measure(path, end, links=None):
     if time.monotonic() >= end:
         return {"status": "incomplete", "reasons": ["timeout"]}
     try:
@@ -144,15 +142,15 @@ def measure(path, end, skip_protected=False, links=None):
     except OSError:
         return {"status": "incomplete", "reasons": ["error"]}
     walk = Walk(min(end, time.monotonic() + TARGET_SECONDS), links)
-    walk.tree(path, skip_protected)
+    walk.tree(path)
     return result(walk)
 
 
-def measure_named(path, end, skip_protected=False):
+def measure_named(path, end):
     """A folder we name ourselves. A symlink there may lead anywhere, so it is reported and not followed."""
     if os.path.islink(path):
         return {"status": "incomplete", "reasons": ["symlink"]}
-    return measure(path, end, skip_protected)
+    return measure(path, end)
 
 
 def combine(results):
@@ -246,22 +244,35 @@ def var_folders(end):
     return combine(users.values()), merge_small(users), inside_t
 
 
-def application_support(home, end):
-    """Each first-level child of ~/Library/Application Support."""
-    root = home / "Library/Application Support"
+def named_children(root, end):
+    """Each first-level child of a folder in ~/Library. A protected one is named and not opened."""
     if os.path.islink(root) or os.path.islink(root.parent):
         yield str(root), {"status": "incomplete", "reasons": ["symlink"]}
         return
     try:
         names = sorted(os.listdir(root))
+    except FileNotFoundError:
+        yield str(root), {"status": "missing"}
+        return
     except OSError:
         yield str(root), {"status": "incomplete", "reasons": ["permission"]}
         return
+    links = set()  # a file hard-linked into two children counts once
     for name in names:
         if protected(name):
             yield str(root / name), {"status": "incomplete", "reasons": ["protected-not-read"]}
         else:
-            yield str(root / name), measure(root / name, end)
+            yield str(root / name), measure(root / name, end, links)
+
+
+def caches(home, end):
+    """(total, first-level children) of ~/Library/Caches, from one walk."""
+    root = home / "Library/Caches"
+    found = dict(named_children(root, end))
+    if str(root) in found:  # the folder itself could not be listed
+        return found[str(root)], {}
+    return combine(found.values()), merge_small({path: size for path, size in found.items()
+                                                 if size["status"] != "missing"})
 
 
 def worktrees(home, end):
@@ -385,10 +396,13 @@ def record(out, home, job, written=lambda: None):
     write(path, document)
     if job["tier"] == "full":
         end = clock + TOTAL_SECONDS
-        for folder, skip in folders(home):
-            document["folders"][str(folder)] = measure_named(folder, end, skip)
+        total, document["caches_children"] = caches(home, end)
+        document["folders"][str(home / "Library/Caches")] = total
+        write(path, document)
+        for folder in folders(home):
+            document["folders"][str(folder)] = measure_named(folder, end)
             write(path, document)
-        document["application_support"] = dict(application_support(home, end))
+        document["application_support"] = dict(named_children(home / "Library/Application Support", end))
         write(path, document)
         document["orca_workspaces"] = dict(worktrees(home, end))  # the slowest, so last
     document.update(complete=True, seconds=round(time.monotonic() - clock, 1))

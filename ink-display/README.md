@@ -99,7 +99,7 @@ so launchd does not end it with the sync job:
 | When | Record |
 |---|---|
 | Every hour | light: the big databases, `/private/tmp`, `/private/var/folders` |
-| Every 6 hours | full: light plus caches, agent folders, Application Support and Orca worktrees |
+| Every 6 hours | full: light plus each folder in `~/Library/Caches` (protected ones not read, under 50 MB merged), agent folders, the system diagnostics logs, Application Support and Orca worktrees |
 | Two readings in a row differ by 1 GB or more | scene at once (volume free space, swap, local snapshot count, process names as the kernel holds them (16 characters), database sizes), then light, then full unless a full record for a change was made in the last 30 minutes |
 
 The scene is noted even while another record is being made. A process that starts and ends between two

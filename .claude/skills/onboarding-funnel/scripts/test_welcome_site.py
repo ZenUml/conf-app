@@ -34,7 +34,7 @@ def six():
     return {w.PREFIX + f'acme-{i}': record() for i in range(6)}
 
 
-def evidence(now=NOW, site='newco'):
+def evidence(now=NOW, site='gamma'):
     return {'randomization_seed': 'a' * 64,
             'pilot_state': {'complete': True, 'uninstall_pause_clear': True, 'observed_at': now.isoformat()},
             'candidates': [{'site': site, 'installation_id': 'synthetic', 'installed_at': (now - timedelta(days=4)).isoformat(),
@@ -43,7 +43,7 @@ def evidence(now=NOW, site='newco'):
 
 
 def approval(now=NOW, **extra):
-    return {'approved_by': 'owner', 'reference': 'synthetic-1', 'approved_at': now.isoformat(), 'site': 'newco',
+    return {'approved_by': 'owner', 'reference': 'synthetic-1', 'approved_at': now.isoformat(), 'site': 'gamma',
             'action': 'open', 'arm': 'welcome', 'max_welcome_sites': 7, **extra}
 
 
@@ -58,7 +58,7 @@ class Open(unittest.TestCase):
         self.assertEqual(store.writes, 0)
         w.run(store, plan, NOW, apply=True)
         self.assertEqual(store.writes, 1)
-        self.assertEqual({k: v for k, v in store.values.items() if not k.endswith('newco')}, six())
+        self.assertEqual({k: v for k, v in store.values.items() if not k.endswith('gamma')}, six())
 
     def test_ceiling_is_seven_and_an_approval_cannot_raise_it(self):
         value = approval(); del value['max_welcome_sites']
@@ -92,7 +92,7 @@ class Open(unittest.TestCase):
 
     def test_never_overwrites_or_reassigns(self):
         with self.assertRaisesRegex(w.Refused, 'never reassign'):
-            w.plan_open(Memory({w.PREFIX + 'newco': record('control')}), evidence(), approval(), NOW)
+            w.plan_open(Memory({w.PREFIX + 'gamma': record('control')}), evidence(), approval(), NOW)
         store = Memory()
         plan = w.plan_open(store, evidence(), approval(), NOW)
         store.values[plan['key']] = record('control')
@@ -122,8 +122,8 @@ class Open(unittest.TestCase):
 
 class Close(unittest.TestCase):
     def test_closes_one_site_although_others_were_added_later(self):
-        store = Memory({**six(), w.PREFIX + 'newco': record(first_touch_waived_for='cloud-x')})
-        plan = w.plan_close(store, 'newco.atlassian.net', REQUEST, NOW)
+        store = Memory({**six(), w.PREFIX + 'gamma': record(first_touch_waived_for='cloud-x')})
+        plan = w.plan_close(store, 'gamma.atlassian.net', REQUEST, NOW)
         store.values[w.PREFIX + 'added-after-plan'] = record()
         others = {k: v for k, v in store.snapshot().items() if k != plan['key']}
         self.assertTrue(w.run(store, plan, NOW)['dry_run'])
@@ -134,25 +134,25 @@ class Close(unittest.TestCase):
         self.assertEqual({k: v for k, v in store.values.items() if k != plan['key']}, others)
 
     def test_refuses_missing_closed_changed_or_unknown(self):
-        key = w.PREFIX + 'newco'
+        key = w.PREFIX + 'gamma'
         with self.assertRaisesRegex(w.Refused, 'nothing to close'):
-            w.plan_close(Memory(), 'newco', REQUEST, NOW)
+            w.plan_close(Memory(), 'gamma', REQUEST, NOW)
         with self.assertRaisesRegex(w.Refused, 'already closed'):
-            w.plan_close(Memory({key: record()}), 'newco', REQUEST, NOW + timedelta(days=60))
+            w.plan_close(Memory({key: record()}), 'gamma', REQUEST, NOW + timedelta(days=60))
         with self.assertRaisesRegex(w.Refused, 'unrecognised'):
-            w.plan_close(Memory({key: record(surprise=1)}), 'newco', REQUEST, NOW)
+            w.plan_close(Memory({key: record(surprise=1)}), 'gamma', REQUEST, NOW)
         with self.assertRaisesRegex(w.Refused, 'missing reason'):
-            w.plan_close(Memory({key: record()}), 'newco', {'requested_by': 'a', 'reference': 'b'}, NOW)
+            w.plan_close(Memory({key: record()}), 'gamma', {'requested_by': 'a', 'reference': 'b'}, NOW)
         store = Memory({key: record()})
-        plan = w.plan_close(store, 'newco', REQUEST, NOW)
+        plan = w.plan_close(store, 'gamma', REQUEST, NOW)
         store.values[key] = record('control')
         with self.assertRaisesRegex(w.Refused, 'changed since'):
             w.run(store, plan, NOW, apply=True)
         self.assertEqual(store.writes, 0)
 
     def test_tampered_plan_and_unconfirmed_write(self):
-        store = Memory({w.PREFIX + 'newco': record()})
-        plan = w.plan_close(store, 'newco', REQUEST, NOW)
+        store = Memory({w.PREFIX + 'gamma': record()})
+        plan = w.plan_close(store, 'gamma', REQUEST, NOW)
         for after in ({**plan['after'], 'arm': 'control'}, record()):
             with self.assertRaises(w.Refused):
                 w.run(store, {**plan, 'after': after}, NOW, apply=True)
@@ -164,8 +164,8 @@ class Close(unittest.TestCase):
             w.run(store, plan, NOW, apply=True)
 
     def test_read_failure_writes_nothing(self):
-        store = Memory({w.PREFIX + 'newco': record()})
-        plan = w.plan_close(store, 'newco', REQUEST, NOW)
+        store = Memory({w.PREFIX + 'gamma': record()})
+        plan = w.plan_close(store, 'gamma', REQUEST, NOW)
         def broken(key): raise OSError('synthetic')
         store.get = broken
         with self.assertRaises(OSError):
@@ -178,9 +178,9 @@ class Cli(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             d = Path(directory)
             live = record() | {'expires_at': w.stamp(datetime.now(timezone.utc) + timedelta(days=5))}
-            (d / 'store.json').write_text(json.dumps({w.PREFIX + 'newco': live, 'unrelated': 'kept'}))
+            (d / 'store.json').write_text(json.dumps({w.PREFIX + 'gamma': live, 'unrelated': 'kept'}))
             (d / 'request.json').write_text(json.dumps(REQUEST))
-            (d / 'site').write_text('newco')
+            (d / 'site').write_text('gamma')
             def cli(*args):
                 with contextlib.redirect_stdout(io.StringIO()):
                     w.main([*args, '--simulated-store', str(d / 'store.json')])
@@ -192,7 +192,7 @@ class Cli(unittest.TestCase):
             cli(*run, '--apply')
             after = json.loads((d / 'store.json').read_text())
             self.assertEqual(after['unrelated'], 'kept')
-            self.assertLessEqual(w.instant(after[w.PREFIX + 'newco']['expires_at']), datetime.now(timezone.utc))
+            self.assertLessEqual(w.instant(after[w.PREFIX + 'gamma']['expires_at']), datetime.now(timezone.utc))
             with self.assertRaises(SystemExit):
                 cli(*run, '--apply')
 

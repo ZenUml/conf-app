@@ -8,9 +8,9 @@ import { MAX_NEW, syncRiskHints } from "./riskHint";
 const NOW = new Date("2027-01-10T23:00:00Z");
 const SINCE = "2027-01-01";
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-const KEY = (n: number) => `insert-hint:site:site-${n}`;
+const KEY = (n: number) => `insert-hint:site:example-${n}`;
 const row = (n: number, o: object = {}) => ({
-  cloudId: id(n), cloudSiteHostname: `site-${n}.atlassian.net`, status: "inactive", maintenanceEndDate: "2027-01-05", ...o,
+  cloudId: id(n), cloudSiteHostname: `example-${n}.atlassian.net`, status: "inactive", maintenanceEndDate: "2027-01-05", ...o,
 });
 
 class MockKV {
@@ -97,8 +97,8 @@ describe("syncRiskHints", () => {
 
   it("skips internal, bug-bounty and paywall programme sites, a welcome pilot site and a host it cannot use", async () => {
     const kv = new MockKV();
-    kv.store.set("CUSTOMER_SUCCESS_SERVICE", JSON.stringify({ "site-3": true }));
-    kv.store.set("welcome:pilot:v1:site-4", "{}");
+    kv.store.set("CUSTOMER_SUCCESS_SERVICE", JSON.stringify({ "example-3": true }));
+    kv.store.set("welcome:pilot:v1:example-4", "{}");
     const rows = [row(1, { cloudSiteHostname: "zenuml-x.atlassian.net" }), row(2, { cloudSiteHostname: "example-bugbounty.atlassian.net" }),
       row(3), row(4), row(5, { cloudSiteHostname: "wiki.example.com" }), row(6, { cloudSiteHostname: undefined })];
     expect((await sync(kv, rows)).skipped).toEqual({ beforeSince: 0, internal: 2, control: 0, paywall: 1, welcomePilot: 1, badHost: 2, badRecord: 0 });
@@ -134,7 +134,7 @@ describe("syncRiskHints", () => {
   it("does not become a new install when Diagramly is installed later", async () => {
     const kv = new MockKV();
     await sync(kv, [row(1)]);
-    const c = { app: "diagramly", site: "site-1.atlassian.net", cloud_id: id(1), start: "2027-01-10", reseller_contact: false, exclude: [] } as Candidate;
+    const c = { app: "diagramly", site: "example-1.atlassian.net", cloud_id: id(1), start: "2027-01-10", reseller_contact: false, exclude: [] } as Candidate;
     await applyInsertHint(kv as unknown as KVNamespace, c, { controlHash: false, paywallSites: new Set() }, NOW, false);
     expect(JSON.parse(kv.store.get(KEY(1))!)).toMatchObject({ products: ["lite", "diagramly"], source: "uninstall-risk" });
   });
@@ -162,9 +162,9 @@ describe("syncRiskHints", () => {
     kv.fail = { put: KEY(1) };
     expect(await sync(kv, [row(1), row(2)])).toMatchObject({ add: 2, failed: 1 });
     expect(kv.puts).toEqual([KEY(2)]);
-    expect(logs.join()).not.toMatch(/site-\d|00000000/);
+    expect(logs.join()).not.toMatch(/example-\d|00000000/);
     kv.fail = { get: "insert-hint" };
     expect(await sync(kv, [row(3)])).toContain("step failed");
-    expect(logs.join()).not.toMatch(/site-\d|00000000/);
+    expect(logs.join()).not.toMatch(/example-\d|00000000/);
   });
 });

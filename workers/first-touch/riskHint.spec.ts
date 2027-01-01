@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseInsertHintAutoProducts } from "../../functions/service/insertHintAuto";
 import type { Env } from "./index";
-import { CONTROL_2026_12_07 } from "./insertHint";
+import { applyInsertHint, CONTROL_2026_12_07 } from "./insertHint";
+import type { Candidate } from "./logic";
 import { MAX_NEW, syncRiskHints } from "./riskHint";
 
 const NOW = new Date("2027-01-10T23:00:00Z");
@@ -100,23 +101,42 @@ describe("syncRiskHints", () => {
     kv.store.set("welcome:pilot:v1:site-4", "{}");
     const rows = [row(1, { cloudSiteHostname: "zenuml-x.atlassian.net" }), row(2, { cloudSiteHostname: "example-bugbounty.atlassian.net" }),
       row(3), row(4), row(5, { cloudSiteHostname: "wiki.example.com" }), row(6, { cloudSiteHostname: undefined })];
-    expect((await sync(kv, rows)).skipped).toEqual({ beforeSince: 0, internal: 2, control: 0, paywall: 1, welcomePilot: 1, badHost: 2 });
+    expect((await sync(kv, rows)).skipped).toEqual({ beforeSince: 0, internal: 2, control: 0, paywall: 1, welcomePilot: 1, badHost: 2, badRecord: 0 });
     expect(kv.puts).toEqual([]);
   });
 
-  it("adds Lite to a Diagramly record and keeps the rest of it", async () => {
+  it("adds Lite to a Diagramly record, which then no longer proves a new install", async () => {
     const kv = new MockKV();
     const previous = { products: ["diagramly"], enabled_at: "2026-12-10T23:00:00Z", start: "2026-12-09", cloud_id: id(1), source: "first-touch" };
     kv.store.set(KEY(1), JSON.stringify(previous));
     await sync(kv, [row(1)]);
-    expect(JSON.parse(kv.store.get(KEY(1))!)).toEqual({ ...previous, products: ["diagramly", "lite"] });
+    expect(JSON.parse(kv.store.get(KEY(1))!)).toEqual({ ...previous, products: ["diagramly", "lite"], source: "uninstall-risk" });
   });
 
-  it("replaces a record that the page banner cannot read", async () => {
+  it.each([
+    ["is not JSON", "not json"], ["is empty", ""], ["is JSON null", "null"], ["is a list", "[]"],
+    ["has no products", JSON.stringify({ cloud_id: id(1) })],
+    ["has products that are not a list", JSON.stringify({ products: "diagramly", cloud_id: id(1) })],
+    ["has an unknown product", JSON.stringify({ products: ["diagramly", "other"], cloud_id: id(1) })],
+    ["has Lite and an unknown product", JSON.stringify({ products: ["lite", "other"], cloud_id: id(1) })],
+    ["has no cloudId", JSON.stringify({ products: ["diagramly"] })],
+    ["has the cloudId of another site", JSON.stringify({ products: ["diagramly"], cloud_id: id(2) })],
+    ["has Lite and the cloudId of another site", JSON.stringify({ products: ["lite"], cloud_id: id(2) })],
+  ])("leaves a record alone that %s", async (_name, raw) => {
     const kv = new MockKV();
-    kv.store.set(KEY(1), "not json");
+    kv.store.set(KEY(1), raw);
+    const log = await sync(kv, [row(1)]);
+    expect(kv.puts).toEqual([]);
+    expect(kv.store.get(KEY(1))).toBe(raw);
+    expect(log).toMatchObject({ add: 0, already: 0, skipped: { badRecord: 1 } });
+  });
+
+  it("does not become a new install when Diagramly is installed later", async () => {
+    const kv = new MockKV();
     await sync(kv, [row(1)]);
-    expect(parseInsertHintAutoProducts(kv.store.get(KEY(1))!)).toEqual(["lite"]);
+    const c = { app: "diagramly", site: "site-1.atlassian.net", cloud_id: id(1), start: "2027-01-10", reseller_contact: false, exclude: [] } as Candidate;
+    await applyInsertHint(kv as unknown as KVNamespace, c, { controlHash: false, paywallSites: new Set() }, NOW, false);
+    expect(JSON.parse(kv.store.get(KEY(1))!)).toMatchObject({ products: ["lite", "diagramly"], source: "uninstall-risk" });
   });
 
   it("writes the cap, and nothing above it", async () => {

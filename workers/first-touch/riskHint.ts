@@ -5,7 +5,7 @@
 // Writes the same KV record as a new install (insertHint.ts), with its own `source`. So Lite Rule 4 pauses these
 // sites too, and the hand-kept flag rules need no change.
 
-import { insertHintAutoKey, parseInsertHintAutoProducts, type InsertHintAutoRecord } from "../../functions/service/insertHintAuto";
+import { INSERT_HINT_AUTO_PRODUCTS, insertHintAutoKey, type InsertHintAutoRecord } from "../../functions/service/insertHintAuto";
 import { isCalendarDate } from "../../functions/service/liteLicenceInactive";
 import type { Env } from "./index";
 import { CONTROL_2026_12_07, readPaywallSites, sha256Hex } from "./insertHint";
@@ -27,6 +27,17 @@ function latestRows(rows: unknown, atRisk: Set<string>): Map<string, Licence> {
   return latest;
 }
 
+/** The stored record when this step fully understands it and it names this site; null for any other value. */
+function readRecord(raw: string, cloudId: string): InsertHintAutoRecord | null {
+  try {
+    const v = JSON.parse(raw) as Partial<InsertHintAutoRecord> | null;
+    const known = Array.isArray(v?.products) && v.products.every((p) => INSERT_HINT_AUTO_PRODUCTS.includes(p));
+    return known && String(v?.cloud_id ?? "").trim().toLowerCase() === cloudId ? (v as InsertHintAutoRecord) : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Enables the hint for the sites in `atRisk`, the result of syncLiteNotices (null = it could not tell). Writes only for a
  * licence that ended on or after RISK_HINT_SINCE; earlier ones are on the hand-kept rules. Without that date it only
@@ -35,7 +46,7 @@ function latestRows(rows: unknown, atRisk: Set<string>): Map<string, Licence> {
 export async function syncRiskHints(env: Env, rows: unknown, atRisk: Set<string> | null, now: Date): Promise<void> {
   const since = env.RISK_HINT_SINCE ?? "";
   const write = isCalendarDate(since) && env.DRY_RUN !== "1";
-  const skipped = { beforeSince: 0, internal: 0, control: 0, paywall: 0, welcomePilot: 0, badHost: 0 };
+  const skipped = { beforeSince: 0, internal: 0, control: 0, paywall: 0, welcomePilot: 0, badHost: 0, badRecord: 0 };
   const log = (o: object) => console.log(JSON.stringify({ event: "uninstall_risk_hint", write, ...o }));
   try {
     const paywall = await readPaywallSites(env.KV);
@@ -52,14 +63,16 @@ export async function syncRiskHints(env: Env, rows: unknown, atRisk: Set<string>
       if (paywall.has(site)) { skipped.paywall++; continue; }
       const key = insertHintAutoKey(site);
       const raw = await env.KV.get(key);
-      const products = parseInsertHintAutoProducts(raw);
-      if (products?.includes("lite")) { already++; continue; }
+      const previous = raw === null ? null : readRecord(raw, cloudId);
+      if (raw !== null && !previous) { skipped.badRecord++; continue; }
+      if (previous?.products.includes("lite")) { already++; continue; }
       if (since && String(r.maintenanceEndDate ?? "").slice(0, 10) < since) { skipped.beforeSince++; continue; }
       // The welcome pilot reads this record as proof of a new install (functions/service/welcomePilot.ts).
       if (await env.KV.get(`welcome:pilot:v1:${site}`)) { skipped.welcomePilot++; continue; }
-      const previous = products ? (JSON.parse(raw!) as Partial<InsertHintAutoRecord>) : {};
       add.push({ key, record: {
-        enabled_at: now.toISOString(), cloud_id: cloudId, source: "uninstall-risk", ...previous, products: [...(products ?? []), "lite"],
+        enabled_at: now.toISOString(), cloud_id: cloudId, ...previous,
+        // Also on a Diagramly record: with "first-touch" and its start date, the pilot would take this old Lite site for a new one.
+        products: [...(previous?.products ?? []), "lite"], source: "uninstall-risk",
       } });
     }
 

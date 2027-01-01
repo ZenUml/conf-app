@@ -231,6 +231,8 @@ Owner decision 2026-12-08: a Lite site whose licence is inactive while the app i
 | Case | Hint |
 |---|---|
 | The site already has a record for Lite | Nothing changes |
+| The site has a record for Diagramly only | Lite is added and `source` becomes `uninstall-risk`, so the welcome pilot does not take the site for a new Lite install |
+| The stored record is damaged, has an unknown product, or has no or another cloudId | Skipped and counted as `badRecord`; the record is not changed |
 | Internal or bug-bounty host, a 2026-12-07 control site, a site in the paywall banner programme | Skipped |
 | A site in the welcome pilot | Skipped: the pilot reads the record as proof of a new install |
 | The install list, the licence export or the paywall list is not complete | Nothing is written in this run |

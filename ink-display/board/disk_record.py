@@ -435,20 +435,15 @@ def load_state(out):
         return {}
 
 
-def since(stamp, now):
-    """Seconds since a stored time. One the clock has since been set back past counts as long ago."""
-    return now - stamp if stamp - now <= SLACK else float("inf")
-
-
 def note_reading(out, home, reading):
     """Compare with the reading before it. On a change, note the scene now and queue it, even while another
     process is recording."""
     with Lock(out / "state.lock", wait=True):
         state = load_state(out)
         last = state.get("last")
-        # An older reading is one that arrived late, unless the stored one is ahead of the clock: then the
-        # clock was set back, and waiting for it to catch up would miss changes.
-        if last and reading["sampled_at"] <= last["sampled_at"] and since(last["sampled_at"], time.time()) != float("inf"):
+        # An older reading that arrived late is ignored. One just sampled is not late: the clock was set
+        # back, and waiting for it to catch up would miss changes.
+        if last and reading["sampled_at"] <= last["sampled_at"] and time.time() - reading["sampled_at"] > SLACK:
             return
         if last:
             change = reading["free_bytes"] - last["free_bytes"]
@@ -459,6 +454,11 @@ def note_reading(out, home, reading):
                 state["pending"] = state["pending"][-10:]
         state["last"] = reading
         write(out / "state.json", state)
+
+
+def since(stamp, now):
+    """Seconds since a stored time. One the clock has since been set back past counts as long ago."""
+    return now - stamp if stamp - now <= SLACK else float("inf")
 
 
 def take_job(out, now):

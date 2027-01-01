@@ -122,14 +122,15 @@ class Recording(unittest.TestCase):
         self.assertEqual(self.later(480, 80, 1480)[0], ("rise", "full"))
 
     def test_a_clock_set_back_does_not_stop_change_detection(self):
-        for back in (600, 1800, 3500):
+        for back in (240, 300, 360, 600, 1800, 3500, 10 * 86400):
             with self.subTest(back=back):
                 self.out = self.root / f"out-{back}"
                 self.started = time.time()
                 now = int(self.started)
                 self.later(0, 80, now)
-                self.assertEqual(self.later(240 - back, 70, now + 240 - back)[0][0], "drop")
-                self.assertEqual(self.later(480 - back, 80, now + 480 - back)[0][0], "rise")
+                # The recorder starts a few seconds after the sample.
+                self.assertEqual(self.later(240 - back, 70, now + 240 - back - 3)[0][0], "drop")
+                self.assertEqual(self.later(480 - back, 80, now + 480 - back - 3)[0][0], "rise")
 
     def test_a_delayed_older_reading_is_ignored(self):
         self.started = time.time()
@@ -240,9 +241,10 @@ class Recording(unittest.TestCase):
         self.assertEqual(order[-1], 0)
 
     def test_a_reading_from_the_future_does_not_stop_detection(self):
+        now = int(time.time())
         self.run_reading(80, 10**10)
-        self.run_reading(80, 1000)
-        self.assertEqual([made["trigger"] for made in self.run_reading(70, 1240)], ["drop"])
+        self.run_reading(80, now)
+        self.assertEqual([made["trigger"] for made in self.run_reading(70, now + 1)], ["drop"])
 
     def test_a_bad_record_name_does_not_stop_cleanup(self):
         self.out.mkdir()

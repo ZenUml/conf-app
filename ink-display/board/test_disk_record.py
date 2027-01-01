@@ -336,8 +336,9 @@ class Recording(unittest.TestCase):
 
     def test_a_protected_cache_is_never_opened(self):
         (self.home / "Library/Caches/com.apple.demo").mkdir(parents=True)
-        real, opened = os.scandir, []
-        with mock.patch.object(disk_record.os, "scandir", lambda path: opened.append(str(path)) or real(path)):
+        real, listing, opened = os.scandir, os.listdir, []
+        with mock.patch.object(disk_record.os, "scandir", lambda path: opened.append(str(path)) or real(path)), \
+                mock.patch.object(disk_record.os, "listdir", lambda path: opened.append(str(path)) or listing(path)):
             self.run_reading(80, 1000)
         self.assertIn(str(self.diagnostics), opened)
         self.assertEqual([path for path in opened if "com.apple." in path], [])
@@ -364,6 +365,7 @@ class Recording(unittest.TestCase):
         (caches / "one/data").write_bytes(b"x" * 262144)
         os.link(caches / "one/data", caches / "two/data")
         total, _ = disk_record.caches(self.home, time.monotonic() + 60)
+        self.assertGreaterEqual(total["bytes"], 262144)
         self.assertLess(total["bytes"], 2 * 262144)
 
     def test_missing_or_symlinked_caches_are_not_sized_as_zero(self):

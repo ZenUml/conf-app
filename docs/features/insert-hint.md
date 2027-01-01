@@ -216,9 +216,9 @@ Why this mechanism: a Forge condition holds at most 100 values and the Console h
 - Checked 2026-12-08 from a Lite staging macro: `initFeatureFlags` with `environment: production` returned `insert-hint-enabled` true (rule 4) with `insertHintAuto = new-install`, and false (default) without it or with another value.
 - Analysis: split by `insert_hint_rollout`. The three new sites enabled by hand on 2026-12-08 (before the worker change) are on Rule 2 and therefore report `site_rule`; the private ops record lists them.
 
-## Sites with an inactive licence: enabled automatically (off until the switch)
+## Sites with an inactive licence: enabled automatically
 
-Owner decision 2026-12-08: a Lite site whose licence is inactive while the app is still installed gets the hint. Atlassian removes the app about 60 days after the licence ends. Until the switch, a person adds these sites to Lite Rule 3 in the Console. The first-touch worker (`workers/first-touch/riskHint.ts`) does the same with the KV record of a new install, because nothing outside the Console can change a flag rule.
+Owner decision 2026-12-08: a Lite site whose licence is inactive while the app is still installed gets the hint. Atlassian removes the app about 60 days after the licence ends. A person added the sites whose licence ended by 2026-12-29 to Lite Rule 3 in the Console. The first-touch worker (`workers/first-touch/riskHint.ts`) adds the later ones with the KV record of a new install, because nothing outside the Console can change a flag rule.
 
 `RISK_HINT_SINCE` in `workers/first-touch/wrangler.toml` is the switch and the border between the two writers:
 

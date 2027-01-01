@@ -29,7 +29,7 @@ describe("clarityMode", () => {
     [modal("zenuml-byline-diagrams", "viewer", "sequence"), "viewer"],
     [modal("zenuml-sequence-macro-lite", "feedback"), "dialog"],
     [modal("zenuml-page-banner", "title-draft"), "dialog"],
-    [modal("zenuml-dashboard-page", "lite-welcome"), "welcome"],
+    [modal("zenuml-dashboard-page", "lite-welcome"), "dialog"],
     [modal("zenuml-byline-diagrams", "placement-picker"), "dialog"],
     [{ moduleKey: "zenuml-dashboard-page" }, "dashboard"],
     [{ moduleKey: "zenuml-asyncapi-dashboard-page" }, "space_dashboard"],

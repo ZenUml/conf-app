@@ -27,6 +27,8 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: '24'
+          # Installs nothing; by default setup-node v5 looks for pnpm (from package.json) and fails.
+          package-manager-cache: false
       - name: Run
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

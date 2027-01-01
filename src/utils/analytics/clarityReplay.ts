@@ -19,6 +19,10 @@
  *   hold a user id, page title, diagram content or full URL. `client_domain` is
  *   the only place the site name reaches Clarity; drop it with
  *   CLARITY_SEND_CLIENT_DOMAIN below.
+ * - A browser that sends Global Privacy Control (`navigator.globalPrivacyControl
+ *   === true`) is never recorded, as the privacy policy promises. The check
+ *   runs before any request to stats.zenuml.com and before the internal-site
+ *   gate, so no test override can skip it.
  * - A site or account that asked support to opt out is never recorded: the
  *   backend answers CLARITY_OPT_OUT from the `CLARITY_OPT_OUT` KV list, and
  *   anything but a clear "not opted out" means no recording.
@@ -121,6 +125,8 @@ export interface ClarityReplayDeps {
   getClientDomain?: () => string;
   /** Whether the test switch is on; defaults to reading localStorage. */
   isTestSwitchOn?: () => boolean;
+  /** Whether the browser sends Global Privacy Control; defaults to navigator. */
+  isGpcOn?: () => boolean;
 }
 
 export function clarityReplaySurface(context: ForgeContextLike | undefined): "editor" | "fullscreen" | undefined {
@@ -186,6 +192,15 @@ async function defaultLoadClarity(): Promise<ClarityLike> {
 function defaultIsTestSwitchOn(): boolean {
   try {
     return window.localStorage.getItem(CLARITY_TEST_SWITCH_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+// Same test as the web app's Clarity loader: only an explicit true counts.
+function defaultIsGpcOn(): boolean {
+  try {
+    return (navigator as Navigator & { globalPrivacyControl?: unknown }).globalPrivacyControl === true;
   } catch {
     return false;
   }
@@ -310,6 +325,7 @@ async function run(deps: ClarityReplayDeps): Promise<ClarityReplayResult> {
   if (!RECORDED_VARIANTS.has(productType)) {
     return { outcome: "skipped_variant" };
   }
+  if ((deps.isGpcOn ?? defaultIsGpcOn)()) return { outcome: "skipped_gpc" };
   let siteType: "internal" | "customer" | "test" | undefined = replaySiteType(context);
   if (siteType === "internal") {
     if (!(deps.isTestSwitchOn ?? defaultIsTestSwitchOn)()) return { outcome: "skipped_internal" };

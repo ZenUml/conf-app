@@ -7,6 +7,8 @@ interface ImportMetaEnv {
   readonly VITE_REMOTE_BASE_URL_OVERRIDE?: string;
   /** 'true' only in PR dev environment builds: skip the metrics-cache KV (see MacroMetrics.ts). */
   readonly VITE_METRICS_CACHE_DISABLED?: string;
+  /** Set only in PR dev environment builds: 'true' when the token is the dev Mixpanel project's, 'false' when there is none (see browserAnalyticsGate.ts). */
+  readonly VITE_MIXPANEL_DEV_PROJECT?: string;
   readonly VITE_TITLE_DRAFT_COPY_EXPERIMENT_ENABLED: boolean;
 }
 

@@ -516,7 +516,7 @@ describe('the plan command', () => {
     writeFileSync(files.licences, JSON.stringify([licence()]));
     const { products } = JSON.parse(readFileSync(join(import.meta.dirname, '../../.claude/skills/customer-data/products.json'), 'utf8'));
     products.filter((product) => product.conf_app).forEach(({ key, forge_app_id: app_id }, i) => {
-      const list = (hour, more) => writeFileSync(join(files.lists, `${key}-${hour}.json`), JSON.stringify({ app_id, product: key, queried_at: `2026-12-28T0${hour}:00:00Z`, read_status: 'ok', total_count: 0, rows: [], ...more }));
+      const list = (hour, more) => writeFileSync(join(files.lists, `${key}-${hour}.json`), JSON.stringify({ app_id, product: key, queried_at: `2026-12-28T0${hour}:00:00Z`, read_status: 'ok', total_count: 1, rows: [{ id: `installation-${key}`, environment: 'production', site: 'example.atlassian.net' }], ...more }));
       list(1);
       // The first product has no complete list from 02:00.
       list(2, i === 0 ? { total_count: 5 } : {});

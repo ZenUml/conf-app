@@ -20,6 +20,9 @@ WINDOW_DAYS = "3"
 # "1" = this worker writes and deletes the `lite-licence-inactive:` keys (liteNotice.ts); anything else only logs
 # counts. Do not also write them with the uninstall-risk script; to fall back to it, set "0" and deploy first.
 LITE_NOTICE_WRITE = "1"
+# The insert hint for Lite sites whose licence ended on or after this date (YYYY-MM-DD, riskHint.ts). Empty = only logs
+# counts. Set it only after the daily change of the flag rules by hand has stopped: one writer at a time.
+RISK_HINT_SINCE = "2026-12-30"
 
 # Production KV_FEATURE_FLAGS (wrangler-prod.toml); this worker owns the `first-touch:` and `insert-hint:site:` prefixes,
 # and `lite-licence-inactive:` while LITE_NOTICE_WRITE is "1".

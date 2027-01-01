@@ -87,6 +87,28 @@ python3 "$S/welcome_kv.py" rollback /private/plan.json /private/snapshot.json --
 
 The operator must serialize all pilot writers: Cloudflare KV does not offer compare-and-swap and snapshots can be eventually consistent. The tool compares before each write and refuses mismatches; this does not close a concurrent-writer race. Re-read after propagation, record the result privately, and investigate any partial operation. Rollback only removes matching values written by the proposal and refuses unrelated changes. Failed reads, stale evidence, expired assignment, pause and over-cap block application. A test/example hostname is blocked on apply, but this name check is not proof of customer eligibility.
 
+### One site: open or close
+
+`welcome_site.py` changes one assignment. It is dry-run unless `--apply`, prints no tenant names, and writes plans and receipts to a `0600` file. It reads `--simulated-store <json>` or `--remote production|staging` (`welcome_remote.py`, credentials from `~/.config/conf-app/cloudflare.env`). Neither form authorizes a change.
+
+```bash
+W="$S/welcome_site.py"; P=~/.local/state/conf-app-checks/welcome-130
+python3 "$W" status --remote production                          # counts only
+python3 "$W" exempt-check --remote production --site-file $P/site   # {"exempt": "yes" | "no" | "unknown"}
+python3 "$W" plan-close --remote production --site-file $P/site --request $P/close.json --out $P/plan.json
+python3 "$W" run --remote production --plan $P/plan.json --out $P/receipt.json   # then add --apply
+python3 "$W" plan-open --remote production --input $P/evidence.json --approval $P/approval.json --out $P/plan.json
+```
+
+- **Exemption list, controlled read:** `exempt-check` is the interface for other work that needs it. It reads only `PAYWALL_EXEMPTIONS`, applies the server's rule and never prints the list.
+- **Close** (emergency stop) sets that record's `expires_at` to now, whatever else was enrolled since. It keeps the record, so the site is never reassigned. Reopening is not supported.
+- **Open** needs every enrollment check plus `no_full_install` and `not_paywall_exempt` with a source, a named approval (`approved_by`, `reference`, `approved_at`, `site`, `action: open`, `arm`, optional `not_before` and `first_touch_waived_for`), and at most 7 welcome records. Batch enrollment keeps its own limit of 3.
+- **Production writes are locked** until `single-writer.json` (`0600`) exists in `$P`: `{"writer": "cloud", "confirmed_reference": "..."}`, plus `open_site` and `open_not_before` for the one approved opening. Write it only after the other writer's switch and stop jobs are confirmed off. Remove it to hand back.
+- KV has no compare-and-swap and reads can lag. Keep one writer.
+- The token can do more than this script does; the limit is in the code.
+
+`welcome_daily.py` is the read-only daily reading: fresh export, counts only, new-version new installs counted separately toward 300. Exit 2 means a person must look (`alerts`). It does not see complaints.
+
 For outcomes, make a private manifest with `sites`; each site carries the fixed assignment, installation time, baseline, sample CCID list and `sample_evidence_complete`, a per-site raw Mixpanel JSONL `export_file`, and the `coverage` objects for each window. Derive sample IDs using sample-page records, page IDs and the site audit; only attest completeness when those sources actually cover the site. Do not assume an entire sample page is a sample diagram. Coverage requires an independently checked complete export spanning the full window. The adapter checks every event's site, uses Lite events, normalizes integer and string content IDs, and leaves unknown product or sample classification unknown. Only `editor` creates and `viewer` views count; unknown surfaces that could affect the outcome are unknown, while a confirmed colleague view is not invalidated by an unrelated incomplete view.
 
 ```bash

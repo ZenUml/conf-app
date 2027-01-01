@@ -20,7 +20,8 @@ export interface InsertHintAutoRecord {
   /** Licence start date (YYYY-MM-DD) that made it a new install. */
   start?: string;
   cloud_id?: string;
-  source?: 'first-touch';
+  /** Which step of the worker wrote it: a new install, or a Lite licence that became inactive. */
+  source?: 'first-touch' | 'uninstall-risk';
 }
 
 /** KV key for a site, by Confluence subdomain (`example` of example.atlassian.net). */

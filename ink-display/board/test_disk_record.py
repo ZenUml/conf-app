@@ -3,9 +3,11 @@ import datetime
 import errno
 import json
 import os
+import plistlib
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -15,6 +17,8 @@ import disk_record
 
 GB = disk_record.GB
 MACHINE = {"volume_free_bytes": {"/": 1}, "swap_bytes": None, "local_snapshots": 0, "processes": {"x": 1}}
+FACTS = {"apfs_volumes": [{"device": "disk9s1", "name": "Demo", "roles": ["Data"], "used_bytes": 5}],
+         "swap_bytes": {"used": 7}, "local_snapshots": 2}
 
 
 def reading(gb, at):
@@ -38,9 +42,16 @@ class Recording(unittest.TestCase):
         self.diagnostics = self.root / "diagnostics"
         self.diagnostics.mkdir()
         (self.diagnostics / "log").write_bytes(b"x" * 8192)
-        patches = (mock.patch.object(disk_record, "TMP", self.tmp), mock.patch.object(disk_record, "VAR_FOLDERS", self.var),
+        self.writes = [(1, 10, "demo-writer", 100)]
+        patches = (mock.patch.object(disk_record, "baseline_facts", lambda: dict(FACTS)),
+                   mock.patch.object(disk_record, "process_writes",
+                                     lambda: {"processes": list(self.writes), "unreadable": 3}),
+                   mock.patch.object(disk_record, "deleted_open_files",
+                                     lambda: {"status": "ok", "unreadable_processes": 3,
+                                              "files": [{"process": "demo-holder", "bytes": 60_000_000}]}),
+                   mock.patch.object(disk_record, "TMP", self.tmp), mock.patch.object(disk_record, "VAR_FOLDERS", self.var),
                    mock.patch.object(disk_record, "folders", lambda home: [home / ".codex", self.diagnostics]),
-                   mock.patch.object(disk_record, "machine", lambda: MACHINE),
+                   mock.patch.object(disk_record, "machine", lambda facts=None: MACHINE),
                    mock.patch.object(disk_record, "DIAGNOSTICS", self.diagnostics))
         for patch in patches:
             patch.start()
@@ -239,7 +250,7 @@ class Recording(unittest.TestCase):
         order = []
         self.run_reading(80, 1000)
         with mock.patch.object(disk_record.signal, "alarm", lambda seconds: order.append(seconds)), \
-                mock.patch.object(disk_record, "machine", lambda: order.append("scene") or dict(MACHINE)):
+                mock.patch.object(disk_record, "machine", lambda facts=None: order.append("scene") or dict(MACHINE)):
             self.run_reading(70, 1240)
         self.assertGreater(order[0], 0)
         self.assertLess(order.index(order[0]), order.index("scene"))
@@ -443,6 +454,216 @@ class Recording(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(self.out)), sorted(kept + [name(10)]))
 
 
+    def lines(self):
+        return [json.loads(line) for path in sorted(self.out.glob("readings-*.jsonl"))
+                for line in path.read_text().splitlines()]
+
+    def test_every_reading_stores_volumes_swap_and_snapshots(self):
+        self.run_reading(80, 1000)
+        self.assertEqual(self.run_reading(80, 1240), [])  # no record is due
+        self.assertEqual([line["sampled_at"] for line in self.lines()], [1000, 1240])
+        self.assertEqual(self.lines()[1], dict(FACTS, sampled_at=1240, free_bytes=80 * GB))
+
+    def test_an_event_lists_who_wrote_since_the_reading_before(self):
+        self.writes = [(1, 10, "demo-writer", 100), (2, 20, "demo-idle", 50), (3, 30, "demo-reused", 900)]
+        self.run_reading(80, 1000)
+        self.writes = [(1, 10, "demo-writer", 700), (2, 20, "demo-idle", 50), (3, 99, "demo-new", 40)]
+        (made,) = self.run_reading(70, 1240)
+        writers = made["scene"]["writers"]
+        self.assertEqual((writers["status"], writers["unreadable_processes"]), ("ok", 3))
+        self.assertEqual(writers["top"], [{"process": "demo-writer", "bytes": 600}, {"process": "demo-new", "bytes": 40}])
+        self.assertLessEqual(writers["since"], writers["until"])
+
+    def test_only_the_top_20_writers_and_only_one_baseline_are_kept(self):
+        self.run_reading(80, 1000)
+        self.writes = [(pid, 1, f"demo-{pid}", pid * 10) for pid in range(1, 31)]
+        (made,) = self.run_reading(70, 1240)
+        top = made["scene"]["writers"]["top"]
+        self.assertEqual((len(top), top[0]), (20, {"process": "demo-30", "bytes": 300}))
+        baseline = json.loads((self.out / "writers.json").read_text())
+        self.assertEqual(len(baseline["processes"]), 30)
+        self.assertNotIn("demo", json.dumps(baseline))  # numbers only
+
+    def test_an_event_records_deleted_open_files(self):
+        self.run_reading(80, 1000)
+        (made,) = self.run_reading(70, 1240)
+        self.assertEqual(made["scene"]["deleted_open_files"]["files"],
+                         [{"process": "demo-holder", "bytes": 60_000_000}])
+
+    def test_a_failing_item_marks_only_itself(self):
+        def broken():
+            raise OSError("demo")
+
+        self.run_reading(80, 1000)
+        with mock.patch.object(disk_record, "process_writes", broken), \
+                mock.patch.object(disk_record, "deleted_open_files", broken):
+            (made,) = self.run_reading(70, 1240)
+        self.assertEqual(made["scene"]["writers"], {"status": "failed"})
+        self.assertEqual(made["scene"]["deleted_open_files"], {"status": "failed"})
+        self.assertEqual(self.lines()[-1]["local_snapshots"], 2)
+
+    def test_a_hanging_item_is_given_up(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+        self.run_reading(80, 1000)
+        with mock.patch.object(disk_record, "deleted_open_files", release.wait), \
+                mock.patch.object(disk_record, "ITEM_SECONDS", 0.2):
+            (made,) = self.run_reading(70, 1240)
+        self.assertEqual(made["scene"]["deleted_open_files"], {"status": "failed"})
+        self.assertEqual(made["scene"]["writers"]["status"], "ok")
+
+    def test_a_readings_log_that_cannot_be_written_does_not_stop_detection(self):
+        self.run_reading(80, 1000)
+        for path in self.out.glob("readings-*"):
+            path.unlink()
+            path.mkdir()
+        self.assertEqual([made["trigger"] for made in self.run_reading(70, 1240)], ["drop"])
+
+    def test_cleanup_removes_reading_logs_older_than_seven_days(self):
+        self.out.mkdir()
+        now = time.time()
+        names = {days: f"readings-{datetime.datetime.fromtimestamp(now - days * 86400, datetime.timezone.utc):%Y%m%d}.jsonl"
+                 for days in (0, 6, 8)}
+        for name in names.values():
+            (self.out / name).write_text("{}")
+        disk_record.clean(self.out, now)
+        self.assertEqual(sorted(os.listdir(self.out)), sorted([names[0], names[6]]))
+
+    def test_recently_changed_worktrees_are_measured_first(self):
+        root = self.home / "orca/workspaces/repo"
+        for name in ("a-old", "b-deep", "c-top"):
+            (root / name / "folder").mkdir(parents=True)
+            (root / name / "folder/data").write_text("x")
+        for path in sorted(root.rglob("*"), reverse=True):
+            os.utime(path, (1000, 1000))
+        os.utime(root / "b-deep/folder/data", (3000, 3000))  # a change two levels down
+        os.utime(root / "c-top/folder", (2000, 2000))
+        self.assertEqual([Path(path).name for path, _ in disk_record.worktrees(self.home, time.monotonic() + 60)],
+                         ["b-deep", "c-top", "a-old"])
+        late = dict(disk_record.worktrees(self.home, time.monotonic() - 1))
+        self.assertEqual({found["status"] for found in late.values()}, {"incomplete"})
+        self.assertEqual(len(late), 3)
+
+
+class Items(unittest.TestCase):
+    """The real collectors. Only this test's own process and files are asserted on."""
+
+    def test_volumes_come_from_the_diskutil_plist(self):
+        plist = plistlib.dumps({"Containers": [{"Volumes": [
+            {"DeviceIdentifier": "disk9s1", "Name": "Demo", "Roles": ["Data"], "CapacityInUse": 5}]}]}).decode()
+        with mock.patch.object(disk_record, "output", lambda *command: plist):
+            self.assertEqual(disk_record.apfs_volumes(), FACTS["apfs_volumes"])
+        for text in (None, "not a plist"):
+            with mock.patch.object(disk_record, "output", lambda *command: text):
+                self.assertIsNone(disk_record.apfs_volumes())
+
+    def test_a_capacity_that_fails_or_hangs_is_null_and_nothing_else(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+
+        def capacity(constant):
+            if "Important" in constant:
+                raise OSError("demo")
+            release.wait()
+
+        with mock.patch.object(disk_record, "volume_capacity", capacity), \
+                mock.patch.object(disk_record, "CAPACITY_SECONDS", 0.2), \
+                mock.patch.object(disk_record, "output", lambda *command: "total = 1.00M"):
+            started = time.monotonic()
+            facts = disk_record.baseline_facts()
+        self.assertLess(time.monotonic() - started, 2)
+        self.assertIsNone(facts["data_available_important_bytes"])
+        self.assertIsNone(facts["data_available_opportunistic_bytes"])
+        self.assertEqual(facts["swap_bytes"], {"total": 1048576})
+
+    def test_both_capacities_of_the_data_volume_are_stored(self):
+        with mock.patch.object(disk_record, "volume_capacity", lambda constant: 7 if "Important" in constant else 3), \
+                mock.patch.object(disk_record, "output", lambda *command: None):
+            facts = disk_record.baseline_facts()
+        self.assertEqual((facts["data_available_important_bytes"], facts["data_available_opportunistic_bytes"]), (7, 3))
+
+    @unittest.skipUnless(sys.platform == "darwin", "CoreFoundation")
+    def test_core_foundation_gives_both_capacities(self):
+        for constant in disk_record.CAPACITY_KEYS.values():
+            self.assertIsInstance(disk_record.volume_capacity(constant, "/"), int)
+
+    def test_mds_cpu_time_is_summed_by_name(self):
+        text = ("  17:42.32 mds             \n  54:52.03 mds_stores      \n   0:02.39 mds_stores      \n"
+                "   9:00.00 mdsync          \n 120:00.00 demo-tool       \n")
+        with mock.patch.object(disk_record, "output", lambda *command: text):
+            self.assertEqual(disk_record.mds_cpu_seconds(), {"mds": 1062.32, "mds_stores": 3294.42})
+
+    def test_mds_cpu_time_that_cannot_be_read_is_null_not_zero(self):
+        for text in (None, "", "   1:00.00 demo-tool\n", "  oops mds_stores\n"):
+            with self.subTest(text=text), mock.patch.object(disk_record, "output", lambda *command: text), \
+                    mock.patch.object(disk_record, "volume_capacity", lambda constant: 7):
+                facts = disk_record.baseline_facts()
+            self.assertIsNone(facts["mds_cpu_seconds"])
+            self.assertIsNone(facts["mds_stores_cpu_seconds"])
+            self.assertEqual(facts["data_available_important_bytes"], 7)
+
+    def test_a_hanging_process_list_does_not_hold_the_reading(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+        with mock.patch.object(disk_record, "mds_cpu_seconds", release.wait), \
+                mock.patch.object(disk_record, "ITEM_SECONDS", 0.2), \
+                mock.patch.object(disk_record, "volume_capacity", lambda constant: 7), \
+                mock.patch.object(disk_record, "output", lambda *command: None):
+            facts = disk_record.baseline_facts()
+        self.assertIsNone(facts["mds_stores_cpu_seconds"])
+
+    @unittest.skipUnless(sys.platform == "darwin", "the Mac's ps")
+    def test_the_real_process_list_gives_the_mds_cpu_time(self):
+        found = disk_record.mds_cpu_seconds()
+        self.assertTrue(found)
+        self.assertTrue(all(seconds >= 0 for seconds in found.values()))
+
+    @unittest.skipUnless(sys.platform == "darwin", "libproc")
+    def test_own_writes_are_counted_under_the_kernel_name(self):
+        with tempfile.TemporaryDirectory() as folder:
+            def mine():
+                return next(entry for entry in disk_record.process_writes()["processes"] if entry[0] == os.getpid())
+
+            before = mine()
+            with open(Path(folder) / "data", "wb") as handle:
+                handle.write(os.urandom(4_000_000))
+                handle.flush()
+                os.fsync(handle.fileno())
+            after = mine()
+        self.assertGreaterEqual(after[3] - before[3], 4_000_000)
+        self.assertNotIn("/", after[2])
+
+    @unittest.skipUnless(sys.platform == "darwin", "libproc")
+    def test_a_process_title_with_an_argument_is_not_a_writer_name(self):
+        child = subprocess.Popen(["/bin/bash", "-c", 'exec -a "demo tool --token=FAKEVALUE" /bin/sleep 30'])
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        time.sleep(1)
+        found = disk_record.process_writes()["processes"]
+        self.assertEqual([entry[2] for entry in found if entry[0] == child.pid], ["sleep"])
+
+    @unittest.skipUnless(sys.platform == "darwin", "libproc")
+    def test_a_deleted_open_file_is_listed_by_process_and_size_only(self):
+        size = 23_456_000  # unlike the other deleted files the Mac may hold open
+        name = disk_record.process_name(disk_record.libproc(), os.getpid())
+
+        def mine():
+            return [file for file in disk_record.deleted_open_files()["files"]
+                    if file["process"] == name and size <= file["bytes"] < size + 100_000]
+
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(disk_record, "OPEN_MIN", 20_000_000):
+            path = Path(folder) / "demo-held"
+            with open(path, "wb") as handle:
+                handle.write(os.urandom(size))
+                handle.flush()
+                os.fsync(handle.fileno())
+                present = mine()
+                path.unlink()
+                gone = mine()
+        self.assertEqual(present, [])
+        self.assertEqual([sorted(file) for file in gone], [["bytes", "process"]])
+
+
 class Folders(unittest.TestCase):
     def test_the_diagnostics_logs_are_among_the_folders_of_a_full_record(self):
         self.assertIn(Path("/private/var/db/diagnostics"), disk_record.folders(Path("/nonexistent")))
@@ -466,7 +687,11 @@ class Machine(unittest.TestCase):
             commands.append(command)
             return None
 
-        with mock.patch.object(disk_record, "output", fake):
+        def unavailable(constant):
+            raise OSError("demo")
+
+        with mock.patch.object(disk_record, "output", fake), \
+                mock.patch.object(disk_record, "volume_capacity", unavailable):
             found = disk_record.machine()
         self.assertEqual(set(found.values()), {None})
         self.assertIn(("/bin/ps", "-A", "-o", "ucomm="), commands)

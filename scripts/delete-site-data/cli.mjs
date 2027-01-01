@@ -8,11 +8,12 @@ import { completedDeletions, runDaily } from './daily.mjs';
 import { countWithoutSite, deleteSiteData } from './delete.mjs';
 import { readCurrentInstalls, readInstallHistory } from './installs.mjs';
 import { productionEnv } from './production.mjs';
+import { formatReconcile, reconcile } from './reconcile.mjs';
 import { report, reportDaily } from './report.mjs';
 
-const SNAPSHOTS = join(homedir(), '.claude/cache/forge-installs');
+const SNAPSHOTS = process.env.CONF_APP_INSTALL_LISTS || join(homedir(), '.claude/cache/forge-installs');
 const RECORD = join(homedir(), '.local/share/zenuml/site-deletions.jsonl');
-const READ_ONLY_D1 = join(homedir(), '.config/zenuml/d1-readonly.json');
+const READ_ONLY_D1 = process.env.CONF_APP_D1_READONLY_CONFIG || join(homedir(), '.config/zenuml/d1-readonly.json');
 const FORGE_ENV = join(import.meta.dirname, '../../.env.forge.local');
 
 function setting(name) {
@@ -30,12 +31,23 @@ function readOnlyD1() {
   return productionEnv({ accountId, token, onlyD1: true });
 }
 
+const readRecord = () => (existsSync(RECORD) ? readFileSync(RECORD, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)) : []);
+
+/** Compares the lists with D1 and prints numbers only. Without the deletion record it says so: finished sites then look due. */
+async function compare() {
+  if (!existsSync(RECORD)) console.log('NO DELETION RECORD on this computer: a site that was already deleted can be in these numbers.');
+  const result = await reconcile({
+    db: readOnlyD1().DB, readInstalls, history: readInstallHistory(SNAPSHOTS), completed: completedDeletions(readRecord()), limits: { pause: 250 },
+  });
+  console.log(formatReconcile(result));
+  if (result.status !== 'read') process.exitCode = 1;
+}
+
 async function daily({ execute, expected }) {
   if (expected !== undefined && !/^\d+$/.test(expected)) throw new Error('--expected needs a number.');
-  const lines = existsSync(RECORD) ? readFileSync(RECORD, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)) : [];
   const result = await runDaily({
     env: execute ? fullAccess() : readOnlyD1(), readInstalls, history: readInstallHistory(SNAPSHOTS),
-    completed: completedDeletions(lines), record, execute, expected: expected === undefined ? undefined : Number(expected),
+    completed: completedDeletions(readRecord()), record, execute, expected: expected === undefined ? undefined : Number(expected),
   });
   reportDaily(result);
   if (!result.ok) process.exitCode = 1;
@@ -44,17 +56,22 @@ async function daily({ execute, expected }) {
 async function main() {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { execute: { type: 'boolean' }, 'customer-requested': { type: 'boolean' }, rehearse: { type: 'boolean' }, daily: { type: 'boolean' }, expected: { type: 'string' } },
+    options: { execute: { type: 'boolean' }, 'customer-requested': { type: 'boolean' }, rehearse: { type: 'boolean' }, daily: { type: 'boolean' }, reconcile: { type: 'boolean' }, expected: { type: 'string' } },
   });
   if (values.rehearse) {
     const { rehearse } = await import('./rehearse.mjs');
     await rehearse();
     return;
   }
-  if (positionals.length !== (values.daily ? 0 : 1) || (values.daily ? values['customer-requested'] : values.expected !== undefined)) {
-    throw new Error('Usage: cli.mjs <cloudId> [--customer-requested] [--execute] | cli.mjs --daily [--execute [--expected <number>]] | cli.mjs --rehearse');
+  if (values.reconcile && (positionals.length > 0 || Object.keys(values).length > 1)) throw new Error('--reconcile takes nothing else.');
+  if (!values.reconcile && (positionals.length !== (values.daily ? 0 : 1) || (values.daily ? values['customer-requested'] : values.expected !== undefined))) {
+    throw new Error('Usage: cli.mjs <cloudId> [--customer-requested] [--execute] | cli.mjs --daily [--execute [--expected <number>]] | cli.mjs --reconcile | cli.mjs --rehearse');
   }
   if (existsSync(FORGE_ENV)) process.loadEnvFile(FORGE_ENV);
+  if (values.reconcile) {
+    await compare();
+    return;
+  }
   mkdirSync(dirname(RECORD), { recursive: true });
   if (values.daily) {
     await daily(values);

@@ -472,3 +472,72 @@ describe("geo check outcomes (default fetch path)", () => {
     }
   });
 });
+
+describe("Global Privacy Control", () => {
+  function deps(overrides: Record<string, unknown> = {}) {
+    const clarity = fakeClarity();
+    const fetchGeo = vi.fn(async () => true);
+    const fetchOptOut = vi.fn(notOptedOut);
+    const loadClarity = vi.fn(async () => clarity);
+    return {
+      clarity, fetchGeo, fetchOptOut, loadClarity,
+      run: () => startClarityReplay({
+        getForgeContext: async () => editorContext,
+        productType: "lite",
+        fetchOptOut, fetchGeo, loadClarity,
+        storage: memoryStorage(),
+        ...overrides,
+      }),
+    };
+  }
+
+  it("does not start, ask the opt-out list or call stats.zenuml.com when GPC is on", async () => {
+    const d = deps({ isGpcOn: () => true });
+    expect(await d.run()).toEqual({ outcome: "skipped_gpc" });
+    expect(d.fetchOptOut).not.toHaveBeenCalled();
+    expect(d.fetchGeo).not.toHaveBeenCalled();
+    expect(d.loadClarity).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["true", true, "skipped_gpc"],
+    ["false", false, "started"],
+    ["absent", undefined, "started"],
+    ["the string \"1\"", "1", "started"],
+  ])("reads navigator.globalPrivacyControl %s", async (_label, value, outcome) => {
+    const fetchSpy = vi.fn(async () => new Response(JSON.stringify({ allow: true })));
+    vi.stubGlobal("fetch", fetchSpy);
+    if (value === undefined) {
+      vi.stubGlobal("navigator", { ...navigator });
+    } else {
+      vi.stubGlobal("navigator", { ...navigator, globalPrivacyControl: value });
+    }
+    const clarity = fakeClarity();
+    const result = await startClarityReplay({
+      getForgeContext: async () => editorContext,
+      ...lite,
+      loadClarity: async () => clarity,
+      storage: memoryStorage(),
+    });
+    expect(result.outcome).toBe(outcome);
+    const statsCalls = fetchSpy.mock.calls.filter(([url]) => String(url).startsWith("https://stats.zenuml.com"));
+    expect(statsCalls.length).toBe(outcome === "skipped_gpc" ? 0 : 1);
+  });
+
+  it("wins over the editor, fullscreen, insert hint and welcome surfaces alike", async () => {
+    for (const surface of ["editor", "fullscreen", "insert_hint", "welcome"] as const) {
+      _resetClarityReplayForTests();
+      const d = deps({ surface, isGpcOn: () => true });
+      expect(await d.run()).toEqual({ outcome: "skipped_gpc" });
+      expect(d.loadClarity).not.toHaveBeenCalled();
+    }
+  });
+
+  it("is checked before the internal-site gate", async () => {
+    const d = deps({
+      isGpcOn: () => true,
+      getForgeContext: async () => ({ ...editorContext, siteUrl: "https://lite-dev.atlassian.net", environmentType: "DEVELOPMENT" }),
+    });
+    expect(await d.run()).toEqual({ outcome: "skipped_gpc" });
+  });
+});

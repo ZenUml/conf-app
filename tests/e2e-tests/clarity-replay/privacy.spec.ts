@@ -668,3 +668,24 @@ test('welcome gives up recording when the frame becomes visible after the deadli
   expect(fixture.welcomeEvents).toEqual(['welcome_shown']);
   expect(fixture.welcomeRequests).toEqual([]);
 });
+
+for (const surface of ['editor', 'fullscreen', 'insert_hint'] as const) {
+  test(`${surface} does not record or call stats.zenuml.com when the browser sends Global Privacy Control`, async ({ context, page, baseURL }) => {
+    await context.addInitScript(() => {
+      Object.defineProperty(Navigator.prototype, 'globalPrivacyControl', { get: () => true, configurable: true });
+    });
+    const statsRequests: string[] = [];
+    context.on('request', request => {
+      if (new URL(request.url()).origin === 'https://stats.zenuml.com') statsRequests.push(request.url());
+    });
+    const fixture = await startFixture(context, page, baseURL!, [surface]);
+    const frame = fixture.frames.get(surface)!;
+    expect(await frame.evaluate(() => navigator.globalPrivacyControl)).toBe(true);
+    await expect.poll(async () => (await fixture.probe(surface, `gpc-${surface}`)).clarity_replay_outcome, {
+      timeout: 10_000,
+    }).toBe('skipped_gpc');
+    await page.waitForTimeout(750);
+    expect(statsRequests).toEqual([]);
+    expect(fixture.packets.get(surface)?.length ?? 0).toBe(0);
+  });
+}

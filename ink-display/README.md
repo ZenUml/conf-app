@@ -104,7 +104,7 @@ so launchd does not end it with the sync job:
 | Two readings in a row differ by 1 GB or more | scene at once (volume free space, swap, local snapshot count, process names as the kernel holds them, the 20 processes that wrote most since the reading before, deleted files of 50 MB or more still held open, database sizes), then light, then full unless a full record for a change was made in the last 30 minutes |
 
 The scene is noted even while another record is being made. A process that starts and ends between two
-readings is not seen. Processes of other users are counted, not read (no sudo). Records hold paths, sizes, times and process names only, stay on the Mac in
+readings is not seen. Processes of other users are counted, not read (no sudo). Records hold paths, sizes, times, volume names and process names only, stay on the Mac in
 `~/.local/share/remarkable-board/disk-records/` and are removed after 7 days. Anything it could not read
 completely is `incomplete`, never 0. The sync script itself lives
 only on the Mac.

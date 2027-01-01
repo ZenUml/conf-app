@@ -10,8 +10,8 @@ readings in a row differ by 1 GB or more it notes the scene at once (the same fi
 process names, the 20 processes that wrote most since the reading before, deleted files still held open,
 database sizes), then writes a light record and, unless one was made for a change in the last 30
 minutes, the full one. A process that starts and ends between two readings is not seen, and processes of other
-users are only counted. It reads only and cleans nothing but its own files older than 7 days. A record holds paths, sizes, times and process names:
-never arguments, file contents or environment values. Records stay on the Mac.
+users are only counted. It reads only and cleans nothing but its own files older than 7 days. A record holds paths, sizes, times, volume names and process
+names: never arguments, file contents or environment values. Records stay on the Mac.
 
 A size that could not be read completely is "incomplete" with a lower bound where there is one, never 0.
 Sizes are allocated blocks, so APFS clones count more than once: they are not what deleting would free.

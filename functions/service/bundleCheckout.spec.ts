@@ -99,6 +99,32 @@ describe('GET /bundle-checkout (handoff page)', () => {
     expect(events[0]).not.toHaveProperty('client_reference_id');
   });
 
+  it.each([
+    ['the placeholder for a site on its own domain', 'unknown_atlassian_domain__ENG'],
+    ['no site', '__ENG'],
+    ['upper case, which the webhook refuses', 'Example-Tenant__ENG'],
+  ])('refuses %s: no checkout, not charged, whom to write to', async (_name, ref) => {
+    const { track, events } = recorder();
+    const query = `ref=${ref}&space=${encodeURIComponent('<b>ENG')}&surface=plan_usage`;
+    const createCheckoutSession = vi.fn(async () => 'https://checkout.stripe.com/c/pay/cs_test_example');
+    for (const res of [
+      await handleBundleCheckoutPage(page(query), { track, nonce: 'n' }),
+      await handleBundleCheckoutGo(go(query), { track, createCheckoutSession }),
+      await handleBundleCheckoutGo(go(`${query}&offer=black_friday_2026`), { track, now: () => Date.parse('2026-11-25T00:00:00Z') }),
+    ]) {
+      expect(res.status).toBe(400);
+      expect(res.headers.get('location')).toBeNull();
+      const html = await res.text();
+      expect(html).toContain('We could not identify your Confluence site');
+      expect(html).toContain('you have not been charged');
+      expect(html).toContain('mailto:support@zenuml.com');
+      expect(html).toContain('&lt;b&gt;ENG');
+      expect(html).not.toContain('/bundle-checkout/go');
+    }
+    expect(createCheckoutSession).not.toHaveBeenCalled();
+    expect(events.map((e) => e.handoff_outcome)).toEqual(['invalid_ref']);
+  });
+
   it('drops a surface or click id that does not match the allowed shape', async () => {
     const { track, events } = recorder();
     await handleBundleCheckoutPage(page(`ref=${REF}&surface=evil&click=${'x'.repeat(100)}`), { track, nonce: 'n' });

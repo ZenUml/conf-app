@@ -47,6 +47,10 @@ The 3 days cover the time between the start of a new year and its charge (about 
 
 A server-created session adds `ref` and `space` to this URL, so the first step on the page links back to the space just bought (`https://<site>.atlassian.net/wiki/spaces/<key>`). Do not put them in `BUNDLE_CHECKOUT_SUCCESS_URL` yourself. Without them, or when they are not valid, the step is plain text.
 
+## Links that never reach payment
+
+`/bundle-checkout` and `/bundle-checkout/go` read `ref` with the webhook's own `parseClientReference`. When the webhook could not open a license for it, they answer `400` with a page that says nothing was charged and gives the support address. This covers a Confluence site on its own domain, where the app has no `<name>.atlassian.net` name to send ([#1515](https://github.com/ZenUml/conf-app/issues/1515)).
+
 ## Smoke test (no Stripe needed)
 
 Confirms the function is deployed, `public/_routes.json` routes it through Pages Functions, and secret + KV bindings are set:

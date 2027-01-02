@@ -18,6 +18,7 @@ import {
   BLACK_FRIDAY_OFFER, BLACK_FRIDAY_PRICE, BLACK_FRIDAY_STRIPE_CODE, BLACK_FRIDAY_TERMS,
   BUNDLE_ANNUAL_PRICE_USD, blackFridayActive,
 } from '../../src/utils/paywall/bundleBlackFriday';
+import { parseClientReference } from '../api/stripe-webhook';
 
 export const BUNDLE_PAYMENT_LINK = 'https://buy.stripe.com/cNifZifkN7hzavK12H7IY05';
 export { BUNDLE_ANNUAL_PRICE_USD };
@@ -60,6 +61,8 @@ export interface BundleCheckoutDeps {
 
 interface CheckoutParams {
   ref: string | null;
+  /** The link names a space, but not a site the webhook can open a licence on. */
+  siteUnknown?: boolean;
   clientDomain?: string;
   refSpaceKey?: string;
   displaySpace?: string;
@@ -71,12 +74,17 @@ interface CheckoutParams {
 function parseParams(url: URL): CheckoutParams {
   const rawRef = url.searchParams.get('ref');
   const split = rawRef && REF_RE.test(rawRef) ? rawRef.indexOf('__') : -1;
-  const ref = rawRef && split > 0 && split + 2 < rawRef.length ? rawRef : null;
+  const namesSpace = Boolean(rawRef) && split >= 0 && split + 2 < (rawRef as string).length;
+  // The webhook's own rule. A ref it cannot read would charge the buyer and
+  // open nothing: a site on its own domain sends `unknown_atlassian_domain__KEY`
+  // or `__KEY`, because the app cannot tell its <name>.atlassian.net name.
+  const ref = namesSpace && parseClientReference(rawRef) ? rawRef : null;
   const surface = url.searchParams.get('surface');
   const click = url.searchParams.get('click');
   const space = url.searchParams.get('space');
   return {
     ref,
+    siteUnknown: namesSpace && !ref,
     wantsOffer: url.searchParams.get('offer') === BLACK_FRIDAY_OFFER,
     clientDomain: ref ? ref.slice(0, split) : undefined,
     refSpaceKey: ref ? ref.slice(split + 2) : undefined,
@@ -216,6 +224,21 @@ const INVALID_HTML = shell('Checkout link not valid · ZenUML', `<main>
 <p class="fine">Still not working? Email support@zenuml.com and include the space key.</p>
 </main>`);
 
+function unknownSiteHtml(p: CheckoutParams): string {
+  const key = p.displaySpace ? `: <strong>${escapeHtml(p.displaySpace)}</strong>` : '';
+  return shell('Site not recognized · ZenUML', `<main>
+<h1>We could not identify your Confluence site</h1>
+<p class="lead">We did not open checkout, and you have not been charged.</p>
+<p>This can happen when your site uses its own web address instead of <em>name</em>.atlassian.net.</p>
+<p>To unlock the space, email <a href="mailto:support@zenuml.com">support@zenuml.com</a> with your Confluence address and the space key${key}</p>
+</main>`, 'main a{color:var(--pri)}');
+}
+
+/** The 400 page for a link that names no space, or no site we can unlock. */
+function invalidLink(p: CheckoutParams): Response {
+  return new Response(p.siteUnknown ? unknownSiteHtml(p) : INVALID_HTML, { status: 400, headers: headers() });
+}
+
 function promotionCode(p: CheckoutParams, deps: BundleCheckoutDeps): string | null {
   if (!p.wantsOffer || !p.surface || !blackFridayActive(deps.now?.() ?? Date.now())) return null;
   return deps.stripePromotionCode === undefined ? BLACK_FRIDAY_STRIPE_CODE : deps.stripePromotionCode;
@@ -247,7 +270,7 @@ export async function handleBundleCheckoutPage(request: Request, deps: BundleChe
   const isHead = request.method === 'HEAD';
   if (!p.ref) {
     if (!isHead) await record(deps, { ...baseEvent('bundle_checkout_redirected', p), handoff_outcome: 'invalid_ref' });
-    return new Response(INVALID_HTML, { status: 400, headers: headers() });
+    return invalidLink(p);
   }
   const code = promotionCode(p, deps);
   if (p.wantsOffer && !code) return unavailableOffer(p);
@@ -265,7 +288,7 @@ export async function handleBundleCheckoutGo(request: Request, deps: BundleCheck
   if (refused) return refused;
   const url = new URL(request.url);
   const p = parseParams(url);
-  if (!p.ref) return new Response(INVALID_HTML, { status: 400, headers: headers() });
+  if (!p.ref) return invalidLink(p);
   const code = promotionCode(p, deps);
   if (p.wantsOffer && !code) return unavailableOffer(p);
   // A session is made only for a real GET. A seasonal promotion code stays on

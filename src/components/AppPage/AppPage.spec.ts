@@ -74,7 +74,7 @@ describe('AppPage', () => {
     expect(space.text()).toContain('Exempt from the Lite limit')
     expect(space.classes()).not.toContain('space--warn')
     expect(wrapper.find('[data-testid="app-page-usage-badge"]').exists()).toBe(false)
-    expect(wrapper.text()).not.toContain('new diagrams are blocked')
+    expect(space.text()).not.toMatch(/blocked|over the Lite limit/)
     expect(wrapper.find('[data-testid="app-page-request-full"]').exists()).toBe(false)
   })
 
@@ -85,6 +85,19 @@ describe('AppPage', () => {
     expect(w.get('[data-testid="app-page-over-limit-ENG"]').text()).toContain('8,144 / 100 diagrams')
     expect(w.find('button[aria-label="Unlock this space: ENG"]').exists()).toBe(true)
     expect(w.find('[data-testid="app-page-request-full"]').exists()).toBe(true)
+  })
+
+  it('a purchasable over-limit space is called over the limit, never blocked', async () => {
+    const overLimitSpaces = [{ spaceKey: 'ENG', macroCount: 8144 }, { spaceKey: 'OPS', macroCount: 120 }]
+    const unpaid = { isPaid: false, decisionKnown: true, paywallExempt: false }
+    getSpaceStatuses.mockResolvedValue({ ENG: unpaid, OPS: unpaid })
+    const w = await mountPage({ usage: { ...OVER, overLimitSpaces } })
+    for (const key of ['ENG', 'OPS']) {
+      const row = w.get(`[data-testid="app-page-over-limit-${key}"]`)
+      expect(row.text()).toContain('over the Lite limit')
+      expect(row.find(`button[aria-label="Unlock this space: ${key}"]`).exists()).toBe(true)
+    }
+    expect(w.text()).not.toMatch(/blocked/i)
   })
 
   it('ends with one line while the title links are hidden, which is not a measured section', async () => {
@@ -104,7 +117,7 @@ describe('AppPage', () => {
     const w = await mountPage()
     const row = w.get('[data-testid="app-page-over-limit-ENG"]')
     expect(row.text()).toContain('Covered by a paid license')
-    expect(row.text()).not.toContain('blocked')
+    expect(row.text()).not.toMatch(/blocked|over the Lite limit/)
     expect(w.find('[data-testid="app-page-usage-badge"]').exists()).toBe(false)
     expect(w.find('[data-testid="app-page-purchase-help"]').exists()).toBe(false)
   })

@@ -34,7 +34,7 @@
             <div class="space__key">{{ s.spaceKey }}</div>
             <div class="space__count">
               <b>{{ s.macroCount.toLocaleString() }} / {{ limit.toLocaleString() }} diagrams</b>
-              <span v-if="canPurchase(s.spaceKey)" class="muted"> · new diagrams are blocked in this space</span>
+              <span v-if="canPurchase(s.spaceKey)" class="muted"> · over the Lite limit</span>
             </div>
             <div v-if="canPurchase(s.spaceKey)" class="bar bar--warn" aria-hidden="true"><span style="width: 100%"></span></div>
           </div>
@@ -133,6 +133,9 @@ const checkoutOpened = ref<Record<string, boolean>>({})
 const blackFriday = useBundleBlackFriday()
 const priceLabel = computed(() => (blackFriday.value ? `${BLACK_FRIDAY_PRICE} first year` : `$${ENTERPRISE_BUNDLE_ANNUAL_COST} per space per year`))
 
+// Over the limit and not covered: a card purchase applies. It does not mean new
+// diagrams are blocked: the site's enforcement policy and the viewer's own edit
+// grant decide that, and this page does not know both. So it never says "blocked".
 function canPurchase(spaceKey: string): boolean {
   const status = paidStatuses.value[spaceKey]
   return !paidLoading.value && status?.isPaid === false && status?.decisionKnown === true && status.paywallExempt === false

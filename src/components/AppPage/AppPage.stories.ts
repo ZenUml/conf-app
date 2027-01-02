@@ -120,6 +120,8 @@ export const LiteOverLimit: Story = {
     await expect(await canvas.findByText('ZenUML Lite')).toBeVisible()
     await expect(await canvas.findByText('Over limit')).toBeVisible()
     await expect(await canvas.findByRole('button', { name: 'Unlock this space: ENG' })).toBeVisible()
+    await expect(canvas.getByTestId('app-page-over-limit-ENG')).toHaveTextContent('over the Lite limit')
+    await expect(canvas.queryByText(/blocked/i)).toBeNull()
     await expect(canvas.getByTestId('app-page-request-full')).toBeVisible()
     await expect(await canvas.findByText('Checkout flow')).toBeVisible()
     await expect(canvas.getByTestId('app-page-tab-mine')).toHaveAttribute('aria-selected', 'true')

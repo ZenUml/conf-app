@@ -7,9 +7,18 @@
  * - `content: false` masks all text and images, so diagram source, titles and
  *   rendered labels never leave the browser.
  * - `track: false` sets no Clarity cookies and denies ad/analytics storage.
- * - The Clarity package patch omits browsing-context metadata and account hints.
+ * - The Clarity package patch omits browsing-context metadata (page URL,
+ *   referrer, title, ancestor origins) and account hints.
  *   `clarity.identify(accountId)` emits the SHA-256 account hash. Anonymous
  *   viewers stay unidentified.
+ * - Each recording is labelled (custom tags, clarityTags.ts) with the app
+ *   variant (`product_type`), the app screen (`mode`, plus `surface` and
+ *   `moduleKey`), the diagram type (`macro_type`), whether the site is ours
+ *   (`site_type`), the Confluence site's atlassian.net subdomain
+ *   (`client_domain`, e.g. `acme`) and the release (`app_version`). Labels never
+ *   hold a user id, page title, diagram content or full URL. `client_domain` is
+ *   the only place the site name reaches Clarity; drop it with
+ *   CLARITY_SEND_CLIENT_DOMAIN below.
  * - A browser that sends Global Privacy Control (`navigator.globalPrivacyControl
  *   === true`) is never recorded, as the privacy policy promises. The check
  *   runs before any request to stats.zenuml.com and before the internal-site
@@ -32,13 +41,33 @@
  * Variants: Lite and Diagramly only; their Marketplace listings disclose Clarity.
  */
 import { getContext } from "@/model/globals/forgeGlobal";
+import { getClientDomain } from "@/utils/ContextParameters/ContextParameters";
 import type { ClarityReplayOutcome } from "./catalog";
+import {
+  _resetClarityTagsForTests,
+  bindClarityTags,
+  clarityContextTags,
+  setClarityTag,
+  type ClarityTagKey,
+} from "./clarityTags";
+import { normalizeProductType } from "./productType";
+
+// Whether recordings carry the `client_domain` tag (the site's atlassian.net
+// subdomain). Kept by owner decision (2026-12-19); the Marketplace Privacy &
+// Security text must name it before a release sends it. False stops it.
+export const CLARITY_SEND_CLIENT_DOMAIN = true;
 
 const RECORDED_VARIANTS = new Set(["lite", "diagramly"]);
 // Public project id (it appears in every page that runs Clarity).
 export const CLARITY_PROJECT_ID = "zg2ym7yzjh";
 export const CLARITY_PROXY = "https://stats.zenuml.com";
 const GEO_CACHE_KEY = "zenuml.clarityGeoAllow";
+// Test switch: localStorage `zenuml.clarityTest = "1"` in the macro iframe lets
+// Clarity start on our own sites and in staging/development, so its tags can
+// be checked on a PR preview. It skips only that gate (opt-out, geo, variant
+// and surface still apply) and tags the session `site_type=test`. Whoever
+// sets it must abort the upload to /clarity/collect so nothing reaches Clarity.
+export const CLARITY_TEST_SWITCH_KEY = "zenuml.clarityTest";
 const GEO_TIMEOUT_MS = 2000;
 const SESSION_ID_TIMEOUT_MS = 5000;
 
@@ -59,7 +88,8 @@ interface ForgeContextLike {
   siteUrl?: string;
   moduleKey?: string;
   extension?: {
-    modal?: { macroMode?: string };
+    type?: string;
+    modal?: { macroMode?: string; diagramType?: string };
     macro?: { isConfiguring?: boolean };
   };
 }
@@ -89,6 +119,12 @@ export interface ClarityReplayDeps {
   fetchGeo?: () => Promise<GeoAnswer | boolean>;
   loadClarity?: () => Promise<ClarityLike>;
   storage?: StorageLike | null;
+  /** Release tag; defaults to VITE_APP_VERSION, as Mixpanel's app_version. */
+  appVersion?: string;
+  /** Site subdomain; defaults to getClientDomain(), as Mixpanel's client_domain. */
+  getClientDomain?: () => string;
+  /** Whether the test switch is on; defaults to reading localStorage. */
+  isTestSwitchOn?: () => boolean;
   /** Whether the browser sends Global Privacy Control; defaults to navigator. */
   isGpcOn?: () => boolean;
 }
@@ -151,6 +187,14 @@ async function defaultFetchOptOut(accountId: string | undefined): Promise<Record
 async function defaultLoadClarity(): Promise<ClarityLike> {
   const { clarity } = await import("clarity-js");
   return clarity as unknown as ClarityLike;
+}
+
+function defaultIsTestSwitchOn(): boolean {
+  try {
+    return window.localStorage.getItem(CLARITY_TEST_SWITCH_KEY) === "1";
+  } catch {
+    return false;
+  }
 }
 
 // Same test as the web app's Clarity loader: only an explicit true counts.
@@ -246,6 +290,7 @@ export function startClarityReplay(deps: ClarityReplayDeps = {}): Promise<Clarit
 export function _resetClarityReplayForTests(): void {
   started = null;
   startedWithSurface = false;
+  _resetClarityTagsForTests();
 }
 
 // Same sentinel trackAnalyticsEvent uses before the Forge context resolves; it
@@ -255,6 +300,14 @@ const UNKNOWN_USER_ACCOUNT_ID = "unknown_user_account_id";
 function identifiableAccountId(context: ForgeContextLike): string | undefined {
   const id = context.accountId;
   return id && id !== UNKNOWN_USER_ACCOUNT_ID ? id : undefined;
+}
+
+function readClientDomain(read: () => string): string | undefined {
+  try {
+    return read() || undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 async function run(deps: ClarityReplayDeps): Promise<ClarityReplayResult> {
@@ -268,12 +321,16 @@ async function run(deps: ClarityReplayDeps): Promise<ClarityReplayResult> {
   const surface = deps.surface ?? clarityReplaySurface(context);
   // No cloudId: a standalone or local build, not a Confluence iframe.
   if (!context?.cloudId || !surface || signal?.aborted) return { outcome: "skipped_surface" };
-  if (!RECORDED_VARIANTS.has(deps.productType ?? import.meta.env.PRODUCT_TYPE)) {
+  const productType = deps.productType ?? import.meta.env.PRODUCT_TYPE;
+  if (!RECORDED_VARIANTS.has(productType)) {
     return { outcome: "skipped_variant" };
   }
   if ((deps.isGpcOn ?? defaultIsGpcOn)()) return { outcome: "skipped_gpc" };
-  const siteType = replaySiteType(context);
-  if (siteType === "internal") return { outcome: "skipped_internal" };
+  let siteType: "internal" | "customer" | "test" | undefined = replaySiteType(context);
+  if (siteType === "internal") {
+    if (!(deps.isTestSwitchOn ?? defaultIsTestSwitchOn)()) return { outcome: "skipped_internal" };
+    siteType = "test";
+  }
   const accountId = identifiableAccountId(context);
   const optOut = await (deps.fetchOptOut ?? defaultFetchOptOut)(accountId).catch((): Record<string, unknown> => ({}));
   if (optOut.CLARITY_OPT_OUT !== false) return { outcome: "skipped_opt_out" };
@@ -299,6 +356,14 @@ async function run(deps: ClarityReplayDeps): Promise<ClarityReplayResult> {
     clarity.set("surface", surface);
     if (siteType) clarity.set("site_type", siteType);
     if (context.moduleKey) clarity.set("moduleKey", context.moduleKey);
+    const tags = clarityContextTags(context, {
+      productType: normalizeProductType(productType),
+      appVersion: "appVersion" in deps ? deps.appVersion : import.meta.env.VITE_APP_VERSION,
+      clientDomain: CLARITY_SEND_CLIENT_DOMAIN ? readClientDomain(deps.getClientDomain ?? getClientDomain) : undefined,
+    });
+    for (const [key, value] of Object.entries(tags)) setClarityTag(key as ClarityTagKey, value);
+    // Sends these and any tag set before the start (the rendered macro_type).
+    bindClarityTags((key, value) => clarity.set(key, value));
     // clarity-js 0.8 returns a promise (it hashes with SHA-256 first); a
     // failure there must not stop the recording or surface as unhandled.
     if (accountId) Promise.resolve(clarity.identify(accountId)).catch(() => {});

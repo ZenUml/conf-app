@@ -10,7 +10,7 @@ import time
 import urllib.request
 
 host=sys.argv[1]
-if not re.fullmatch(r'[a-z0-9-]+(?:\.[a-z0-9-]+)+', host) or not Path('caddy/Caddyfile').read_text().startswith(host+' {'):
+if not re.fullmatch(r'[a-z0-9-]+(?:\.[a-z0-9-]+)+', host) or host+' {' not in Path('caddy/Caddyfile').read_text().splitlines():
     sys.exit('Unexpected host')
 if Path('data/window').read_text().strip()!='synthetic':
     sys.exit('Requires synthetic mode')

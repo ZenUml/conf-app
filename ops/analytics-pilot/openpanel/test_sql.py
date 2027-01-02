@@ -14,7 +14,7 @@ start = 1800000000000
 
 def event(kind, delay, version='1', tenant='a', user='b', diagram='c', eid=None):
     instant = dt.datetime.fromtimestamp((start+delay)/1000, dt.timezone.utc).isoformat(timespec='milliseconds')
-    props = dict(event_id=eid or str(delay), schema_version='1', tenant_key=tenant, user_key=user,
+    props = dict(receiver_ms=str(start+delay+250),event_id=eid or str(delay), schema_version='1', tenant_key=tenant, user_key=user,
                  diagram_key=diagram, diagram_version=version, occurred_at=instant)
     db.query(f"INSERT INTO openpanel.events VALUES ('diagram_{kind}',{props},'pilot',fromUnixTimestamp64Milli({start+delay+250}))")
 

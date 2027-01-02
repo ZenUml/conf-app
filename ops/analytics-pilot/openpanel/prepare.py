@@ -11,10 +11,10 @@ import sys
 import uuid
 import yaml
 
-REV = 'a8ac25a95beb2a8deab1e5c083ab0a081329d8df'
+REV = 'cd24bb838301df1a9087e2e132b344e5b8a99963'
 source, target, host = sys.argv[1:]
 if not re.fullmatch(r'[a-z0-9-]+(?:\.[a-z0-9-]+)+', host):
-    sys.exit('Expected DNS hostname')
+    sys.exit('Expected hostname or IPv4 address')
 src = Path(source).resolve() / 'self-hosting'
 if subprocess.check_output(['git','rev-parse','HEAD'],cwd=src,text=True).strip()!=REV:
     sys.exit('Unexpected upstream revision')
@@ -24,7 +24,7 @@ if any((d/'.git').exists() for d in [base,*base.parents]):
 os.umask(0o077)
 base.mkdir(mode=0o700)
 os.chdir(base)
-for path in ['redpanda','caddy','data']:
+for path in ['caddy','data']:
     Path(path).mkdir()
 shutil.copytree(src/'clickhouse','clickhouse')
 shutil.copyfile(Path(__file__).resolve().with_name('adapter.mjs'),'adapter.mjs')
@@ -42,9 +42,10 @@ values=dict(DATABASE_URL=url,DATABASE_URL_DIRECT=url,REDIS_URL='redis://op-kv:63
     ENCRYPTION_KEY=secrets.token_hex(32),KAFKA_EVENTS_TOPIC_PARTITIONS='1',EMAIL_SENDER='',RESEND_API_KEY='')
 env=Template((src/'.env.template').read_text()).substitute(values)
 Path('.env').write_text('\n'.join(line for line in env.splitlines() if '=""' not in line)+'\n')
-Path('redpanda/bootstrap.yaml').write_text(Template((src/'redpanda/bootstrap.template.yaml').read_text()).substitute(values))
 compose=yaml.safe_load((src/'docker-compose.template.yml').read_text().replace('$OP_WORKER_REPLICAS','1'))
 services=compose['services']
+for service in ['op-api','op-dashboard','op-worker']:
+    services[service]['image']=services[service]['image'].split(':')[0]+':2.3.0'
 services['op-db']['environment']=['POSTGRES_USER=postgres','POSTGRES_PASSWORD='+password]
 services['receiver']=dict(image='node:24-alpine',restart='unless-stopped',user='1000:1000',
     read_only=True,cap_drop=['ALL'],security_opt=['no-new-privileges:true'],
@@ -52,7 +53,16 @@ services['receiver']=dict(image='node:24-alpine',restart='unless-stopped',user='
     volumes=['./adapter.mjs:/adapter.mjs:ro','./data:/data'])
 assert [k for k,v in services.items() if 'ports' in v]==['op-proxy']
 Path('docker-compose.yml').write_text(yaml.safe_dump(compose))
-Path('caddy/Caddyfile').write_text(f'''{host} {{
+Path('caddy/Caddyfile').write_text(f'''{{
+    default_sni {host}
+}}
+{host} {{
+    tls {{
+        issuer acme {{
+            dir https://acme-v02.api.letsencrypt.org/directory
+            profile shortlived
+        }}
+    }}
     request_body {{
         max_size 4KB
     }}
@@ -72,7 +82,7 @@ PROJECT_ID={project}
 TOKEN={secrets.token_hex(32)}
 ''')
 Path('seed.sql').write_text(f'''BEGIN;
-INSERT INTO organizations(id,name,slug) VALUES ('{org}','Analytics pilot','analytics-pilot');
+INSERT INTO organizations(id,name) VALUES ('{org}','Analytics pilot');
 INSERT INTO projects(id,name,"organizationId") VALUES ('{project}','Agent Link','{org}');
 INSERT INTO clients(id,name,secret,"projectId","organizationId",type)
 VALUES ('{client}','Server only','{salt}.{digest}','{project}','{org}','write');

@@ -3,7 +3,7 @@
 One dedicated us-east-1 host. Only the server fanout posts to HTTPS /v1/events.
 The adapter checks the v1 producer's exact allowlist before calling OpenPanel /track.
 It maps user_key to profileId, event_name to name and occurred_at to __timestamp.
-It retains the v1 properties for reconciliation and disables geo lookup.
+It retains the v1 properties for reconciliation and uses the pseudonymous author as the device ID. No viewer IP or user agent is forwarded.
 No browser, Confluence, Mixpanel, replay or sampling changes.
 
 ## Verify before launch
@@ -17,8 +17,8 @@ The first test uses local TLS, SQLite and a stub for OpenPanel. The second runs
 the three SQL files on embedded ClickHouse. Neither proves production delivery.
 
 Check AWS Billing credits for expiry and EC2, EBS and public IPv4 coverage.
-A 336-hour budget at $0.0835/h for Linux t3.large, $0.005/h IPv4 and an assumed
-$0.08/GB-month for 40 GB gp3 is about $31.23 before credits, transfer, setup,
+A 336-hour budget at $0.0832/h for Linux t3.large, $0.005/h IPv4 and
+$0.08/GB-month for 40 GB gp3 is about $31.13 before credits, transfer, setup,
 retention and taxes. Use standard CPU credits. Check actual rates and record
 Usage and Credit separately in Cost Explorer. Credits can apply account-wide.
 Report the account-level credit separately when resource allocation is unavailable.
@@ -32,22 +32,22 @@ Do not attribute the entire account credit to the pilot.
    After checking the target and budget run ./launch.sh launch once. Record
    instance, security group and volume IDs. A transient timer stops the machine
    after 16 days unless rebooted. Check it after any restart. Stopped EBS still costs money.
-2. Point an approved DNS A record at the new IP. Verify the SSH host fingerprint
+2. Use the instance IPv4 address with Caddy short-lived ACME certificates. Verify the SSH host fingerprint
    from AWS console output. Transfer this directory only. On the host as root,
-   after cloud-init finishes, set HOST to that DNS name and run from this directory.
+   after cloud-init finishes, set HOST to that IPv4 address and run from this directory.
 
        scripts=$PWD
        git clone https://github.com/Openpanel-dev/openpanel /opt/op-source
-       git -C /opt/op-source checkout --detach a8ac25a95beb2a8deab1e5c083ab0a081329d8df
-       python3 prepare.py /opt/op-source /opt/op-pilot "$HOST"
-       cd /opt/op-pilot
+       git -C /opt/op-source checkout --detach cd24bb838301df1a9087e2e132b344e5b8a99963
+       python3 prepare.py /opt/op-source /opt/op-v2 "$HOST"
+       cd /opt/op-v2
        docker compose config -q
        docker compose up -d --wait --wait-timeout 600
        docker compose images
        docker compose exec -T op-db psql -v ON_ERROR_STOP=1 -U postgres < seed.sql
        python3 "$scripts/smoke.py" "$HOST"
 
-   Record image digests and healthy services. Upstream uses floating major tags.
+   Record image digests and healthy services. OpenPanel images are pinned to 2.3.0.
    The dashboard, ClickHouse, write API and Postgres stay private. Only Caddy
    serves the authenticated receiver. Never print the generated configuration.
 3. From the fanout checkout with tracing disabled and verified SSH, pipe only
@@ -55,7 +55,7 @@ Do not attribute the entire account credit to the pilot.
    wrangler.toml before binding. Do not use a persistent local secrets file.
 
        set -o pipefail
-       ssh "$SSH_TARGET" "sudo sed -n 's/^TOKEN=//p' /opt/op-pilot/receiver.env" | pnpm exec wrangler secret put OPENPANEL_PILOT_TOKEN
+       ssh "$SSH_TARGET" "sudo sed -n 's/^TOKEN=//p' /opt/op-v2/receiver.env" | pnpm exec wrangler secret put OPENPANEL_PILOT_TOKEN
        printf 'https://%s/v1/events' "$HOST" | pnpm exec wrangler secret put OPENPANEL_PILOT_URL
 
    Coordinate a synthetic fanout canary with the collector owner. Check ClickHouse
@@ -69,7 +69,7 @@ Do not attribute the entire account credit to the pilot.
 ## Read-only measurement
 
 On the host run read.sh report START_MS END_MS 0, read.sh reconcile START_MS END_MS 0
-and read.sh ids START_MS END_MS 0 from the script directory. Use 1 for synthetic.
+and read.sh ids START_MS END_MS 0 from the script directory. Use 1 for shared synthetic canaries or 2 for isolated host smoke events.
 Use the earlier of current observation time and common stop for END_MS.
 The client runs readonly=1 and returns JSON lines. Compare sorted event IDs
 against distinct D1 payload event_id and Basin IDs inside the authorized environment.
@@ -79,10 +79,13 @@ For each Agent Link write, require equal tenant, author, diagram and nonempty
 version. Windows include the upper bound and exclude incomplete follow-up.
 Visible means the producer observed at least one second of visibility. Render,
 visibility and click are separate signals. None establishes human acceptance.
-Lag includes producer clock skew. Measure query wall time, CPU credits, memory,
+Lag is occurrence to receiver arrival and includes producer clock skew. OpenPanel 2.3.0 has no inserted_at column. Measure end-to-end query availability separately. Measure query wall time, CPU credits, memory,
 disk usage, restarts, operator minutes and failures daily.
 
-On the host, query data/ledger.db with SQLite in read-only mode.
+Run python3 cost.py YYYY-MM-DD YYYY-MM-DD with Cost Explorer access.
+The end date is exclusive. It groups the three Virginia usage types by day.
+Use python3 health.py as the host operator for aggregate receipt and container
+statistics. Query data/ledger.db with SQLite in read-only mode for all periods.
 
     SELECT count(*),sum(retries),sum(ack_ms IS NULL),avg(ack_ms-first_ms) FROM receipts;
 
@@ -91,6 +94,21 @@ remains pending until a retry sees the ID in ClickHouse. This avoids duplicate
 writes at the cost of possible loss. Investigate pending receipts against the
 outbox and ClickHouse before any manual replay. Never clear the ledger on restart.
 The ledger holds IDs, hashes and timing only. For shutdown disable ingress and
-fanout, capture final aggregates and cost evidence, stop services and instance.
-Retain the encrypted volume until disposal is authorized. Remove dedicated DNS
-and group after teardown. No customer storage rollback or backfill is needed.
+fanout, capture final aggregates and cost evidence, remove the two worker secrets before releasing the IPv4 address, then stop services
+and the instance. After any stop/start, recheck the IP and SSH host key, update
+Caddy and the Worker URL and repeat the TLS and synthetic checks.
+Retain the encrypted volume until disposal is authorized. Remove the dedicated security group after teardown. No customer storage rollback or backfill is needed.
+
+## Hourly evidence
+
+Install only the reviewed scripts into a root-owned folder. From the scripts
+directory on the dedicated host as root, run the following once.
+
+    install -d -m700 /opt/op-tools
+    install -m700 health.py read.sh monitor.sh smoke.py *.sql /opt/op-tools/
+    /opt/op-tools/monitor.sh
+    systemd-run --unit=op-pilot-metrics --on-calendar=hourly /opt/op-tools/monitor.sh
+
+The transient timer writes aggregates and timings to /opt/op-v2/metrics.log.
+Verify both timers on restart. Run a final snapshot at the common cutoff and
+compare with the shared outbox and Basin before shutting down.

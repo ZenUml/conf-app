@@ -45,7 +45,7 @@ test('HTTPS, authentication, retries across restart, ambiguous outcome and indep
   app=start()
   assert.equal(await post(event),204)
   assert.equal(sent.length,1)
-  assert.equal(sent[0].payload.properties.__geo,false)
+  assert.equal(sent[0].payload.properties.__deviceId,zero)
   assert.equal(sent[0].payload.properties.__timestamp,event.occurred_at)
   assert.equal(await post({...event,diagram_version:'2'}),409)
   const next={...event,event_id:'b'.repeat(64)}

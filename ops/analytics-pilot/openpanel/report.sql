@@ -4,10 +4,10 @@ WITH raw AS (
    properties['tenant_key'] AS tenant, properties['user_key'] AS author,
    properties['diagram_key'] AS diagram, properties['diagram_version'] AS ver,
    toUnixTimestamp64Milli(parseDateTime64BestEffort(properties['occurred_at'],3,'UTC')) AS t,
-   toUnixTimestamp64Milli(inserted_at) AS arrived
+   toInt64(properties['receiver_ms']) AS arrived
  FROM openpanel.events
  WHERE project_id={project:String} AND properties['schema_version']='1'
-   AND (properties['tenant_key']=repeat('0',64))={synthetic:UInt8}
+   AND multiIf(properties['tenant_key']!=repeat('0',64),0,length(properties['event_id'])=36,1,2)={synthetic:UInt8}
    AND t>={start_ms:Int64} AND t<{end_ms:Int64}
 ), events_once AS (
  SELECT * FROM raw ORDER BY arrived LIMIT 1 BY eid

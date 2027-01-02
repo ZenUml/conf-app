@@ -48,13 +48,14 @@ export function adapter({file,token,track,confirmed,windowStart}) {
     if (pending.has(id)) return 503
     pending.add(id)
     try {
-      // A timeout can mean Kafka accepted the request. Never blindly replay it.
+      // A timeout can mean OpenPanel accepted the request. Never blindly replay it.
       if (old) {
         if (!await confirmed(id)) return 503
       } else {
         db.prepare('INSERT INTO receipts(id,digest,first_ms) VALUES(?,?,?)').run(id,digest,Date.now())
         const result = await track({type:'track',payload:{name:e.event_name,profileId:e.user_key,
-          properties:{...e,__geo:false,__timestamp:e.occurred_at}}})
+          properties:{...e,receiver_ms:String(Date.now()),__deviceId:e.user_key,__timestamp:e.occurred_at}}})
+        await result.body?.cancel()
         if (!result.ok) {
           if ([400,401,403,429].includes(result.status)) db.prepare('DELETE FROM receipts WHERE id=?').run(id)
           return 503

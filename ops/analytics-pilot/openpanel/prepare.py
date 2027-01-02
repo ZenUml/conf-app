@@ -44,6 +44,8 @@ env=Template((src/'.env.template').read_text()).substitute(values)
 Path('.env').write_text('\n'.join(line for line in env.splitlines() if '=""' not in line)+'\n')
 compose=yaml.safe_load((src/'docker-compose.template.yml').read_text().replace('$OP_WORKER_REPLICAS','1'))
 services=compose['services']
+services['op-api']['healthcheck']['start_period']='300s'
+compose.pop('version',None)
 for service in ['op-api','op-dashboard','op-worker']:
     services[service]['image']=services[service]['image'].split(':')[0]+':2.3.0'
 services['op-db']['environment']=['POSTGRES_USER=postgres','POSTGRES_PASSWORD='+password]

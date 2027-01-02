@@ -10,7 +10,7 @@ No browser, Confluence, Mixpanel, replay or sampling changes.
 
 Run with Node 24 and uv from this folder.
 
-    node --test adapter.test.mjs
+    node --test adapter.node-test.mjs
     uv run --python 3.12 test_sql.py
 
 The first test uses local TLS, SQLite and a stub for OpenPanel. The second runs

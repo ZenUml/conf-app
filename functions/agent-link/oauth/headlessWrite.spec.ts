@@ -128,7 +128,7 @@ function fakeAtlassian(site: FakeSite) {
     if (url.includes('/spaces/space-1')) return json(200, { id: 'space-1', key: 'DESIGN' });
     if (method === 'POST' && url.endsWith('/custom-content')) {
       site.content.set('new-1', body);
-      return json(200, { id: 'new-1', type: body.type, title: body.title });
+      return json(200, { id: 'new-1', type: body.type, title: body.title, version: {number: 1} });
     }
     const contentMatch = /\/custom-content\/([^?]+)/.exec(url);
     if (contentMatch) {
@@ -562,6 +562,7 @@ describe('create_diagram', () => {
     expect(out.result).toBe('added');
     expect(out.contentId).toBe('new-1');
     expect(out.pageVersion).toBe(5);
+    expect(out).toMatchObject({version: 1});
     expect(countExtensions(site.pageAdf)).toBe(2); // the seeded one, plus ours
     // the node names the diagram, so the page renders it
     expect(referencesCustomContent(site.pageAdf, 'new-1', CLOUD)).toBe(true);

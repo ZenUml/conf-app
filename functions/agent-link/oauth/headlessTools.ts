@@ -1260,6 +1260,7 @@ export async function callHeadlessTool(
       return {
         result: 'added',
         contentId,
+        version: (created.body as {version?: {number?: number}})?.version?.number,
         pageId,
         pageVersion: pageVersion + 1,
         macroCount: countExtensions(adf),

@@ -1,3 +1,4 @@
+import { observePilot } from './pilotViewer';
 import { getDiagramFontState } from '@/utils/fonts/diagramFontState';
 import forgeGlobal from '@/model/globals/forgeGlobal';
 import { trackAnalyticsEvent } from './trackAnalyticsEvent';
@@ -85,6 +86,9 @@ export function trackRenderTime(
   // The rendered type is the macro_type of this iframe's Clarity recording
   // (the first render wins, as Clarity keeps every value it is sent).
   setClarityTag('macro_type', macroType);
+  if (isDisplayMode && contentState !== 'empty') {
+    try { observePilot(macroType); } catch { /* Optional telemetry must never interrupt a render. */ }
+  }
   const t0 = window.__macroLoadStart;
   if (typeof t0 !== 'number') return;
   const duration_ms = Math.round(performance.now() - t0);

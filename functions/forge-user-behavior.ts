@@ -1,3 +1,4 @@
+import { captureViewer, type PilotEnv } from './service/analyticsPilot';
 import { OkResponse, response } from "./OkResponse";
 import { captureError } from "./utils/sentry";
 import { getAuthorizationHeader } from "./utils/requestUtils";
@@ -10,7 +11,7 @@ import { syncBylineLinks } from "./service/bylineLinks";
 import { ingestMacroDashboardEvents } from "./service/macroDashboardIngest";
 import { D1Database } from "@cloudflare/workers-types";
 
-interface Env {
+interface Env extends PilotEnv {
   ALLOWED_FORGE_APP_IDS?: string;
   DB: D1Database;
   EVENT_BUCKET?: R2Bucket;
@@ -64,6 +65,14 @@ export const onRequest: PagesFunction<Env> = async ({ request, env, waitUntil })
 
     const forgeContext = await validateContextToken(jwt, allowedForgeAppIds);
     const body = await request.json() as ForgeUserBehaviorEventBody & { events?: unknown };
+    if (body.eventType === 'pilot_v1') {
+      try {
+        const active = await captureViewer(env, forgeContext.cloudId, forgeContext.payload.principal, body.events);
+        return OkResponse({ active });
+      } catch {
+        return response(503, 'Telemetry unavailable');
+      }
+    }
     if (body.eventType === MACRO_DASHBOARD_BATCH) {
       if (env.MACRO_DASHBOARD_CAPTURE_DISABLED === 'true') {
         return new Response(null, { status: 204, headers: { 'Content-Type': 'application/json' } });

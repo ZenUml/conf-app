@@ -1,3 +1,4 @@
+import { captureWrite, type PilotEnv } from '../../service/analyticsPilot';
 // The headless half of POST /agent-link/mcp: same endpoint, same JSON-RPC
 // envelope, different credential and a different tool surface.
 //
@@ -119,7 +120,7 @@ function authMessage(reason: HeadlessAuthFailure): string {
   }
 }
 
-export interface HeadlessEnv extends OAuthEnv, GateEnv, InternalProbeEnv {
+export interface HeadlessEnv extends PilotEnv, OAuthEnv, GateEnv, InternalProbeEnv {
   MIXPANEL_TOKEN?: string;
   /**
    * PRODUCTION, STAGING or DEVELOPMENT (wrangler-*.toml). Staging sends to the
@@ -1017,6 +1018,7 @@ export async function handleHeadlessRpc(
           ctx,
         );
         const macroType = macroTypeOf(params.name, value);
+        if (needsWrite && env.PILOT_DB) void defer(captureWrite(env, cloudId, auth.token.userId, tool, value, macroType));
         const guardrail = {
           ...acceptedWriteDetailOf(value),
           contentIdHash: await updatedContentIdHash(params.name, params.arguments),

@@ -626,6 +626,7 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
     if (viewerDoc.diagramType === DiagramType.Mermaid) loadMermaid().catch(() => {});
     const { mountRoot } = await import('@/mount-root');
     const DiagramPortal = (await import('@/components/DiagramPortal.vue')).default;
+    if (customContentId) pilotDocument(customContentId, attribution?.customContentId === customContentId ? attribution.version : undefined);
     // @ts-ignore - viewerDoc may be a partial spread type; matches the happy-path mount below
     mountRoot(viewerDoc, DiagramPortal, { autoResize: true });
     publishDiagramAttribution(freshAttribution ?? attribution);
@@ -741,7 +742,7 @@ async function loadHeavyComponents(criticalData: { macroData: any; feedbackHandl
       putCachedContent(ccId, serialized, freshAttribution);
       if (hashContent(serialized) !== cachedHash) {
         renderPerf.markContentSource('fetch');
-        await mountSequenceViewer(freshDoc);
+        await mountSequenceViewer(freshDoc, freshAttribution);
       } else {
         publishDiagramAttribution(freshAttribution);
       }
@@ -1586,6 +1587,7 @@ EventBus.$on('edit', async () => {
 import { installRestoreDraftBanner } from '@/utils/restoreDraftBanner';
 import { resolveEffectiveCustomContentId } from '@/utils/effectiveCustomContentId';
 import { backupHomeOf } from '@/lib/pageBackupRule';
+import { pilotDocument } from '@/utils/analytics/pilotViewer';
 import { rememberLoadedCustomContentVersion } from '@/features/feedback/loadedCustomContentVersion';
 import { classifyPublishFailure, diagnoseSaveFailure, GENERIC_SAVE_FAILED_MESSAGE, isTransientAccessGiveUp, saveWithTransientRetry } from '@/model/saveFailureDiagnosis';
 import { isLocalFirstSyncEnabled } from '@/apis/aiTitleFeatureFlag';

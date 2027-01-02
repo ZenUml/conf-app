@@ -165,6 +165,16 @@ const UNCLASSIFIED_BEFORE_GUARD = new Set<string>([
 describe("Mixpanel event volume classification", () => {
   const names = catalogEventNames();
 
+  it("retains fullscreen opens without a second sampling rule in Lite", () => {
+    const name = "fullscreen_opened";
+    expect(OCTOBER_RETAINED_EVENTS.has(name)).toBe(true);
+    expect(OCTOBER_REDUCED_EVENTS.has(name)).toBe(false);
+    expect(OCTOBER_STOP_EVENTS.has(name)).toBe(false);
+    expect(PER_OCCURRENCE_SAMPLED_EVENTS.has(name)).toBe(false);
+    expect(EVENT_SAMPLE_RATES).not.toHaveProperty(name);
+    expect(DATED_SAMPLE_RATES).not.toHaveProperty(name);
+  });
+
   it("reads the AnalyticsEventName union", () => {
     expect(names.length).toBeGreaterThan(300);
     expect(names).toContain("macro_viewed");

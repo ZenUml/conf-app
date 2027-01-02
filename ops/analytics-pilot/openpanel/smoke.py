@@ -2,16 +2,13 @@
 from datetime import datetime, timezone, timedelta
 import json
 from pathlib import Path
-import re
 import secrets
 import subprocess
 import sys
 import time
 import urllib.request
 
-host=sys.argv[1]
-if not re.fullmatch(r'[a-z0-9-]+(?:\.[a-z0-9-]+)+', host) or host+' {' not in Path('caddy/Caddyfile').read_text().splitlines():
-    sys.exit('Unexpected host')
+host='op-pilot.zenuml.com'
 if Path('data/window').read_text().strip()!='synthetic':
     sys.exit('Requires synthetic mode')
 config=dict(line.split('=',1) for line in Path('receiver.env').read_text().splitlines())
@@ -31,7 +28,7 @@ for kind, seconds in [('created',0),('rendered',1),('visible',61),('interacted',
         occurred_at=(now+timedelta(seconds=seconds)).isoformat(timespec='milliseconds').replace('+00:00','Z'),
         visible_ms=1000 if kind=='visible' else 0,interaction='click' if kind=='interacted' else '')
     req=urllib.request.Request('https://'+host+'/v1/events',data=json.dumps(event).encode(),
-        headers={'Content-Type':'application/json','Authorization':'Bearer '+config['TOKEN']})
+        headers={'User-Agent':'conf-pilot/1.0','Content-Type':'application/json','Authorization':'Bearer '+config['TOKEN']})
     for _ in range(2):
         with client.open(req,timeout=5) as response:
             if response.status!=204:

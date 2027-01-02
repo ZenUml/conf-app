@@ -21,9 +21,6 @@ fi
 [[ $(aws sts get-caller-identity --query Account --output text) == "${EXPECTED_ACCOUNT:?}" ]]
 group=$(aws ec2 create-security-group --group-name conf-openpanel-pilot --description 'Isolated pilot HTTPS' --output text --query GroupId)
 echo "Security group $group"
-for port in 80 443; do
-  aws ec2 authorize-security-group-ingress --group-id "$group" --protocol tcp --port "$port" --cidr 0.0.0.0/0 >/dev/null
-done
 aws ec2 authorize-security-group-ingress --group-id "$group" --protocol tcp --port 22 --cidr "$ADMIN_IP/32" >/dev/null
 init=$(mktemp)
 trap 'unlink "$init"' EXIT

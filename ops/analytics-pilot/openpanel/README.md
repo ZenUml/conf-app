@@ -32,31 +32,45 @@ Do not attribute the entire account credit to the pilot.
    After checking the target and budget run ./launch.sh launch once. Record
    instance, security group and volume IDs. A transient timer stops the machine
    after 16 days unless rebooted. Check it after any restart. Stopped EBS still costs money.
-2. Use the instance IPv4 address with Caddy short-lived ACME certificates. Verify the SSH host fingerprint
+2. Verify the SSH host fingerprint
    from AWS console output. Transfer this directory only. On the host as root,
-   after cloud-init finishes, set HOST to that IPv4 address and run from this directory.
+   after cloud-init finishes, run from this directory.
 
        scripts=$PWD
        git clone https://github.com/Openpanel-dev/openpanel /opt/op-source
        git -C /opt/op-source checkout --detach cd24bb838301df1a9087e2e132b344e5b8a99963
-       python3 prepare.py /opt/op-source /opt/op-v2 "$HOST"
+       python3 prepare.py /opt/op-source /opt/op-v2
        cd /opt/op-v2
        docker compose config -q
        docker compose up -d --wait --wait-timeout 600
        docker compose images
        docker compose exec -T op-db psql -v ON_ERROR_STOP=1 -U postgres < seed.sql
-       python3 "$scripts/smoke.py" "$HOST"
+
 
    Record image digests and healthy services. OpenPanel images are pinned to 2.3.0.
-   The dashboard, ClickHouse, write API and Postgres stay private. Only Caddy
-   serves the authenticated receiver. Never print the generated configuration.
+   The dashboard, ClickHouse, write API and Postgres stay private.
+   Never print the generated configuration. No public HTTP ports are required.
+
+   From the operator machine with the existing zone identity and verified SSH,
+   provision a dedicated named tunnel once. Do not overwrite existing records.
+   Keep the tunnel credential outside the checkout. Only the tunnel-specific
+   credential goes to the EC2 host, never the zone certificate.
+
+       umask 077
+       cloudflared tunnel create --credentials-file "$STATE/tunnel.json" conf-op-pilot-v1
+       cloudflared tunnel route dns conf-op-pilot-v1 op-pilot.zenuml.com
+       ssh "$SSH_TARGET" 'sudo bash pilot/tunnel.sh' < "$STATE/tunnel.json"
+       ssh "$SSH_TARGET" 'sudo bash -c "cd /opt/op-v2 && python3 /home/ec2-user/pilot/smoke.py"'
+
+   Wait for worker health and initial salt creation before sending events.
+   The named tunnel routes only /v1/events to the private receiver.
 3. From the fanout checkout with tracing disabled and verified SSH, pipe only
    the dedicated token and URL to the existing worker. Confirm its name in
    wrangler.toml before binding. Do not use a persistent local secrets file.
 
        set -o pipefail
        ssh "$SSH_TARGET" "sudo sed -n 's/^TOKEN=//p' /opt/op-v2/receiver.env" | pnpm exec wrangler secret put OPENPANEL_PILOT_TOKEN
-       printf 'https://%s/v1/events' "$HOST" | pnpm exec wrangler secret put OPENPANEL_PILOT_URL
+       printf '%s' 'https://op-pilot.zenuml.com/v1/events' | pnpm exec wrangler secret put OPENPANEL_PILOT_URL
 
    Coordinate a synthetic fanout canary with the collector owner. Check ClickHouse
    for that ID before declaring acceptance. Keep production off until both sinks
@@ -95,8 +109,7 @@ writes at the cost of possible loss. Investigate pending receipts against the
 outbox and ClickHouse before any manual replay. Never clear the ledger on restart.
 The ledger holds IDs, hashes and timing only. For shutdown disable ingress and
 fanout, capture final aggregates and cost evidence, remove the two worker secrets before releasing the IPv4 address, then stop services
-and the instance. After any stop/start, recheck the IP and SSH host key, update
-Caddy and the Worker URL and repeat the TLS and synthetic checks.
+and the instance. Remove the dedicated tunnel and its DNS record after shutdown. After any restart, verify SSH, the tunnel and both timers.
 Retain the encrypted volume until disposal is authorized. Remove the dedicated security group after teardown. No customer storage rollback or backfill is needed.
 
 ## Hourly evidence

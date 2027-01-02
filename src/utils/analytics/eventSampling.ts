@@ -241,6 +241,11 @@ export const OCTOBER_STOP_EVENTS = new Set<string>([
   "whats_new_banner_evaluated",
 ]);
 
+// Count every Full/Lite open alongside fullscreen_view_ready. At 10%, 341
+// opens in 30 days imply ~3,410 at full rate (+3,069, 0.31% of the 1M cap).
+// Other builds keep the existing budget reduction.
+const retainFullscreenOpens = import.meta.env.PRODUCT_TYPE === "full" || import.meta.env.PRODUCT_TYPE === "lite";
+
 // The reviewed core/error list is explicit so an expanded success/info
 // allowlist cannot silently reduce a protected event during this budget.
 export const OCTOBER_RETAINED_EVENTS = new Set<string>([
@@ -356,6 +361,7 @@ export const OCTOBER_RETAINED_EVENTS = new Set<string>([
   // and stamps sample_rate itself, so a kept view sends every row. About 500 a
   // month. Must not sit in OCTOBER_REDUCED_EVENTS (a second, per-row cut).
   "fullscreen_zoom_summary",
+  ...(retainFullscreenOpens ? ["fullscreen_opened"] : []),
   // MCP Apps view Copy / Download / Save / Open buttons (#1271): one per
   // deliberate press, sent by functions/agent-link/viewEvent.ts, so bounded by
   // presses on views already counted, unsampled, by agent_link_app_view_rendered.
@@ -637,7 +643,7 @@ export const OCTOBER_REDUCED_EVENTS = new Set<string>([
   "graph_editor_mode_switch_succeeded",
   "editor_load_empty_active_field",
   "swagger_editor_config_empty_with_modal",
-  "fullscreen_opened",
+  ...(retainFullscreenOpens ? [] : ["fullscreen_opened"]),
   "viewer_source_opened",
   "viewer_source_copied",
   "mermaid_highlight_used",

@@ -409,3 +409,29 @@ describe("eventSampling", () => {
     });
   });
 });
+
+describe("fullscreen open sampling by build", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it.each([
+    ["full", 1],
+    ["lite", 1],
+    ["diagramly", 0.1],
+    ["asyncapi", 0.1],
+  ] as const)("keeps the intended rate for %s throughout the budget", async (product, rate) => {
+    vi.stubEnv("PRODUCT_TYPE", product);
+    vi.resetModules();
+    const sampling = await import("./eventSampling");
+    for (const now of [Date.UTC(2026, 9, 1), Date.UTC(2026, 11, 15), Date.UTC(2027, 0, 2), Date.now()]) {
+      expect(sampling.decideSample("fullscreen_opened", () => 0.99, now)).toEqual({ keep: rate === 1, rate });
+      expect(sampling.sampleRateFor("fullscreen_view_ready", now)).toBe(1);
+      expect(sampling.sampleRateFor("viewport_control_used", now)).toBe(0.1);
+      expect(sampling.sampleRateFor("click", now)).toBe(0.01);
+    }
+    expect(sampling.OCTOBER_RETAINED_EVENTS.has("fullscreen_opened")).toBe(rate === 1);
+    expect(sampling.OCTOBER_REDUCED_EVENTS.has("fullscreen_opened")).toBe(rate === 0.1);
+  });
+});

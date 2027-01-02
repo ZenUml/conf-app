@@ -146,4 +146,23 @@ describe('Bundle purchase keeps the space key from the click to the licence', ()
     expect(back.origin).toBe('https://example-tenant.atlassian.net');
     expect(decodeURIComponent(back.pathname)).toBe(`/wiki/spaces/${spaceKey}`);
   });
+
+  // The app cannot name a site on its own domain: PlanUsage and AppPage send the
+  // placeholder, UpgradePrompt an empty name. The webhook opens no licence for
+  // either, so neither may reach a payment page.
+  it.each(['unknown_atlassian_domain', ''])('takes no payment for the site name "%s", which the webhook cannot unlock', async (domain) => {
+    const { url, clientReferenceId } = enterpriseBundleCheckout(domain, 'ENG', { surface: 'plan_usage', baseUrl: HOST });
+    const createCheckoutSession = vi.fn(async () => SESSION_URL);
+
+    expect((await handleBundleCheckoutPage(new Request(url), { track, nonce: 'n0nce' })).status).toBe(400);
+    const go = await handleBundleCheckoutGo(new Request(url.replace('/bundle-checkout?', '/bundle-checkout/go?')), { track, createCheckoutSession });
+    expect(go.status).toBe(400);
+    expect(go.headers.get('location')).toBeNull();
+    expect(createCheckoutSession).not.toHaveBeenCalled();
+
+    const kv = memoryKV();
+    const paid = new URLSearchParams({ client_reference_id: clientReferenceId, 'metadata[bundleSpaceKey]': 'ENG' });
+    expect((await payAndNotify(paid, kv)).status).toBe(400);
+    expect(kv.store).toEqual({});
+  });
 });

@@ -1,7 +1,7 @@
 /**
  * Mermaid validation utilities
  */
-import { loadMermaid } from './loadMermaid';
+import { withMermaid } from './withMermaid';
 import { enqueueMermaid } from './mermaidQueue';
 import { normalizeMermaidWhitespace } from './normalizeWhitespace';
 import { SyntaxValidationResult } from '../validate/types';
@@ -45,10 +45,7 @@ export async function validateMermaidSyntax(rawCode: string): Promise<SyntaxVali
     // (MERMAID_CONFIG) for every later render in this iframe, and parse() needs
     // no special settings to report syntax errors. Queued with renders because
     // parse() shares Mermaid's parser state (#931).
-    await enqueueMermaid(async () => {
-      const mermaid = await loadMermaid();
-      await mermaid.parse(code);
-    });
+    await enqueueMermaid(() => withMermaid((mermaid) => mermaid.parse(code)));
     return {
       valid: true,
       error: null,

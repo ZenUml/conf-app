@@ -1,6 +1,6 @@
-import { loadMermaid } from './loadMermaid';
 import { enqueueMermaid as enqueueRender } from './mermaidQueue';
 import { prepareZenumlForMermaid } from './prepareZenuml';
+import { withMermaid } from './withMermaid';
 import { readMermaidFlowchartModel } from '../../../tools/mermaid-highlights/src/mermaid-highlights.mjs';
 
 export interface MermaidRenderResult {
@@ -18,15 +18,12 @@ export interface MermaidFlowchartModel {
 
 /** Parse within Mermaid's shared-state queue without producing a second SVG. */
 export function parseMermaidFlowchart(source: string): Promise<MermaidFlowchartModel> {
-  return enqueueRender(async () => {
-    const mermaid = await loadMermaid();
-    return readMermaidFlowchartModel(await mermaid.mermaidAPI.getDiagramFromText(source));
-  });
+  return enqueueRender(() => withMermaid(async (mermaid) =>
+    readMermaidFlowchartModel(await mermaid.mermaidAPI.getDiagramFromText(source))));
 }
 
 export function renderMermaid(id: string, source: string, options: { captureFlowchartModel?: boolean } = {}): Promise<MermaidRenderResult> {
-  return enqueueRender(async () => {
-    const mermaid = await loadMermaid();
+  return enqueueRender(() => withMermaid(async (mermaid) => {
     try {
       let flowchartModel: MermaidRenderResult['flowchartModel'];
       if (options.captureFlowchartModel) {
@@ -45,7 +42,7 @@ export function renderMermaid(id: string, source: string, options: { captureFlow
         document.getElementById(`d${id}`)?.remove();
       }
     }
-  });
+  }));
 }
 
 export { __resetMermaidQueueForTests as __resetMermaidRenderQueueForTests } from './mermaidQueue';

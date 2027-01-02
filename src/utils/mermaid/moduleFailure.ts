@@ -43,14 +43,14 @@ export const INCOMPLETE_BYTES = 100;
 const REASONS: [RegExp, string][] = [
   [/^(?:The requested module '[^']*' (?:doesn't|does not) provide an export named|Importing binding name '[^']*' is not found)/,
     'Mermaid requested module lacks an export'],
-  [/^(?:error loading dynamically imported module|Failed to fetch dynamically imported module|Importing a module script failed)/,
+  [/^(?:error loading dynamically imported module|Failed to fetch dynamically imported module|Importing a module script failed|Cannot load script due to integrity mismatch)/,
     'Mermaid dynamically imported module failed to load'],
   [/^mermaid module at \S+ has no initialize\(\)/, 'Mermaid module has no initialize()'],
   // `O` is the minified name of the layout module in Mermaid's own code.
   [/^\w{1,3}\.render is not a function/, 'Mermaid layout module has no render()'],
 ];
 
-const VENDOR = '/vendor/mermaid/';
+const VENDOR = /\/vendor\/mermaid(?:-retry)?\//;
 const PROTOCOLS = ['http/1.0', 'http/1.1', 'h2', 'h3'] as const;
 
 /** The file name at the end of a script URL, if it looks like one of our build files. */
@@ -83,13 +83,23 @@ function isIncomplete(entry: Timing): boolean {
 /** The module to report: the one the message names, unless the timings point to another. */
 function findModule(named: string | undefined, byFile: Map<string, Timing[]>, isExact: boolean): string | undefined {
   if (named && (isExact || byFile.get(named)?.some(isIncomplete))) return named;
-  const vendor = [...byFile].filter(([, entries]) => entries[0].name!.includes(VENDOR));
+  const vendor = [...byFile].filter(([, entries]) => VENDOR.test(entries[0].name!));
   // The last entry decides: a module that recovered on retry is not the suspect.
   const suspect = vendor.find(([, entries]) => isIncomplete(entries.at(-1)!))
     ?? (vendor.some(([, entries]) => timingOf(entries.at(-1)!) !== 'unreadable')
       ? vendor.find(([, entries]) => timingOf(entries.at(-1)!) === 'unreadable')
       : undefined);
   return suspect?.[0] ?? named;
+}
+
+/**
+ * Whether trying again with other modules could help. A failed import is a
+ * TypeError in every engine, whatever it says; a module accepted incomplete
+ * shows as one of REASONS. Mermaid's syntax errors are neither.
+ */
+export function isModuleLoadFailure(error: unknown): boolean {
+  return error instanceof TypeError
+    || (error instanceof Error && REASONS.some(([pattern]) => pattern.test(error.message)));
 }
 
 /** Null when `error` is not a module failure; the caller then reports it unchanged. */
@@ -107,7 +117,7 @@ export function describeMermaidModuleFailure(error: unknown): ModuleFailure | nu
   }
   // Chromium names the importing module when a module below it fails to load.
   // Every other message names the broken module itself, or none.
-  const isExact = !message.startsWith('Failed to fetch') || !url?.includes(VENDOR);
+  const isExact = !message.startsWith('Failed to fetch') || !VENDOR.test(url ?? '');
   const file = findModule(named || undefined, byFile, isExact);
   if (!file) return { failure_reason: `${reason}: unidentified`, mermaid_module_timing: 'not_identified' };
 

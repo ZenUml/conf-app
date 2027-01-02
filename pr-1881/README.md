@@ -7,3 +7,9 @@
 - Row text after: `8,144 / 100 diagrams · over the Lite limit`
 - Exempt row, unchanged: `8,144 / 100 diagrams`, `Exempt from the Lite limit`
 - Not shown here: a live Confluence site.
+
+## Live test site (lite-dev, Forge env `pr`)
+
+- `live-before.png`: the build deployed before this PR. `live-after.png`: after the PR's `Deploy: Lite / deploy` job passed for `e1f28e254`.
+- Same page, test account and viewport. The app page was forced on with `localStorage['zenuml.appPageWorkspace']='on'`.
+- Both over-limit spaces there are licensed, so the browser rewrote `isPaid` to false in the `/api/space-status` answer. Everything else is the site's own data. No purchase button was clicked.

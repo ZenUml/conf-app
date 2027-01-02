@@ -136,12 +136,11 @@ def _icon_reset(d, x, y):
     d.polygon([(x + 13, y), (x + 19, y + 6), (x + 10, y + 9)], fill=0)
 
 
-def _chart(c: Canvas, cell, x0, guide_end=None):
-    """Chart box x0+170 .. x0+400, y 36..152, with the even-use diagonal and the usage curve."""
-    cx0, cx1, top, bottom = x0 + 170, x0 + 400, 36, 152
-    gend = guide_end or cx1
+def _chart(c: Canvas, cell, x0):
+    """Chart box x0+170 .. x0+CELL_WIDTH, y 36..152, with the even-use diagonal and the usage curve."""
+    cx0, cx1, top, bottom = x0 + 170, x0 + CELL_WIDTH, 36, 152
     for guide in (top, (top + bottom) // 2):
-        for gx in range(cx0, gend, 8):
+        for gx in range(cx0, cx1, 8):
             c.d.point((gx, guide), fill=170)
     for x in range(cx0, cx1, 12):
         end = min(x + 6, cx1)
@@ -173,16 +172,45 @@ def updated_label(sampled_at, now: datetime) -> tuple[str, bool]:
     return f"{when:%H:%M}", False
 
 
-# Inside of the battery outline (x 1296..1345) less a 2 px gap on each side: 100% fills it all.
+CELL_X, CELL_WIDTH = (56, 436, 816), 340  # the three providers; the chart is the part from x0+170
+COLUMN_L, COLUMN_R = 1178, 1364  # battery, then the disks
+# Inside of the battery outline (x 1301..1356) less a 2 px gap on each side: 100% fills it all.
 BATTERY_FILL_MAX = 46
+# label, value baseline. The "not updating" banner covers y 0..95, so both rows start below it.
+DISK_ROWS = (("CLOUD", 124), ("MAC", 176))
 
 
-def draw_header(c: Canvas, data, battery, now: datetime, disk_free_gb: int | None = None, disk_stale: bool = False):
+def _draw_disk(c: Canvas, label: str, y: int, row: dict):
+    """Value line: label left, free space right, boxed when low and inverted when critical. Below: the words."""
+    gb, level = row.get("gb"), row.get("level")
+    value = "— GB" if gb is None else f"{gb} GB"
+    width = COLUMN_R - COLUMN_L
+    size, label_size = 26, 18
+    if tlen(label, label_size, True) + 12 + tlen(value, size, True) > width - 6:
+        size, label_size = 22, 16
+    while size > 16 and tlen(label, label_size, True) + tlen(value, size, True) > width - 16:
+        size -= 1  # a number is never cut short
+    box = tlen(value, size, True) + 10
+    if level == "critical":
+        c.rect(COLUMN_R - box, y - 25, box, 32, fill=0)
+    elif level == "low":
+        c.rect(COLUMN_R - box, y - 25, box, 32, fill=255, outline=0, width=3)
+    c.text(COLUMN_L, y, label, label_size, True)
+    c.text(COLUMN_R - 5, y, value, size, True, fill=255 if level == "critical" else 0, anchor="rs")
+    words = ["NO DATA"] if gb is None else ([level.upper()] if level else []) + (
+        [f"STALE {row['stale']}"] if row.get("stale") else [])
+    if words:
+        line, size = "  ".join(words), 18
+        while size > 14 and tlen(line, size, True) > width:
+            size -= 1
+        c.text(COLUMN_R, y + 24, line, size, True, anchor="rs")
+
+
+def draw_header(c: Canvas, data, battery, now: datetime, cloud_disk: dict | None = None,
+                mac_disk: dict | None = None):
+    """The disk rows are disks.py's; a source that is not given has no row."""
     cells = list((data or {}).get("cells") or [])
-    for i, x0 in enumerate((56, 506, 956)):
-        if i >= len(cells):
-            break
-        cell = cells[i]
+    for x0, cell in zip(CELL_X, cells):
         c.text(x0, 49, fit(cell.get("name", ""), 24, True, 160), 24, True)
         c.text(x0 - 2, 110, fit(cell.get("percent", ""), 60, True, 166), 60, True)
         c.text(x0, 145, fit(cell.get("countdown", ""), 24, False, 160), 24)
@@ -190,25 +218,19 @@ def draw_header(c: Canvas, data, battery, now: datetime, disk_free_gb: int | Non
         c.text(x0 + 28, 177, fit(cell.get("reset", ""), 24, False, 140), 24)
         label, _ = updated_label(cell.get("sampled_at"), now)
         if label:  # right edge of the chart, on the reset row
-            c.text(x0 + 400, 177, label, 24, True, anchor="rs")
-        _chart(c, cell, x0, guide_end=1281 if i == 2 else None)
-    c.vline(482, 30, 178)
-    c.vline(932, 30, 178)
+            c.text(x0 + CELL_WIDTH, 177, label, 24, True, anchor="rs")
+        _chart(c, cell, x0)
+    for x in (416, 796, 1167):
+        c.vline(x, 30, 178)
     if battery is not None:
-        c.rect(1293, 32, 56, 26, fill=255, outline=0, width=3)
-        c.rect(1351, 39, 5, 12, fill=0)
+        c.rect(1301, 32, 56, 26, fill=255, outline=0, width=3)
+        c.rect(1359, 39, 5, 12, fill=0)
         fill = round(BATTERY_FILL_MAX * max(0, min(100, battery)) / 100)
         if fill:
-            c.rect(1298, 37, fill, 16, fill=0)
-    if disk_free_gb is not None:
-        disk_label = f"{disk_free_gb} GB"
-        width = tlen(disk_label, 22, True) + 8
-        c.rect(1322 - width / 2, 63, width, 24, fill=255)
-        c.text(1322, 83, disk_label, 22, True, anchor="ms")
-        if disk_stale:
-            mark = tlen("STALE", 22, True) + 8
-            c.rect(1322 - mark / 2, 88, mark, 24, fill=255)
-            c.text(1322, 108, "STALE", 22, True, anchor="ms")
+            c.rect(1306, 37, fill, 16, fill=0)
+    for (label, y), row in zip(DISK_ROWS, (cloud_disk, mac_disk)):
+        if row is not None:
+            _draw_disk(c, label, y, row)
 
 
 def place_label(place: str, width: float) -> str:
@@ -877,13 +899,13 @@ DRAWERS = {"revenue": draw_revenue, "aws": draw_cloud}
 
 
 def render_page(sections: dict, battery: int | None, now: datetime, stale: set[str], *,
-                disk_free_gb: int | None = None, disk_stale: bool = False) -> bytes:
+                cloud_disk: dict | None = None, mac_disk: dict | None = None) -> bytes:
     c = Canvas()
     for name, (label, top, height) in SECTIONS.items():
         section_stale = name in stale
         c.tab(top, height, f"{label} STALE" if section_stale else label)
         if name == "tokens":
-            draw_header(c, sections.get("tokens"), battery, now, disk_free_gb, disk_stale)
+            draw_header(c, sections.get("tokens"), battery, now, cloud_disk, mac_disk)
         elif name == "signals":
             draw_signals(c, sections, top, stale, now)
         elif name == "gcp":

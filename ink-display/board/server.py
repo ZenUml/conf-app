@@ -19,6 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+import disks
 import health
 import notify
 from layout import render_page
@@ -63,11 +64,12 @@ class BoardState:
         sections = {name: self.store.load(name) for name in INTERVALS}
         sections = {k: v for k, v in sections.items() if v is not None}
         self._stale = {n for n in sections if self.store.stale(n, now)}
-        try:
-            disk_free_gb = round(shutil.disk_usage(Path.home()).free / 1_000_000_000)
+        try:  # this Mac's own disk, read now; there is no cloud row here
+            reading = {"free_bytes": shutil.disk_usage(Path.home()).free, "sampled_at": now.timestamp()}
         except OSError:
-            disk_free_gb = None
-        self.png = render_page(sections, self.battery, now, self._stale, disk_free_gb=disk_free_gb)
+            reading = None
+        self.png = render_page(sections, self.battery, now, self._stale,
+                               mac_disk=disks.mac_row(reading, now.timestamp()))
         self.rendered_at = now
 
     def refresh(self) -> None:

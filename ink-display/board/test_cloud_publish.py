@@ -96,6 +96,22 @@ class PublishTest(unittest.TestCase):
         self.assertEqual(self.run_publish(), 0)
         self.assertEqual(pixels(self.upload()[1]), pixels(board_png(37)))
 
+    def test_both_disk_rows_survive_the_battery_overlay_and_the_banner(self):
+        rows = {"cloud_disk": {"gb": 8, "level": "critical", "stale": "11:00"},
+                "mac_disk": {"gb": 24, "level": "low", "stale": None}}
+        draw = lambda battery: layout.render_page({}, battery, datetime.fromtimestamp(NOW), set(), **rows)
+        self.png.write_bytes(draw(None))
+        os.utime(self.png, (NOW - 60, NOW - 60))
+        self.battery = {"battery": 37, "at": NOW}
+        self.assertEqual(self.run_publish(), 0)
+        _, fresh, stale = self.upload()
+        self.assertEqual(pixels(fresh), pixels(draw(37)))
+        column = (1170, cloud_publish.BANNER_HEIGHT, 1404, 208)
+        crops = [Image.open(io.BytesIO(data)).crop(column).tobytes() for data in (draw(37), fresh, stale)]
+        self.assertEqual(crops, [crops[0]] * 3)
+        bare = Image.open(io.BytesIO(board_png(37))).crop(column).tobytes()
+        self.assertNotEqual(crops[0], bare)
+
     def test_an_old_or_malformed_battery_reading_is_not_drawn(self):
         for reading in ({"battery": 37, "at": NOW - 3 * 3600}, {"battery": "x", "at": NOW}, {"battery": 400, "at": NOW}):
             self.battery, self.requests = reading, []

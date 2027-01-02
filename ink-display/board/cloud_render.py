@@ -15,8 +15,10 @@ The Mac code is unchanged. This file only redirects it:
 - CJK text uses Noto Sans CJK from ~/.local/share/ink-board-cloud/fonts.
 A section that cannot be read is drawn empty. No value is filled in for it.
 
-The Mac's free space (mac_disk.py) is drawn under the battery, marked STALE after 30 minutes, with its trend in
-.cloud-out/mac-disk-trend.jsonl and notifications through config.json mac_disk_notify.
+Right of the providers, under the battery: the host's free root disk, from the capacity job's
+~/.local/share/cloud-capacity/latest.json, and the Mac's (mac_disk.py), each marked STALE after 30 minutes (disks.py).
+The cloud level is kept in .cloud-out/cloud-disk-state.json; the Mac's trend is in .cloud-out/mac-disk-trend.jsonl, with
+notifications through config.json mac_disk_notify.
 
 Missing and outdated data (health.py) is written to .cloud-out/health.json. To be told of findings that last, set
 health_notify_command in the board home's config.json (DESIGN.md "Notification"); state is in
@@ -44,6 +46,7 @@ from PIL import ImageFont
 
 from section_runner import (BOARD_HOME, CALLS, OUT, REFUSALS, count, fetchers, refresh, run_lock,  # sets TZ first
                             this_minute, write_atomic)
+import disks
 import health
 import layout
 import mac_disk
@@ -139,6 +142,22 @@ def check_mac_disk(reading: dict | None) -> list[str]:
         return [f"mac-disk:failed:{type(error).__name__}"]
 
 
+def disk_rows() -> tuple[dict | None, dict, dict]:
+    """The Mac's reading, then the CLOUD and MAC rows. A source that cannot be read leaves its own row empty."""
+    now = time.time()
+    reading, cloud, mac = None, dict(disks.NO_DATA), dict(disks.NO_DATA)
+    try:
+        cloud = disks.cloud_row(disks.CLOUD_FILE, OUT / "cloud-disk-state.json", now)
+    except Exception as error:
+        print(f"cloud disk not read: {type(error).__name__}")
+    try:
+        reading = mac_disk.read(BOARD_HOME / "inbox/mac-disk.json", now)  # the Mac's reading, never this host's
+        mac = disks.mac_row(reading, now)
+    except Exception as error:
+        print(f"mac disk not read: {type(error).__name__}")
+    return reading, cloud, mac
+
+
 def render(cost_explorer: bool, started: datetime, results: dict, found: list | None = None) -> list[str]:
     """Fetch, check and draw; return the health findings as section.field:kind.
 
@@ -152,12 +171,11 @@ def render(cost_explorer: bool, started: datetime, results: dict, found: list | 
     sections = {name: data for name, data in sections.items() if data is not None}
     stale = {name for name in sections if store.stale(name, datetime.now())}
     png = OUT / "board.png"
-    disk = mac_disk.read(BOARD_HOME / "inbox/mac-disk.json", time.time())  # the Mac's reading, never this host's disk
-    found += check_health(store, known) + check_mac_disk(disk)
+    reading, cloud, mac = disk_rows()
+    found += check_health(store, known) + check_mac_disk(reading)
     # no battery: the publisher draws the tablet's
     write_atomic(png, layout.render_page(
-        sections, None, datetime.now(), stale, disk_free_gb=disk and mac_disk.gigabytes(disk["free_bytes"]),
-        disk_stale=bool(disk) and mac_disk.is_stale(disk, time.time())))
+        sections, None, datetime.now(), stale, cloud_disk=cloud, mac_disk=mac))
     for name, result in results.items():
         note = "" if name in sections else " (empty)"
         if name in store.errors:

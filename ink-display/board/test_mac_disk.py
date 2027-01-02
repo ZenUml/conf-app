@@ -1,5 +1,5 @@
 """The Mac's free space on the cloud board: reading, drawing, trend and notifications. Nothing is really sent."""
-import io
+
 import json
 import subprocess
 import tempfile
@@ -10,11 +10,8 @@ from pathlib import Path
 from unittest import mock
 from zoneinfo import ZoneInfo
 
-from PIL import Image, ImageChops, ImageDraw
-
 import cloud_render
 import section_runner
-import layout
 import mac_disk
 
 GB = 1_000_000_000
@@ -271,31 +268,6 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(lines, [reading(50, at(12)), reading(49, at(12, 15))])
 
 
-class DrawTest(unittest.TestCase):
-    NOW = datetime(2026, 12, 28, 12, 0)
-
-    def page(self, **disk):
-        return Image.open(io.BytesIO(layout.render_page({}, None, self.NOW, set(), **disk))).convert("L")
-
-    def changed(self, a, b):
-        return ImageChops.difference(a, b).getbbox()
-
-    def test_the_value_and_its_stale_mark_sit_under_the_battery(self):
-        empty, fresh, stale = self.page(), self.page(disk_free_gb=45), self.page(disk_free_gb=45, disk_stale=True)
-        for box in (self.changed(empty, fresh), self.changed(fresh, stale)):
-            self.assertIsNotNone(box)
-            self.assertTrue(box[0] >= 1281 and box[1] >= 60 and box[3] <= 120, box)
-
-    def test_the_publishers_battery_overlay_keeps_the_value(self):
-        before = self.page(disk_free_gb=45, disk_stale=True)
-        canvas = layout.Canvas()
-        canvas.image = before.copy()
-        canvas.d = ImageDraw.Draw(canvas.image)
-        layout.draw_header(canvas, None, 80, self.NOW)
-        box = self.changed(before, canvas.image)
-        self.assertLessEqual(box[3], 60, box)
-
-
 class CloudRenderTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -327,7 +299,7 @@ class CloudRenderTest(unittest.TestCase):
 
     def test_no_reading_draws_nothing(self):
         self.render()
-        self.assertIsNone(self.drawn["disk_free_gb"])
+        self.assertIsNone(self.drawn["mac_disk"]["gb"])
 
     def test_a_reading_is_drawn_checked_and_reported_through_the_configured_command(self):
         sent = self.out / "sent"
@@ -335,7 +307,8 @@ class CloudRenderTest(unittest.TestCase):
             {"mac_disk_notify": {"capacity": ["/bin/sh", "-c", 'cat >> "$0"', str(sent)]}}))
         (self.out / "home/inbox/mac-disk.json").write_text(json.dumps(reading(20, 1_700_000_000)))
         findings = self.render()
-        self.assertEqual((self.drawn["disk_free_gb"], self.drawn["disk_stale"]), (20, True))
+        self.assertEqual((self.drawn["mac_disk"]["gb"], self.drawn["mac_disk"]["level"]), (20, "low"))
+        self.assertTrue(self.drawn["mac_disk"]["stale"])
         self.assertIn("低于 30 GB", sent.read_text())
         self.assertIn("mac-disk:sent:capacity", findings)
         self.assertTrue((self.out / "mac-disk-trend.jsonl").exists())
@@ -344,7 +317,7 @@ class CloudRenderTest(unittest.TestCase):
         (self.out / "mac-disk-trend.jsonl").write_bytes(b"\xff\xfe\nnot json\n")
         (self.out / "home/inbox/mac-disk.json").write_text(json.dumps(reading(45, time.time())))
         findings = self.render()
-        self.assertEqual(self.drawn["disk_free_gb"], 45)
+        self.assertEqual(self.drawn["mac_disk"]["gb"], 45)
         self.assertEqual([f for f in findings if f.startswith("mac-disk:")], [])
 
     def test_a_sample_time_ahead_of_the_clock_neither_draws_nor_blocks_the_next_reading(self):
@@ -352,13 +325,12 @@ class CloudRenderTest(unittest.TestCase):
         for ahead in (time.time() + 86_400, time.time() * 1000):
             inbox.write_text(json.dumps(reading(20, ahead)))
             findings = self.render()
-            self.assertIsNone(self.drawn["disk_free_gb"], ahead)
+            self.assertIsNone(self.drawn["mac_disk"]["gb"], ahead)
             self.assertEqual([f for f in findings if f.startswith("mac-disk:")], [], ahead)
         inbox.write_text(json.dumps(reading(20, time.time())))
         self.render()
-        self.assertEqual((self.drawn["disk_free_gb"], self.drawn["disk_stale"]), (20, False))
+        self.assertEqual((self.drawn["mac_disk"]["gb"], self.drawn["mac_disk"]["stale"]), (20, None))
         self.assertTrue((self.out / "mac-disk-trend.jsonl").exists())
-
 
 if __name__ == "__main__":
     unittest.main()

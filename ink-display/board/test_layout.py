@@ -33,13 +33,13 @@ class LayoutTest(unittest.TestCase):
 
     def test_tokens_keep_all_three_diagonals_and_real_history(self):
         page = image({"tokens": {"cells": [{}, {}, {}]}})
-        for x in (226, 676, 1126):
+        for x in (226, 606, 986):
             column = [page.getpixel((x + 3, y)) for y in range(36, 153)]
             self.assertGreaterEqual(column.count(0), 2)
         empty = image({"tokens": {"cells": [{}]}})
         observed = image({"tokens": {"cells": [{"chart": [50, 40, None], "max": 50}]}})
-        self.assertNotEqual(empty.crop((226, 36, 456, 156)).tobytes(),
-                            observed.crop((226, 36, 456, 156)).tobytes())
+        self.assertNotEqual(empty.crop((226, 36, 396, 156)).tobytes(),
+                            observed.crop((226, 36, 396, 156)).tobytes())
 
     def test_five_sites_and_ten_transactions_are_not_clipped(self):
         values = []
@@ -180,18 +180,18 @@ class LayoutTest(unittest.TestCase):
         self.assertEqual(layout.updated_label(ts - 60, NOW), ("17:29", False))
         self.assertEqual(layout.updated_label(ts - 31 * 60, NOW), ("STALE 16:59", True))
         self.assertEqual(layout.updated_label(None, NOW), ("", False))
-        self.assertNotEqual(image(battery=10).crop((1290, 30, 1360, 60)).tobytes(),
-                            image(battery=100).crop((1290, 30, 1360, 60)).tobytes())
+        self.assertNotEqual(image(battery=10).crop((1298, 30, 1368, 60)).tobytes(),
+                            image(battery=100).crop((1298, 30, 1368, 60)).tobytes())
 
     def test_battery_fill_spans_the_whole_inside_of_the_outline(self):
-        # Outline: x 1293..1348, 3 px wide, so the inside is x 1296..1345. The fill keeps a 2 px gap on both sides.
+        # Outline: x 1301..1356, 3 px wide, so the inside is x 1304..1353. The fill keeps a 2 px gap on both sides.
         def fill_columns(level):
             img = image(battery=level).convert("L")
-            return [x for x in range(1296, 1346) if img.getpixel((x, 45)) < 128]
+            return [x for x in range(1304, 1354) if img.getpixel((x, 45)) < 128]
 
         self.assertEqual(fill_columns(0), [])
         full = fill_columns(100)
-        self.assertEqual((full[0], full[-1]), (1298, 1343))
+        self.assertEqual((full[0], full[-1]), (1306, 1351))
         self.assertEqual(len(fill_columns(50)), 23)
         widths = [len(fill_columns(level)) for level in range(0, 101, 5)]
         self.assertEqual(widths, sorted(widths))

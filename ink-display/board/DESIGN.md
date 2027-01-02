@@ -219,7 +219,8 @@ The command is not run while the server is stopped or the Mac is asleep.
 
 On the cloud host there is no server: each `cloud_render.py` run does the same check, writes
 `ink-display/.cloud-out/health.json`, keeps `.cloud-out/health-notify.json` and waits for the command before it
-exits. The Mac's free disk space, sent with its sync, is drawn under the battery and watched by `mac_disk.py`
+exits. The free disk space of the cloud host and of the Mac is drawn under the battery; the Mac's, sent with its sync,
+is also watched by `mac_disk.py`
 (its own once-per-problem notifications, config.json `mac_disk_notify`). The health check expects a token cell for Claude and Codex, and for Cursor only when the Cursor CLI is logged in.
 
 ## Section data (the contract between sources and layout)
@@ -278,14 +279,30 @@ with the body grid and hard-coded numbers, both in the session scratchpad.
   B, the detail line ends with its age, `B as of 13:00`, or `B as of 1 Dec` on a later day. Licences and
   first-seen pairs do not prove a current install.
 - Sections (y): header 0..209 (rule at 209), customers 210..686, sites 686..1022, revenue 1022..1490, gcp 1490..1872.
-- Header (from Figma): per cell at x0 = 56, 506, 956: name 24 bold top 26; percent 60 bold top 52; countdown 24 top 122;
-  reset icon 20×20 at (x0, 158) and reset text 24 at (x0+28, top 154). Chart box x0+170 .. x0+400 wide 230,
+- Header: per provider cell at x0 = 56, 436, 816: name 24 bold top 26; percent 60 bold top 52; countdown 24 top 122;
+  reset icon 20×20 at (x0, 158) and reset text 24 at (x0+28, top 154). Chart box x0+170 .. x0+340 (170 wide),
   y 36..152: dotted guides at 100% (y 36) and 50% (y 94), 2 px black dashed diagonal top-left to bottom-right (even use),
-  solid baseline y 155, curve 4 px. Dividers x 482 and 932, y 30..178. Cursor's 100% guide stops at x 1281 for the
-  battery: outline 56×26 at (1293, 32), tip 5×12 at (1351, 39), fill width = 46 × level/100 at (1298, 37), so 100% fills the inside of the outline with a 2 px gap on each side.
-  Available space on the Mac's data volume appears below the battery as a number followed by GB.
+  solid baseline y 155, curve 4 px. Dividers x 416, 796 and 1167, y 30..178. Nothing is drawn over a chart.
+- Right column x 1178..1364. Battery: outline 56×26 at (1301, 32), tip 5×12 at (1359, 39), fill width = 46 × level/100
+  at (1306, 37), so 100% fills the inside of the outline with a 2 px gap on each side.
+- Free disk space under the battery (`disks.py`), CLOUD above MAC, value baselines y 124 and 176. Both rows start below
+  the y 0..95 "not updating" banner. Label 18 bold left, `NN GB` 26 bold right (22 and 16 when they do not fit, the value smaller still; never cut); 1 GB is
+  10^9 bytes. Under the value, baseline +24, 18 bold right (down to 14 to fit): `LOW` or `CRITICAL`, then `STALE HH:MM`
+  (`STALE MM-DD` once a day old), or `NO DATA` under `— GB`. Low: 3 px black box around the value; critical: white on
+  black. Black and white only. No memory figure.
+
+  | | CLOUD | MAC |
+  |---|---|---|
+  | Source | `~/.local/share/cloud-capacity/latest.json`: `root_avail_bytes`, `sampled_at` (the host's capacity job; the board takes no sample) | `inbox/mac-disk.json` (the Mac server reads its own disk) |
+  | Low / clears | below 20 GB / at 23 GB | below 30 GB / no margin |
+  | Critical / clears | below 10 GB / at 12 GB | below 10 GB / no margin |
+  | Stale | over 30 minutes old: last value, marked | the same |
+  | `NO DATA` | file missing or damaged, a field wrong, or sampled over 5 minutes ahead | the same |
+
+  The cloud level is kept between runs in `.cloud-out/cloud-disk-state.json`; without a readable state the margins start
+  over. Neither row is ever filled from the other source. The Mac server draws no CLOUD row.
 - Per-provider update time: local HH:MM, 24 bold black (same size as the reset text, bold so it reads on e-ink),
-  right-aligned to the chart's right edge (x0+400) on the reset row (baseline 177). Over 30 minutes old:
+  right-aligned to the chart's right edge (x0+340) on the reset row (baseline 177). Over 30 minutes old:
   "STALE HH:MM", same style; the STALE prefix is the only difference. No sample time: nothing drawn.
   Each provider has its own time because their samples drift apart (Claude can lag minutes behind on 429s).
 - Live data varies: never assert on widths. Shorten with "…" to fit; wrap PR titles to 2 lines, then cut.

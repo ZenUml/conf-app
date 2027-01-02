@@ -15,7 +15,7 @@ export async function deliver(env: Env, sink: Sink, rows: Row[]) {
     throw new Error('Missing endpoint')
   const result = await fetch(env.OPENPANEL_PILOT_URL, {
     method: 'POST',
-    redirect: 'error',
+    redirect: 'manual',
     signal: AbortSignal.timeout(5000),
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + env.OPENPANEL_PILOT_TOKEN },
     body: rows[0].payload,

@@ -77,3 +77,8 @@ allowance for incremental cost. Confirm against billing. Track [R2](https://deve
 [D1](https://developers.cloudflare.com/d1/platform/pricing/), Workers and Forge separately,
 charging shared collection once. Log incident minutes, latency, retries, missing IDs
 and availability of both queries, alongside receiver costs before and after credits.
+
+The shared synthetic batch received six HTTPS acknowledgements at 06:39:03 UTC,
+in 1259 ms, on the fifth attempt. The first four attempts failed before HTTP.
+The pinned workerd rejected redirect mode error. Manual redirect handling leaves
+3xx unacknowledged and never forwards the bearer. Check ClickHouse independently.

@@ -100,6 +100,7 @@ it('retries one failed HTTP destination with identical body and bearer without r
   vi.advanceTimersByTime(121000)
   await worker.scheduled(null, env)
   expect(post).toHaveBeenCalledTimes(2)
+  expect(post.mock.calls[0][1].redirect).toBe('manual')
   expect(post.mock.calls[0][1].headers.Authorization).toBe('Bearer fake')
   expect(post.mock.calls[0][1].body).toBe(post.mock.calls[1][1].body)
   expect(JSON.parse(post.mock.calls[1][1].body)).toEqual(env.BASIN.send.mock.calls[0][0][0])

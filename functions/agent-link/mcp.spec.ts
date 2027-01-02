@@ -201,13 +201,22 @@ describe('POST /agent-link/mcp', () => {
     expect(json.error).toBeDefined();
   });
 
-  it('returns an error for an unsupported top-level method', async () => {
+  it('answers an unsupported top-level method with HTTP 200 and method-not-found', async () => {
     const record = sessionRegistry.create(CTX);
 
     const { res, json } = await post(rpc('not/a/real/method'), { token: record.token });
 
-    expect(json.error).toBeDefined();
-    expect(res.status).not.toBe(200);
+    expect(res.status).toBe(200);
+    expect(json.error.code).toBe(-32601);
+  });
+
+  it('answers ping with an empty result', async () => {
+    const record = sessionRegistry.create(CTX);
+
+    const { res, json } = await post(rpc('ping'), { token: record.token });
+
+    expect(res.status).toBe(200);
+    expect(json.result).toEqual({});
   });
 
   it('acknowledges `notifications/initialized` with 202 + empty body (real MCP client handshake)', async () => {

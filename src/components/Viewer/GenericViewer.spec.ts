@@ -3508,6 +3508,39 @@ describe('GenericViewer (chrome-less)', () => {
         )
       })
 
+      // Same rule as load_failed_shown: the panel also renders fullscreen and
+      // in dialogs, and both halves of a retry happen in that iframe.
+      it.each([
+        ['fullscreen', 'zenuml-sequence-macro', 'fullscreen'],
+        ['modal', 'zenuml-byline-diagrams', 'fullscreen'],
+        ['modal', 'zenuml-sequence-macro', 'modal'],
+      ])('reports surface %s on both retry events for %s opened as %s', async (surface, moduleKey, macroMode) => {
+        const previous = window.forgeGlobal!.forgeContext
+        window.forgeGlobal!.forgeContext = { ...previous, moduleKey, extension: { modal: { macroMode } } } as any
+        try {
+          store.state.viewerLoadState = 'failed_with_source'
+          const wrapper = mountTracked()
+          await wrapper.find('[data-testid="load-failed-retry"]').trigger('click')
+          await flushPromises()
+          expect(trackAnalyticsEventBeforeUnload).toHaveBeenCalledWith(
+            'load_failed_retry_clicked',
+            expect.objectContaining({ surface }),
+          )
+
+          // The other side of the reload.
+          wrapper.unmount()
+          mounted.length = 0
+          mountTracked()
+          await new Promise(resolve => setTimeout(resolve, 0))
+          expect(trackAnalyticsEvent).toHaveBeenCalledWith(
+            'load_failed_retry_resolved',
+            expect.objectContaining({ surface, retry_outcome: 'failed_again' }),
+          )
+        } finally {
+          window.forgeGlobal!.forgeContext = previous
+        }
+      })
+
       it('reports nothing when the viewer remounts without a retry', async () => {
         store.state.viewerLoadState = 'ready'
         mountTracked()

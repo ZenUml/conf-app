@@ -2325,7 +2325,7 @@ export default {
       try {
         await trackAnalyticsEventBeforeUnload('load_failed_retry_clicked', {
           feature_area: 'macro',
-          surface: 'viewer',
+          surface: loadFailedSurface(window.forgeGlobal?.forgeContext),
           macro_type: this.diagramType,
           content_id: String(this.failedCustomContentId ?? ''),
           retry_attempt: attempt,
@@ -2349,7 +2349,7 @@ export default {
       this.retryOutcomeEmitted = true;
       trackAnalyticsEvent('load_failed_retry_resolved', {
         feature_area: 'macro',
-        surface: 'viewer',
+        surface: loadFailedSurface(window.forgeGlobal?.forgeContext),
         macro_type: this.diagramType,
         content_id: String(this.failedCustomContentId ?? ''),
         retry_attempt: marker.attempt,

@@ -923,7 +923,7 @@ The terminal outcome is one of: `macro_viewed` with `layout_wait_ms` (the layout
 | Property | Notes |
 |---|---|
 | `feature_area` | `"macro"` |
-| `surface` | `"viewer"` |
+| `surface` | Where the panel is, as on `load_failed_shown`: `"viewer"`, `"fullscreen"` or `"modal"` |
 | `macro_type` | Diagram type that failed to load |
 | `content_id` | Custom content ID the viewer could not load |
 | `retry_attempt` | 1 for the first retry of this macro in this browser tab, 2 for the next, … |
@@ -941,7 +941,7 @@ Without this pair, `load_failed_shown` counts impressions only. Measured 2026-08
 | Property | Notes |
 |---|---|
 | `feature_area` | `"macro"` |
-| `surface` | `"viewer"` |
+| `surface` | Where the panel is, as on `load_failed_shown`: `"viewer"`, `"fullscreen"` or `"modal"` |
 | `macro_type` | Diagram type |
 | `content_id` | Custom content ID |
 | `retry_attempt` | Attempt number the resolution belongs to |

@@ -499,6 +499,21 @@ describe("trackRenderTime view_of_day", () => {
     expect(props).toEqual(expect.objectContaining({ view_of_day: "repeat", sample_rate: 0.01 }));
   });
 
+  it("sends both pilot renders even when Mixpanel drops the repeat", () => {
+    forgeGlobal.forgeContext = {
+      ...originalContext, accountId: "viewer", cloudId: "site", localId: "macro",
+      extension: { config: { customContentId: "728" } },
+    } as typeof originalContext;
+    vi.spyOn(Math, "random").mockReturnValue(0.99);
+    trackRenderTime("mermaid", true);
+    trackRenderTime("mermaid", true);
+    expect(trackAnalyticsEvent).toHaveBeenCalledTimes(1);
+    const calls = vi.mocked(callRemote).mock.calls.filter(([, , body]) => body.eventType === "pilot_v1");
+    expect(calls).toHaveLength(2);
+    expect(calls[0][2].events).toMatchObject({ name: "diagram_rendered", id: "728" });
+    expect(calls[1][2].events.nonce).not.toBe(calls[0][2].events.nonce);
+  });
+
   it("drops a sampled-out repeat", () => {
     trackRenderTime("mermaid", true);
     vi.spyOn(Math, "random").mockReturnValue(0.01);

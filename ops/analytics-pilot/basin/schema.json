@@ -1,0 +1,64 @@
+{
+  "fields": [
+    {
+      "name": "event_id",
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "event_name",
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "occurred_at",
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "tenant_key",
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "user_key",
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "diagram_key",
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "diagram_version",
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "diagram_format",
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "surface",
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "interaction",
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "visible_ms",
+      "type": "int64",
+      "required": true
+    },
+    {
+      "name": "schema_version",
+      "type": "int64",
+      "required": true
+    }
+  ]
+}

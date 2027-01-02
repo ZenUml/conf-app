@@ -108,3 +108,8 @@ binding = "AI"
 binding = "OAUTH_GRANT_KV"
 id = "7e7ae5575605480ba812525cba374f19"
 
+
+[[env.production.d1_databases]]
+binding = "PILOT_DB"
+database_name = "conf-pilot-outbox-v1"
+database_id = "946a8381-ae99-4974-9e58-916b5839c32d"
